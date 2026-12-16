@@ -27,7 +27,7 @@ jobs:
       - name: Install Mochi
         run: |
           sudo apt-get install -y -qq libpulse0
-          curl -fsSL https://github.com/Davidutz19/mochi/releases/latest/download/mochi-x86_64-linux.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL https://github.com/DavidutzDev/mochi/releases/latest/download/mochi-x86_64-linux.tar.gz | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP"/mochi-*/bin >> "$GITHUB_PATH"
 
       - name: What changed
@@ -57,7 +57,7 @@ jobs:
             git -C "src-$id" checkout --quiet --detach "$(jq -r .commit <<< "$build")"
             nix build --impure --no-link --print-build-logs --expr "
               let
-                mochi = builtins.getFlake \"github:Davidutz19/mochi\";
+                mochi = builtins.getFlake \"github:DavidutzDev/mochi\";
                 pkgs = import mochi.inputs.nixpkgs { system = builtins.currentSystem; };
               in mochi.lib.buildPlugin pkgs { src = $PWD/src-$id; }"
             echo "::endgroup::"

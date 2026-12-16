@@ -17,7 +17,7 @@ name = "pomodoro"
 path = "src/main.rs"
 
 [dependencies]
-mochi-sdk = { git = "https://github.com/Davidutz19/mochi", tag = "v0.4.8" }
+mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.4.8" }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "time"] }
 ```

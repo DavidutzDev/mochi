@@ -29,7 +29,7 @@ jobs:
       - name: Install Mochi
         run: |
           sudo apt-get install -y -qq libpulse0
-          curl -fsSL https://github.com/Davidutz19/mochi/releases/latest/download/mochi-x86_64-linux.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL https://github.com/DavidutzDev/mochi/releases/latest/download/mochi-x86_64-linux.tar.gz | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP"/mochi-*/bin >> "$GITHUB_PATH"
       - name: Write the index
         run: mochid bento registry index . --out site/index.json

@@ -6,25 +6,25 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 
 ### Fixed
 
-- On Hyprland, the capture picker, the screenshot card and other notices over a fullscreen game showed only on the other monitors ([#8](https://github.com/Davidutz19/mochi/issues/8)). Hyprland focuses a window before it reports the workspace that holds it, so Mochi took the game's monitor for uncovered, and the island never moved over the game. Mochi now asks Hyprland which monitors show a fullscreen window after each workspace, window or fullscreen change. The island also starts a new surface whenever it moves to the overlay layer and draws no frame within 100 ms, on every monitor, so a fullscreen window Mochi misses can't hide it.
+- On Hyprland, the capture picker, the screenshot card and other notices over a fullscreen game showed only on the other monitors ([#8](https://github.com/DavidutzDev/mochi/issues/8)). Hyprland focuses a window before it reports the workspace that holds it, so Mochi took the game's monitor for uncovered, and the island never moved over the game. Mochi now asks Hyprland which monitors show a fullscreen window after each workspace, window or fullscreen change. The island also starts a new surface whenever it moves to the overlay layer and draws no frame within 100 ms, on every monitor, so a fullscreen window Mochi misses can't hide it.
 
 ## 0.4.7 - 2026-11-22
 
 ### Fixed
 
-- A switchable share went black for good once the shared screen stayed still for 3 seconds ([#7](https://github.com/Davidutz19/mochi/issues/7)). Hyprland reports a capture as stopped after half a second without a frame, and `MOCHI-SHARE` only renders when its copy changes, so a still source looked like the app had stopped, and Mochi ended the share while the app still streamed it. While a share runs, Mochi now redraws `MOCHI-SHARE` ten times a second, so the app's capture keeps getting frames.
+- A switchable share went black for good once the shared screen stayed still for 3 seconds ([#7](https://github.com/DavidutzDev/mochi/issues/7)). Hyprland reports a capture as stopped after half a second without a frame, and `MOCHI-SHARE` only renders when its copy changes, so a still source looked like the app had stopped, and Mochi ended the share while the app still streamed it. While a share runs, Mochi now redraws `MOCHI-SHARE` ten times a second, so the app's capture keeps getting frames.
 
 ## 0.4.6 - 2026-11-22
 
 ### Fixed
 
-- The mouse wheel scrolled lists in steps again on Qt 6.12, instead of gliding ([#5](https://github.com/Davidutz19/mochi/issues/5)). Qt 6.12 gives a wheel's steps a pixel distance, and Mochi took any scroll with one for a touchpad. Only a touchpad's scrolls come in phases, so Mochi now tells them apart that way.
+- The mouse wheel scrolled lists in steps again on Qt 6.12, instead of gliding ([#5](https://github.com/DavidutzDev/mochi/issues/5)). Qt 6.12 gives a wheel's steps a pixel distance, and Mochi took any scroll with one for a touchpad. Only a touchpad's scrolls come in phases, so Mochi now tells them apart that way.
 
 ## 0.4.5 - 2026-11-19
 
 ### Fixed
 
-- The first screen share after login failed with Switchable on, and only a second try worked ([#2](https://github.com/Davidutz19/mochi/issues/2)). Mochi made `MOCHI-SHARE` while the portal waited for the picker, and xdg-desktop-portal-hyprland only finds monitors it saw before running the picker. The monitor now exists whenever Switchable is on, with a workspace of its own, `name:mochi-share`, and Mochi places it away from your screens again after Hyprland reloads its config.
+- The first screen share after login failed with Switchable on, and only a second try worked ([#2](https://github.com/DavidutzDev/mochi/issues/2)). Mochi made `MOCHI-SHARE` while the portal waited for the picker, and xdg-desktop-portal-hyprland only finds monitors it saw before running the picker. The monitor now exists whenever Switchable is on, with a workspace of its own, `name:mochi-share`, and Mochi places it away from your screens again after Hyprland reloads its config.
 
 ## 0.4.4 - 2026-11-19
 
@@ -34,7 +34,7 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 
 ### Fixed
 
-- Under a fullscreen window, a screenshot showed nothing, saved nothing and held the island, so the launcher, the mixer and every other panel stayed closed until mochid restarted ([#1](https://github.com/Davidutz19/mochi/issues/1)). On Sway the island's surface stops drawing under a fullscreen window and never moved to the overlay layer; it now starts a new surface there. Over a fullscreen window the island draws only what belongs there, so a screenshot no longer shows the hidden island, and a notice there lets clicks through to the window. A screenshot whose screens don't freeze within five seconds now gives up and says so.
+- Under a fullscreen window, a screenshot showed nothing, saved nothing and held the island, so the launcher, the mixer and every other panel stayed closed until mochid restarted ([#1](https://github.com/DavidutzDev/mochi/issues/1)). On Sway the island's surface stops drawing under a fullscreen window and never moved to the overlay layer; it now starts a new surface there. Over a fullscreen window the island draws only what belongs there, so a screenshot no longer shows the hidden island, and a notice there lets clicks through to the window. A screenshot whose screens don't freeze within five seconds now gives up and says so.
 
 ## 0.4.3 - 2026-11-18
 
@@ -52,7 +52,7 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 
 ### Changed
 
-- Mochi moved to [github.com/Davidutz19/mochi](https://github.com/Davidutz19/mochi), and the documentation to https://davidutz19.github.io/mochi/. The updater, `install.sh`, the packages, the plugin examples and the bento registry use the new address. Mochi 0.4.1 and older look for updates at the old one, which is gone: run the install script again, or update through your package manager or flake.
+- Mochi moved to [github.com/DavidutzDev/mochi](https://github.com/DavidutzDev/mochi), and the documentation to https://davidutzdev.github.io/mochi/. The updater, `install.sh`, the packages, the plugin examples and the bento registry use the new address. Mochi 0.4.1 and older look for updates at the old one, which is gone: run the install script again, or update through your package manager or flake.
 - `stack = true` under `[bubbles]` stacks only the areas `config.toml` leaves unset. The bluetooth, network, timer, pomodoro and meteo bubble settings are gone, and their values move to `bubbles.<module>.show`.
 
 ## 0.4.1 - 2026-10-13
@@ -218,7 +218,7 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 - An updater: Mochi looks for a new release on GitHub at start and every 12 hours and says so once on the island. Its page in the settings has the changelog of each newer release and the update: the install script runs again and Mochi restarts, and a package manager or Nix gets its command, to copy or run in a terminal. `[module.updater] check = false` turns it off, and `command` sets your own.
 - A module can draw on its own settings page, above its options, with a `section` contribution to `settings`.
 - An About page at the bottom of the settings: the version and build, Quickshell, the system, the session, the modules and plugins, and the memory and uptime of mochid and what it started. "Copy details" copies it for a bug report, and buttons open the GitHub page, the documentation and a new issue.
-- A universal installer: `curl -fsSL https://raw.githubusercontent.com/Davidutz19/mochi/main/install.sh | sh` installs the latest release into `~/.local`, checked against its sum, and updates it when run again, restarting a running mochid. `--prefix`, `--version`, `--enable` and `--uninstall` change what it does, and `MOCHI_FROM_SOURCE=1` builds the release with cargo instead, or `main` with `MOCHI_FROM_SOURCE=main`. Mochi installed by Nix, pacman, apt or rpm is left to them.
+- A universal installer: `curl -fsSL https://raw.githubusercontent.com/DavidutzDev/mochi/main/install.sh | sh` installs the latest release into `~/.local`, checked against its sum, and updates it when run again, restarting a running mochid. `--prefix`, `--version`, `--enable` and `--uninstall` change what it does, and `MOCHI_FROM_SOURCE=1` builds the release with cargo instead, or `main` with `MOCHI_FROM_SOURCE=main`. Mochi installed by Nix, pacman, apt or rpm is left to them.
 - Dev mode is the default of a debug build, so `cargo run -p mochid` is enough, and release builds refuse `--dev`. `--no-dev` runs a debug build as an installed shell runs. A dev daemon takes over from the shell already running, which stops its island and modules, waits, and starts again by itself when the dev daemon stops. A bubble on the left says the dev shell runs, with its revision and the shell it took over from. The running shell has to be this version or newer to step aside.
 
 ### Changed

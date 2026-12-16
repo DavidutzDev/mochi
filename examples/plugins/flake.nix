@@ -16,7 +16,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     mochi = {
-      url = "github:Davidutz19/mochi";
+      url = "github:DavidutzDev/mochi";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
