@@ -27,8 +27,8 @@ provides=('mochi')
 conflicts=('mochi' 'mochi-git')
 source_x86_64=("mochi-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/mochi-x86_64-linux.tar.gz")
 source_aarch64=("mochi-$pkgver-aarch64.tar.gz::$url/releases/download/v$pkgver/mochi-aarch64-linux.tar.gz")
-sha256sums_x86_64=('fee514cd2213650f0b099721aeffdc71988557cd3e2097c0216f5f5bdea69336')
-sha256sums_aarch64=('6bb983f065d764a65e82ec6ff7611cfab70f20315eaf7da33d849b4c89b4cb68')
+sha256sums_x86_64=('e888854de923b7f3cb40de4c36f4abcb5ddaa5e91c767b14dbc10792bb826f2c')
+sha256sums_aarch64=('18402a62d34909c5299cc3af26b1a2febd4caefce2a897047303a0c9144514c6')
 
 package() {
   cd "mochi-$pkgver"
