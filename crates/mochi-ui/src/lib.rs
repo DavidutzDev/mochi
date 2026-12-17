@@ -112,10 +112,32 @@ pub fn run_with(
 
     let options = Options::from_env(&args);
     gpui_platform::application().run(move |cx| {
+        mochi_ui_kit::theme::init(options.shell_dir.as_deref(), cx);
+        mochi_ui_kit::outputs::init(cx);
+        mochi_ui_kit::daemon::connect(options.socket.as_deref(), cx);
+        log_daemon(cx);
         cx.set_global(Views(registry));
         shell::start(&options, cx);
     });
     ExitCode::SUCCESS
+}
+
+/// Log what the daemon says: the session at info, the island and bubbles at
+/// debug (`RUST_LOG=debug`).
+fn log_daemon(cx: &mut gpui::App) {
+    use mochi_ui_kit::daemon::{Daemon, DaemonEvent, DaemonExt as _};
+    Daemon::subscribe(cx, |event, _| {
+        if let DaemonEvent::Ready { version } = event {
+            log::info!("mochid {version} said hello");
+        }
+    })
+    .detach();
+    Daemon::observe_session(cx, |cx| log::info!("daemon: {}", cx.daemon().summary())).detach();
+    Daemon::observe_activity("", cx, |cx| {
+        log::debug!("daemon: {}", cx.daemon().summary())
+    })
+    .detach();
+    Daemon::observe_bubbles(cx, |cx| log::debug!("daemon: {}", cx.daemon().summary())).detach();
 }
 
 /// The registry, as a gpui global the shell windows build views from.
