@@ -169,3 +169,36 @@ talks to the user's own daemon.
 Small and coherent, on your own branch. The message is one sentence about the
 effect, like the existing `git log`. No co-author or AI attribution lines. Do
 not push, and do not merge into `mochi-gpui` yourself.
+
+## Template
+
+`modules/idle/ui`, `modules/osd/ui` and `examples/demo/ui` are the model for
+every other module. Copy their shape.
+
+- Payload. A `#[derive(Deserialize, Default)] #[serde(default)] struct Payload`
+  per view, read with `payload(value)` in `new` and again in `set_payload`,
+  which ends in `cx.notify()`. A test parses the payload the backend or tour
+  step sends (`osd/ui/src/volume.rs`).
+- Register. Each file ends with `pub(crate) fn register(reg)` that calls
+  `reg.register::<View>(MODULE, "View")`.
+- Commands. `cx.daemon().command(module, action, [args])` with string
+  arguments (`osd/ui/src/volume.rs`, scrolling changes the volume).
+- Live values. `Daemon::watch_state("audio", cx)` in `new`, then
+  `cx.daemon().state("audio")` in `render`.
+- Ticker. A view with looping motion (the wave, the edge light) keeps a
+  `Ticker`, calls `set_running(..)` in `render` and passes `ticker.now(cx)` to
+  the control (`examples/demo/ui/src/controls.rs`). Clocks use
+  `clock_time::tick_on_turn` or `tick` and keep the returned `Task`
+  (`idle/ui/src/pill.rs`).
+- Transitions. Kit controls animate themselves (`rolling_text`,
+  `progress_bar`, `edge_light`). Give them a stable id and change only the
+  value.
+- Lists. Fixed rows are plain `.children(iter.map(..))` with ids from the
+  index or model key, inside `scroll_area` when they can overflow
+  (`controls.rs`). A scroll area's children must be `flex_none`, or they
+  shrink when the content is taller than the box.
+- Handlers. Click handlers on a view use `cx.listener(..)`. Handlers that get
+  a value (`on_moved`, `on_toggle`, `on_pick`) clone `cx.entity()` and call
+  `update` (the `edit` helper in `controls.rs`).
+- Design numbers. A QML literal with no theme role stays as a literal with a
+  `// design:` comment naming the QML file.
