@@ -1347,7 +1347,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3958,8 +3958,531 @@ dependencies = [
 name = "mochi-ui"
 version = "0.4.8"
 dependencies = [
+ "anyhow",
+ "async-channel",
+ "clap",
+ "futures",
  "gpui",
  "gpui_platform",
+ "image",
+ "log",
+ "mochi-protocol",
+ "mochi-ui-capture",
+ "mochi-ui-kit",
+ "mochi-view-audio",
+ "mochi-view-auth",
+ "mochi-view-battery",
+ "mochi-view-bluetooth",
+ "mochi-view-brightness",
+ "mochi-view-capture",
+ "mochi-view-clipboard",
+ "mochi-view-clock",
+ "mochi-view-colors",
+ "mochi-view-control-center",
+ "mochi-view-demo",
+ "mochi-view-drop",
+ "mochi-view-emoji",
+ "mochi-view-idle",
+ "mochi-view-launcher",
+ "mochi-view-lock",
+ "mochi-view-media",
+ "mochi-view-network",
+ "mochi-view-nightlight",
+ "mochi-view-notes",
+ "mochi-view-notifications",
+ "mochi-view-osd",
+ "mochi-view-performance",
+ "mochi-view-power",
+ "mochi-view-privacy",
+ "mochi-view-settings",
+ "mochi-view-share",
+ "mochi-view-timer",
+ "mochi-view-tour",
+ "mochi-view-tray",
+ "mochi-view-updater",
+ "mochi-view-weather",
+ "mochi-view-widgets",
+ "mochi-view-workspaces",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "mochi-ui-capture"
+version = "0.4.8"
+dependencies = [
+ "libc",
+ "log",
+ "memmap2",
+ "thiserror 2.0.21",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-hyprland",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "mochi-ui-kit"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "futures",
+ "gpui",
+ "image",
+ "jiff",
+ "log",
+ "mochi-protocol",
+ "mochi-ui-capture",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "mochi-view-audio"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-auth"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-battery"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-bluetooth"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-brightness"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-capture"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-clipboard"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-clock"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-colors"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-control-center"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-demo"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-drop"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-emoji"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-idle"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-launcher"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-lock"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-media"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-network"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-nightlight"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-notes"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-notifications"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-osd"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-performance"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-power"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-privacy"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-settings"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-share"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-timer"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-tour"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-tray"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-updater"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-weather"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-widgets"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mochi-view-workspaces"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "jiff",
+ "log",
+ "mochi-ui-kit",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6787,6 +7310,20 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-hyprland"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "398431fac4608bdae919e5c21a1f53af76deb9fcafdf682912a506ecc945582f"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "wayland-scanner",
 ]
 

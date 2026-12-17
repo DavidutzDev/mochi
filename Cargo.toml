@@ -1,10 +1,19 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "modules/*", "examples/demo", "examples/plugins/*"]
+members = [
+    "crates/*",
+    "modules/*",
+    "modules/*/ui",
+    "examples/demo",
+    "examples/demo/ui",
+    "examples/plugins/*",
+]
 # The example plugins build with `cargo build --workspace`, but aren't part
 # of the Mochi package. examples/demo is mochid's `demo` feature: views and
 # actions for trying the island, which the daemon's tests drive.
-default-members = ["crates/*", "modules/*"]
+# The GPUI views live next to each module, in modules/<id>/ui, one crate each
+# (mochi-view-<id>), so the daemon never links gpui. See docs/gpui-port/PLAN.md.
+default-members = ["crates/*", "modules/*", "modules/*/ui", "examples/demo/ui"]
 
 [workspace.package]
 version = "0.4.8"
@@ -54,7 +63,57 @@ mochi-module-weather = { path = "modules/weather" }
 mochi-module-tray = { path = "modules/tray" }
 mochi-module-workspaces = { path = "modules/workspaces" }
 
+# The GPUI interface: the kit, screencopy, and one view crate per module.
+mochi-ui = { path = "crates/mochi-ui" }
+mochi-ui-kit = { path = "crates/mochi-ui-kit" }
+mochi-ui-capture = { path = "crates/mochi-ui-capture" }
+mochi-view-audio = { path = "modules/audio/ui" }
+mochi-view-auth = { path = "modules/auth/ui" }
+mochi-view-battery = { path = "modules/battery/ui" }
+mochi-view-bluetooth = { path = "modules/bluetooth/ui" }
+mochi-view-brightness = { path = "modules/brightness/ui" }
+mochi-view-capture = { path = "modules/capture/ui" }
+mochi-view-clipboard = { path = "modules/clipboard/ui" }
+mochi-view-clock = { path = "modules/clock/ui" }
+mochi-view-colors = { path = "modules/colors/ui" }
+mochi-view-control-center = { path = "modules/control-center/ui" }
+mochi-view-drop = { path = "modules/drop/ui" }
+mochi-view-emoji = { path = "modules/emoji/ui" }
+mochi-view-idle = { path = "modules/idle/ui" }
+mochi-view-launcher = { path = "modules/launcher/ui" }
+mochi-view-lock = { path = "modules/lock/ui" }
+mochi-view-media = { path = "modules/media/ui" }
+mochi-view-network = { path = "modules/network/ui" }
+mochi-view-nightlight = { path = "modules/nightlight/ui" }
+mochi-view-notes = { path = "modules/notes/ui" }
+mochi-view-notifications = { path = "modules/notifications/ui" }
+mochi-view-osd = { path = "modules/osd/ui" }
+mochi-view-performance = { path = "modules/performance/ui" }
+mochi-view-power = { path = "modules/power/ui" }
+mochi-view-privacy = { path = "modules/privacy/ui" }
+mochi-view-settings = { path = "modules/settings/ui" }
+mochi-view-share = { path = "modules/share/ui" }
+mochi-view-timer = { path = "modules/timer/ui" }
+mochi-view-tour = { path = "modules/tour/ui" }
+mochi-view-tray = { path = "modules/tray/ui" }
+mochi-view-updater = { path = "modules/updater/ui" }
+mochi-view-weather = { path = "modules/weather/ui" }
+mochi-view-widgets = { path = "modules/widgets/ui" }
+mochi-view-workspaces = { path = "modules/workspaces/ui" }
+mochi-view-demo = { path = "examples/demo/ui" }
+gpui = { version = "0.3", default-features = false }
+gpui_platform = { version = "0.3", default-features = false, features = ["wayland"] }
+
 anyhow = "1"
+# The GPUI interface. gpui runs its own executor: views talk to the daemon
+# through async-channel, log through log (bridged to tracing), and the clock
+# views read time zones with jiff.
+async-channel = "2"
+futures = "0.3"
+jiff = "0.2"
+log = "0.4"
+memmap2 = "0.9"
+wayland-protocols-hyprland = { version = "1", features = ["client"] }
 blake3 = "1"
 chacha20poly1305 = "0.10"
 clap = { version = "4", features = ["derive"] }
@@ -121,11 +180,13 @@ opt-level = 3
 [profile.dev.package.tiny-skia-path]
 opt-level = 3
 
-# GPUI 0.3.0 uses two library features still unstable in Rust 1.99:
+# vendor/PATCHES.md lists every change to these copies. GPUI 0.3.0 uses two
+# library features still unstable in Rust 1.99:
 # `str::trim_prefix` in gpui-macros and gpui_platform_linux, and
 # `mem::DropGuard` in gpui. The copies in
-# vendor/ replace those two uses and change nothing else. Drop the patches once
-# the toolchain has both.
+# vendor/ replace those two uses. Drop those two patches once
+# the toolchain has both. The copies also add the methods the shell needs:
+# display names, layer, keyboard, blur region and idle inhibit changes.
 [patch.crates-io]
 gpui = { path = "vendor/gpui" }
 gpui-macros = { path = "vendor/gpui-macros" }

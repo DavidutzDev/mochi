@@ -1,0 +1,55 @@
+//! What every Mochi GPUI view uses: the daemon client, the theme, the view
+//! trait and registry, motion helpers and the controls.
+//!
+//! Every module file exists from the start (unit W0-A), so the units that fill
+//! them in never edit this file. See `docs/gpui-port/PLAN.md`.
+
+// Runtime core (W0-B).
+pub mod daemon;
+pub mod motion;
+pub mod outputs;
+pub mod payload;
+pub mod registry;
+pub mod theme;
+pub mod ticker;
+pub mod view;
+
+// Drawn controls (W0-C).
+pub mod clock_time;
+pub mod edge_light;
+pub mod gradient;
+pub mod icons;
+pub mod rich_text;
+pub mod rolling_text;
+pub mod scroll;
+pub mod shapes;
+pub mod stacked_time;
+pub mod symbol;
+pub mod wavy;
+
+// Interactive controls (W0-D).
+pub mod button;
+pub mod list_row;
+pub mod lists;
+pub mod segmented;
+pub mod slider;
+pub mod small;
+pub mod switch;
+pub mod text_field;
+pub mod tile;
+pub mod zone_picker;
+pub mod zones;
+
+// Screencopy (W0-F).
+pub mod screencopy;
+
+// Declarative views (U-D).
+pub mod declarative;
+
+pub use registry::{AnyMochiView, Registry};
+pub use view::{MochiView, Slot, ViewInit, WindowInfo};
+
+/// Re-exported so view crates and plugins build against the same gpui.
+pub use gpui;
+/// Re-exported for payload values.
+pub use serde_json::Value;
