@@ -129,6 +129,12 @@
               pkgs.grim
               pkgs.wlrctl
               pkgs.wf-recorder
+
+              # The GPUI port's tools/ui: a headless Sway with two outputs to
+              # run both renderers in, and side-by-side comparisons.
+              pkgs.sway-unwrapped
+              pkgs.imagemagick
+              pkgs.ffmpeg
             ];
 
             # wgpu and the Wayland client load these with dlopen.
