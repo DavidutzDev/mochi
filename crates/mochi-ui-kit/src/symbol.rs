@@ -385,6 +385,7 @@ pub struct Symbol {
     color: Hsla,
     size: f32,
     filled: Option<bool>,
+    drawn: bool,
 }
 
 pub fn symbol(name: impl Into<SharedString>) -> Symbol {
@@ -393,6 +394,7 @@ pub fn symbol(name: impl Into<SharedString>) -> Symbol {
         color: fallback::foreground(),
         size: 20.,
         filled: None,
+        drawn: false,
     }
 }
 
@@ -411,6 +413,13 @@ impl Symbol {
     /// and a few small shapes are filled by default.
     pub fn filled(mut self, filled: bool) -> Self {
         self.filled = Some(filled);
+        self
+    }
+
+    /// Draws the built-in path even where the font has the icon, as
+    /// without the font: for checking the drawn set.
+    pub fn drawn(mut self, drawn: bool) -> Self {
+        self.drawn = drawn;
         self
     }
 }
@@ -437,7 +446,11 @@ impl RenderOnce for Symbol {
                 .whitespace_nowrap()
                 .child(text)
         };
-        match source(&self.name, filled, size, window, cx) {
+        let source = match DRAWN.iter().find(|(n, _, _)| *n == self.name.as_ref()) {
+            Some((name, _, _)) if self.drawn => Source::Drawn(name),
+            _ => source(&self.name, filled, size, window, cx),
+        };
+        match source {
             Source::Glyph(text, family) => base.child(glyph(text.into(), family)),
             Source::Named(text, family) => base.child(glyph(text, family)),
             Source::Drawn(name) => {

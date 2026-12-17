@@ -108,6 +108,12 @@ pub fn segments(direction: Direction, stops: &[Stop]) -> Vec<(f32, f32, Backgrou
 /// A box filled with a gradient of any number of stops. It fills its
 /// parent; size it with the usual styles.
 pub fn gradient(direction: Direction, stops: &[Stop]) -> Div {
+    rounded_gradient(direction, stops, Pixels::ZERO)
+}
+
+/// A gradient box with round ends: GPUI clips to rectangles only, so the
+/// first and last segments round their own outer corners.
+pub fn rounded_gradient(direction: Direction, stops: &[Stop], radius: Pixels) -> Div {
     let normalized = normalized(stops);
     let single = match normalized.as_slice() {
         [] => Some(gpui::transparent_black()),
@@ -121,17 +127,28 @@ pub fn gradient(direction: Direction, stops: &[Stop]) -> Div {
     .size_full()
     .overflow_hidden();
     if let Some(color) = single {
-        return base.bg(color);
+        return base.bg(color).rounded(radius);
     }
+    let segments = segments(direction, stops);
+    let last = segments.len().saturating_sub(1);
     base.children(
-        segments(direction, stops)
+        segments
             .into_iter()
-            .map(|(from, to, background)| {
+            .enumerate()
+            .map(move |(i, (from, to, background))| {
                 let share = relative(to - from);
                 let segment = div().flex_none().bg(background);
-                match direction {
+                let segment = match direction {
                     Direction::Horizontal => segment.h_full().w(share),
                     Direction::Vertical => segment.w_full().h(share),
+                };
+                match (direction, i == 0, i == last) {
+                    (_, true, true) => segment.rounded(radius),
+                    (Direction::Horizontal, true, _) => segment.rounded_l(radius),
+                    (Direction::Horizontal, _, true) => segment.rounded_r(radius),
+                    (Direction::Vertical, true, _) => segment.rounded_t(radius),
+                    (Direction::Vertical, _, true) => segment.rounded_b(radius),
+                    _ => segment,
                 }
             }),
     )

@@ -33,7 +33,8 @@ pub struct DigitMetrics {
     pub ascent: f32,
     /// Below the baseline, as a positive number.
     pub descent: f32,
-    /// The ink height of a 0: QML's `tightBoundingRect.height`.
+    /// The ink height of a 0, QML's `tightBoundingRect.height`: the cap
+    /// height, which a lining 0 matches but for its overshoot.
     pub digit: f32,
 }
 
@@ -54,10 +55,9 @@ pub fn digit_metrics(window: &Window, font: &Font, size: Pixels) -> DigitMetrics
         .unwrap_or(f32::from(size) * 0.6);
     let ascent = f32::from(text.ascent(id, size));
     let descent = f32::from(text.descent(id, size)).abs();
-    let digit = text
-        .typographic_bounds(id, size, '0')
-        .map(|b| f32::from(b.size.height))
-        .unwrap_or(ascent * 0.7);
+    // GPUI's `typographic_bounds` gives the line's box, not the ink: a
+    // lining 0 stands as tall as a capital.
+    let digit = f32::from(text.cap_height(id, size));
     DigitMetrics {
         zero,
         ascent,
