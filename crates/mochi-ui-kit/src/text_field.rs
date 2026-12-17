@@ -15,7 +15,7 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, ContentMask, CursorStyle, Element, ElementId,
+    App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, Hsla, InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
@@ -23,7 +23,7 @@ use gpui::{
     actions, div, fill, point, px, relative, size,
 };
 
-use crate::small::look::Look;
+use crate::small::look::{LINE_HEIGHT, Look};
 
 actions!(
     mochi_text,
@@ -577,8 +577,7 @@ impl TextField {
     }
 
     fn line_height(&self, t: &Look) -> Pixels {
-        // design: QML's Text is about 1.25 times its pixel size tall.
-        px((self.size(t) * 1.25).round())
+        px((self.size(t) * LINE_HEIGHT).round())
     }
 
     fn size(&self, t: &Look) -> f32 {
@@ -640,9 +639,7 @@ impl Render for TextField {
             .on_action(cx.listener(Self::escape))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_down))
-            .child(TextElement {
-                input: cx.entity(),
-            })
+            .child(TextElement { input: cx.entity() })
     }
 }
 
@@ -778,11 +775,9 @@ struct Shaped {
 
 impl Shaped {
     fn height(&self) -> Pixels {
-        self.lines
-            .last()
-            .map_or(self.line_height, |(_, line, y)| {
-                *y + self.line_height * rows(line).len() as f32
-            })
+        self.lines.last().map_or(self.line_height, |(_, line, y)| {
+            *y + self.line_height * rows(line).len() as f32
+        })
     }
 
     /// The top-left of `offset` (in the content), relative to the text's
@@ -916,11 +911,14 @@ fn runs(
                 Some((range, ink)) if inside(range) => *ink,
                 _ => color,
             };
-            let underline = marked.as_ref().filter(|r| inside(r)).map(|_| UnderlineStyle {
-                color: Some(run_color),
-                thickness: px(1.),
-                wavy: false,
-            });
+            let underline = marked
+                .as_ref()
+                .filter(|r| inside(r))
+                .map(|_| UnderlineStyle {
+                    color: Some(run_color),
+                    thickness: px(1.),
+                    wavy: false,
+                });
             TextRun {
                 len: w[1] - w[0],
                 font: font.clone(),
@@ -998,7 +996,10 @@ impl Element for TextElement {
         let shown = |r: &Range<usize>| {
             to_display(&input.content, r.start, masked)..to_display(&input.content, r.end, masked)
         };
-        let selected = (!input.selected.is_empty()).then(|| (shown(&input.selected), t.on_accent));
+        // Like TextInput without persistentSelection, the selection shows only
+        // while the field has the keyboard.
+        let selected =
+            (focused && !input.selected.is_empty()).then(|| (shown(&input.selected), t.on_accent));
         let marked = input.marked.as_ref().map(shown);
         let runs = runs(text.len(), style.font(), style.color, selected, marked);
         let wrap = input.multiline.then_some(bounds.size.width);
@@ -1036,11 +1037,13 @@ impl Element for TextElement {
                 .lines
                 .first()
                 .map_or(Pixels::ZERO, |(_, l, _)| l.unwrapped_layout.width);
-            scroll_x = scroll_x.min((full - width).max(Pixels::ZERO)).max(Pixels::ZERO);
+            scroll_x = scroll_x
+                .min((full - width).max(Pixels::ZERO))
+                .max(Pixels::ZERO);
         }
         let shift = point(-scroll_x, Pixels::ZERO);
 
-        let selection = if input.selected.is_empty() {
+        let selection = if !focused || input.selected.is_empty() {
             Vec::new()
         } else {
             let range = &input.selected;

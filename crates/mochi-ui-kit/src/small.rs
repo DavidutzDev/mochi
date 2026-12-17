@@ -6,10 +6,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    Refineable,
     AnyElement, App, ClickEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, prelude::FluentBuilder, px, relative,
+    ParentElement, Refineable, RenderOnce, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px, relative,
 };
 
 #[path = "look.rs"]
@@ -39,6 +38,7 @@ pub fn badge(count: u32, cx: &App) -> impl IntoElement + use<> {
         .rounded(px(height / 2.))
         .bg(t.accent)
         .font_family(t.font_family.clone())
+        .line_height(relative(look::LINE_HEIGHT))
         .text_size(px(9.)) // design: fits inside the 14 pixel dot
         .line_height(px(height))
         .font_weight(FontWeight::BOLD)
@@ -53,6 +53,7 @@ pub fn section_label(text: impl Into<SharedString>, cx: &App) -> impl IntoElemen
     let t = Look::get(cx);
     div()
         .font_family(t.font_family.clone())
+        .line_height(relative(look::LINE_HEIGHT))
         .text_size(px(t.text_caption))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(t.muted)
@@ -68,7 +69,7 @@ pub struct PanelHeader {
     title: SharedString,
     icon: Option<SharedString>,
     icon_color: Option<Hsla>,
-    on_back: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_back: Option<crate::button::OnClick>,
     trailing: Vec<AnyElement>,
 }
 
@@ -136,6 +137,7 @@ impl RenderOnce for PanelHeader {
             .child(
                 div()
                     .font_family(t.font_family.clone())
+                    .line_height(relative(look::LINE_HEIGHT))
                     .text_size(px(t.text_title))
                     .font_weight(t.weight_title)
                     .text_color(t.foreground)
@@ -236,7 +238,7 @@ impl RenderOnce for ProgressBar {
 pub struct Credit {
     id: ElementId,
     author: SharedString,
-    on_open: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_open: Option<crate::button::OnClick>,
 }
 
 pub fn credit(id: impl Into<ElementId>, author: impl Into<SharedString>) -> Credit {
@@ -263,18 +265,18 @@ impl RenderOnce for Credit {
             .use_keyed_state(child_id(&self.id, "focus"), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let lit = *over.read(cx) || focus.is_focused(window);
+        let lit = look::keyboard_focused(&self.id, &focus, window, cx) || *over.read(cx);
         div()
             .flex()
             .flex_col()
             .gap(px(2.)) // design: Credit.qml's spacing
             .font_family(t.font_family.clone())
+            .line_height(relative(look::LINE_HEIGHT))
             .text_size(px(t.text_caption))
-            .child(
-                div()
-                    .text_color(t.muted)
-                    .child(format!("This module is inspired by the work of {}.", self.author)),
-            )
+            .child(div().text_color(t.muted).child(format!(
+                "This module is inspired by the work of {}.",
+                self.author
+            )))
             .child(
                 div().flex().child(
                     div()

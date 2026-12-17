@@ -43,7 +43,7 @@ pub struct Segmented {
     options: Vec<SegmentOption>,
     current: String,
     keyboard: bool,
-    on_pick: Option<Rc<dyn Fn(&str, &mut Window, &mut App)>>,
+    on_pick: Option<crate::button::OnText>,
     style: StyleRefinement,
 }
 
@@ -106,7 +106,7 @@ impl RenderOnce for Segmented {
             .use_keyed_state(child_id(&self.id, "focus"), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let focused = self.keyboard && focus.is_focused(window);
+        let focused = self.keyboard && look::keyboard_focused(&self.id, &focus, window, cx);
         let height = 44.; // design: Segmented.qml's implicitHeight
         let inset = 4.; // design: the pill's gap to the edge
         let inner = height - 2. * inset;
@@ -140,6 +140,7 @@ impl RenderOnce for Segmented {
                     d.child(
                         div()
                             .font_family(t.font_family.clone())
+                            .line_height(relative(look::LINE_HEIGHT))
                             .text_size(px(t.text_body))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(if selected { t.background } else { t.foreground })
@@ -186,8 +187,8 @@ impl RenderOnce for Segmented {
             .rounded(px(height / 2.))
             .bg(t.surface)
             .when(keyboard, |d| {
-                d.track_focus(&focus.clone().tab_stop(true))
-                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                d.track_focus(&focus.clone().tab_stop(true)).on_key_down(
+                    move |event: &KeyDownEvent, window, cx| {
                         let by = match event.keystroke.key.as_str() {
                             "left" => -1,
                             "right" => 1,
@@ -199,7 +200,8 @@ impl RenderOnce for Segmented {
                                 f(&options[next], window, cx);
                             }
                         }
-                    })
+                    },
+                )
             })
             .when(focused, |d| {
                 d.child(

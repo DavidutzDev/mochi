@@ -103,7 +103,13 @@ mod tests {
     #[test]
     fn sync_inserts_moves_and_keeps_leaving_rows() {
         assert_eq!(
-            synced(&[&["a", "b", "c"], &["c", "a"], &["c", "d", "a"], &["b", "c"], &[]]),
+            synced(&[
+                &["a", "b", "c"],
+                &["c", "a"],
+                &["c", "d", "a"],
+                &["b", "c"],
+                &[]
+            ]),
             vec!["a b c", "c a b-", "c d a b-", "b c d- a-", "b- c- d- a-"]
                 .into_iter()
                 .map(String::from)

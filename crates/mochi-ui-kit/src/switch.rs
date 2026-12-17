@@ -97,13 +97,12 @@ impl RenderOnce for Switch {
                     .bg(t.foreground),
             )
             .when(!self.disabled, |d| {
-                d.cursor_pointer()
-                    .when_some(self.on_toggle, |d, f| {
-                        d.on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            f(!checked, window, cx);
-                        })
+                d.cursor_pointer().when_some(self.on_toggle, |d, f| {
+                    d.on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        f(!checked, window, cx);
                     })
+                })
             })
     }
 }

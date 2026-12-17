@@ -344,6 +344,11 @@ macro_rules! debug_by_id {
 }
 pub(crate) use debug_by_id;
 
+/// Text line height as a multiple of the font size: what Qt gives Inter
+/// (ascent plus descent), so rows of text sit as close as in QML. gpui's
+/// default is about 1.6.
+pub const LINE_HEIGHT: f32 = 1.21;
+
 /// The id of a control's part or piece of state: `id` then `name`.
 pub fn child_id(id: &ElementId, name: &'static str) -> ElementId {
     ElementId::NamedChild(std::sync::Arc::new(id.clone()), SharedString::from(name))
@@ -369,6 +374,30 @@ pub fn track_hover(
             }
         });
     }
+}
+
+/// Whether `focus` has the keyboard because of the keyboard (Tab), not a
+/// click: QML's `activeFocusOnTab` controls show their ring only then. The
+/// answer holds while the focus stays, even if the pointer moves after.
+pub fn keyboard_focused(
+    id: &ElementId,
+    focus: &gpui::FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let state = window.use_keyed_state(child_id(id, "keyboard-focus"), cx, |_, _| (false, false));
+    let focused = focus.is_focused(window);
+    let by_keyboard = window.last_input_was_keyboard();
+    state.update(cx, |(was, keyboard), _| {
+        if focused && !*was {
+            *keyboard = by_keyboard;
+        }
+        if !focused {
+            *keyboard = false;
+        }
+        *was = focused;
+        *keyboard
+    })
 }
 
 /// Mochi's icon names in Material Symbols, the ones `Symbol.qml` maps.
@@ -485,7 +514,9 @@ mod tests {
     fn overshoot_passes_one_and_comes_back() {
         assert_eq!(overshoot(0.), 0.);
         assert_eq!(overshoot(1.), 1.);
-        let peak = (1..100).map(|i| overshoot(i as f32 / 100.)).fold(0., f32::max);
+        let peak = (1..100)
+            .map(|i| overshoot(i as f32 / 100.))
+            .fold(0., f32::max);
         assert!(peak > 1.0 && peak < 1.1, "{peak}");
         assert!((standard(0.5) - 0.9).abs() < 0.1);
     }
@@ -497,6 +528,9 @@ mod tests {
         assert!((light.r - 192. / 255.).abs() < 0.01, "{light:?}");
         // Full value: the overflow comes off the saturation, so it pales.
         let pale = lighter(color("#ff0000"), 1.25).to_rgb();
-        assert!((pale.r - 1.).abs() < 0.01 && (pale.g - 0.25).abs() < 0.02, "{pale:?}");
+        assert!(
+            (pale.r - 1.).abs() < 0.01 && (pale.g - 0.25).abs() < 0.02,
+            "{pale:?}"
+        );
     }
 }

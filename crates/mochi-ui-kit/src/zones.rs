@@ -299,7 +299,11 @@ mod tests {
 
     fn zones() -> Vec<Zone> {
         vec![
-            Zone::new("America/Los_Angeles", "Los Angeles, America", "UTC-8 · United States"),
+            Zone::new(
+                "America/Los_Angeles",
+                "Los Angeles, America",
+                "UTC-8 · United States",
+            ),
             Zone::new("America/Sao_Paulo", "Sao Paulo, America", "UTC-3 · Brazil"),
             Zone::new(
                 "America/Argentina/Buenos_Aires",
@@ -311,7 +315,11 @@ mod tests {
             Zone::new("Africa/Abidjan", "Abidjan, Africa", "UTC+0 · Côte d'Ivoire"),
             Zone::new("Asia/Tokyo", "Tokyo, Asia", "UTC+9 · Japan"),
             Zone::new("Asia/Seoul", "Seoul, Asia", "UTC+9 · South Korea"),
-            Zone::new("Pacific/Port_Moresby", "Port Moresby, Pacific", "UTC+10 · Papua New Guinea"),
+            Zone::new(
+                "Pacific/Port_Moresby",
+                "Port Moresby, Pacific",
+                "UTC+10 · Papua New Guinea",
+            ),
         ]
     }
 
@@ -347,7 +355,10 @@ mod tests {
             strings(&["America/Argentina/Buenos_Aires"])
         );
         assert_eq!(values(&search(&zones, "japan")), strings(&["Asia/Tokyo"]));
-        assert_eq!(values(&search(&zones, "são")), strings(&["America/Sao_Paulo"]));
+        assert_eq!(
+            values(&search(&zones, "são")),
+            strings(&["America/Sao_Paulo"])
+        );
         assert_eq!(
             values(&search(&zones, "a")),
             strings(&[
@@ -365,7 +376,10 @@ mod tests {
             values(&search(&zones, "united")),
             strings(&["America/Los_Angeles", "Europe/London"])
         );
-        assert_eq!(values(&search(&zones, "ivoire")), strings(&["Africa/Abidjan"]));
+        assert_eq!(
+            values(&search(&zones, "ivoire")),
+            strings(&["Africa/Abidjan"])
+        );
         assert_eq!(values(&search(&zones, "  ")).len(), zones.len());
         assert!(search(&zones, "zzz").is_empty());
     }
@@ -417,7 +431,14 @@ mod tests {
             suggested: String::new(),
             all: String::new(),
         };
-        let rows = rows(&zones[..2], "", &strings(&["Europe/Paris"]), &[], &titles, false);
+        let rows = rows(
+            &zones[..2],
+            "",
+            &strings(&["Europe/Paris"]),
+            &[],
+            &titles,
+            false,
+        );
         assert!(rows.iter().all(ZoneRow::is_zone));
         assert_eq!(rows.len(), 3);
     }

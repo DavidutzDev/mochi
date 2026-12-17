@@ -37,7 +37,11 @@ pub struct Tile {
     style: StyleRefinement,
 }
 
-pub fn tile(id: impl Into<ElementId>, icon: impl Into<SharedString>, title: impl Into<SharedString>) -> Tile {
+pub fn tile(
+    id: impl Into<ElementId>,
+    icon: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+) -> Tile {
     Tile {
         id: id.into(),
         icon: icon.into(),
@@ -113,7 +117,14 @@ impl RenderOnce for Tile {
         } else {
             t.surface
         };
-        let fill = tween(child_id(&self.id, "fill"), target, t.fast, look::linear, window, cx);
+        let fill = tween(
+            child_id(&self.id, "fill"),
+            target,
+            t.fast,
+            look::linear,
+            window,
+            cx,
+        );
         let (width, default_height) = if self.vertical {
             (120., 112.) // design: Tile.qml's vertical size
         } else {
@@ -122,6 +133,7 @@ impl RenderOnce for Tile {
         let height = self.height.unwrap_or(default_height);
         let title = div()
             .font_family(t.font_family.clone())
+            .line_height(gpui::relative(look::LINE_HEIGHT))
             .text_size(px(t.text_body))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(ink)
@@ -172,6 +184,7 @@ impl RenderOnce for Tile {
                             d.child(
                                 div()
                                     .font_family(t.font_family.clone())
+                                    .line_height(gpui::relative(look::LINE_HEIGHT))
                                     .text_size(px(t.text_caption))
                                     .text_color(if self.checked { ink } else { t.muted })
                                     .when(self.checked, |d| d.opacity(0.75))

@@ -159,13 +159,22 @@ impl RenderOnce for Slider {
             (shown, s.dragging, width)
         });
         let thin = self.thickness < 12.;
-        let track = self.thickness + if thin && (*hover.read(cx) || dragging) { 2. } else { 0. };
+        let track = self.thickness
+            + if thin && (*hover.read(cx) || dragging) {
+                2.
+            } else {
+                0.
+            };
         let fill = self.fill.unwrap_or(t.foreground);
         let reach = width * self.level.min(shown);
 
         let icon = self.icon.map(|icon| {
             let size = 18f32.min(track - 12.).max(0.);
-            let ink = if width * shown > track { t.background } else { t.muted };
+            let ink = if width * shown > track {
+                t.background
+            } else {
+                t.muted
+            };
             div()
                 .absolute()
                 .top_0()
@@ -331,7 +340,11 @@ pub struct SliderRow {
     style: StyleRefinement,
 }
 
-pub fn slider_row(id: impl Into<ElementId>, icon: impl Into<SharedString>, value: f32) -> SliderRow {
+pub fn slider_row(
+    id: impl Into<ElementId>,
+    icon: impl Into<SharedString>,
+    value: f32,
+) -> SliderRow {
     SliderRow {
         id: id.into(),
         icon: icon.into(),
@@ -462,6 +475,7 @@ impl RenderOnce for SliderRow {
                     .flex_none()
                     .min_w(px(room))
                     .font_family(t.font_family.clone())
+                    .line_height(relative(look::LINE_HEIGHT))
                     .text_size(px(t.text_caption))
                     .font_weight(t.weight_label)
                     .text_color(t.muted)

@@ -207,6 +207,7 @@ impl RenderOnce for ListRow {
             .flex_1()
             .min_w_0()
             .font_family(t.font_family.clone())
+            .line_height(gpui::relative(look::LINE_HEIGHT))
             .child(
                 div()
                     .text_size(px(t.text_body))
@@ -241,7 +242,12 @@ impl RenderOnce for ListRow {
             .w(px(360.)) // design: ListRow.qml's implicitWidth
             .h(px(56.)) // design: ListRow.qml's implicitHeight
             .pl(px(14.)) // design: ListRow.qml's leading x
-            .pr(px(t.space_medium))
+            // ListRow.qml keeps the trailing row's margin even when it is empty.
+            .pr(px(if self.trailing.is_empty() {
+                t.space_medium * 2.
+            } else {
+                t.space_medium
+            }))
             .gap(px(t.space_medium))
             .rounded(px(t.radius_field))
             .bg(fill)

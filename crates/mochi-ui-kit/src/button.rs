@@ -5,10 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Refineable,
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Task, Window, deferred, div, prelude::FluentBuilder, px,
+    ParentElement, Refineable, RenderOnce, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Task, Window, deferred, div, prelude::FluentBuilder, px,
 };
 
 use crate::small::look::{
@@ -17,6 +16,10 @@ use crate::small::look::{
 
 /// A click handler, shared so a control can hand it to more than one part.
 pub type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A handler that gets a string, like the format a CopyButton copies or
+/// the value a Segmented picks.
+pub type OnText = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 /// A button's colors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,10 +180,10 @@ impl RenderOnce for Button {
         } else {
             t.foreground
         };
-        let focused = self
-            .focus
-            .as_ref()
-            .is_some_and(|focus| focus.is_focused(window));
+        let focused = match &self.focus {
+            Some(focus) => look::keyboard_focused(&self.id, focus, window, cx),
+            None => false,
+        };
         let height = self.height;
         let round = self.text.is_none();
 
@@ -206,6 +209,7 @@ impl RenderOnce for Button {
                 d.child(
                     div()
                         .font_family(t.font_family.clone())
+                        .line_height(gpui::relative(look::LINE_HEIGHT))
                         .text_size(px(t.text_caption))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(ink)
@@ -292,7 +296,7 @@ pub struct CopyButton {
     id: ElementId,
     formats: Vec<CopyFormat>,
     down: bool,
-    on_copy: Option<Rc<dyn Fn(&str, &mut Window, &mut App)>>,
+    on_copy: Option<OnText>,
 }
 
 /// A [`CopyButton`] with QML's default formats, TOML and Nix.
@@ -330,9 +334,8 @@ impl CopyButton {
 impl RenderOnce for CopyButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Look::get(cx);
-        let state = window.use_keyed_state(child_id(&self.id, "state"), cx, |_, _| {
-            CopyState::default()
-        });
+        let state =
+            window.use_keyed_state(child_id(&self.id, "state"), cx, |_, _| CopyState::default());
         let (open, done) = {
             let s = state.read(cx);
             (s.open, s.done.is_some())
@@ -399,6 +402,7 @@ impl RenderOnce for CopyButton {
             .child(
                 div()
                     .font_family(t.font_family.clone())
+                    .line_height(gpui::relative(look::LINE_HEIGHT))
                     .text_size(px(t.text_caption))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(t.foreground)
@@ -482,6 +486,7 @@ impl RenderOnce for CopyButton {
                             copy(&value, window, cx);
                         })
                         .font_family(t.font_family.clone())
+                        .line_height(gpui::relative(look::LINE_HEIGHT))
                         .text_size(px(t.text_body))
                         .text_color(t.foreground)
                         .whitespace_nowrap()
