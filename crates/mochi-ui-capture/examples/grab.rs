@@ -24,22 +24,45 @@ fn source(arg: &str) -> Source {
     }
 }
 
-/// Resident memory in kB, from /proc.
-fn rss() -> u64 {
+/// A number from /proc/self/status, such as `VmRSS:` in kB.
+fn status(key: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .unwrap_or_default()
         .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))
+        .find_map(|line| line.strip_prefix(key))
         .and_then(|rest| rest.trim().trim_end_matches("kB").trim().parse().ok())
         .unwrap_or_default()
+}
+
+/// Resident memory in kB.
+fn rss() -> u64 {
+    status("VmRSS:")
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(target) = args.first() else {
-        eprintln!("usage: grab <output|hypr:addr> <file.ppm> | --stream <seconds> [WxH]");
+        eprintln!(
+            "usage: grab <output|hypr:addr> <file.ppm> | --stream <seconds> [WxH] | --churn <rounds>"
+        );
         return ExitCode::FAILURE;
     };
+    if args.get(1).map(String::as_str) == Some("--churn") {
+        // Start and drop streams; their threads and connections must go.
+        let rounds: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
+        for _ in 0..rounds {
+            let frames = stream(source(target), false, Some((320, 180)));
+            let _ = frames.next_timeout(Duration::from_secs(2));
+        }
+        println!("threads right after: {}", status("Threads:"));
+        std::thread::sleep(Duration::from_millis(300));
+        println!(
+            "threads 300 ms later: {}, rss {} kB",
+            status("Threads:"),
+            rss()
+        );
+        return ExitCode::SUCCESS;
+    }
     if args.get(1).map(String::as_str) == Some("--stream") {
         let seconds: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(5);
         let max = args.get(3).and_then(|size| {
