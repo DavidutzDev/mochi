@@ -26,3 +26,7 @@ tracing.workspace = true
 
 [lints]
 workspace = true
+
+# The gallery example opens a window.
+[dev-dependencies]
+gpui_platform.workspace = true
