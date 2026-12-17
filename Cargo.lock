@@ -4032,6 +4032,7 @@ dependencies = [
  "async-channel",
  "futures",
  "gpui",
+ "gpui_platform",
  "image",
  "jiff",
  "log",
