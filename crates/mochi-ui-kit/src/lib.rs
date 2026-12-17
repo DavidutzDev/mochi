@@ -46,8 +46,16 @@ pub mod screencopy;
 // Declarative views (U-D).
 pub mod declarative;
 
-pub use registry::{AnyMochiView, Registry};
+pub use registry::{AnyMochiView, DeclarativeLoad, Registry};
 pub use view::{MochiView, Slot, ViewInit, WindowInfo};
+
+// The runtime core's names views use most (W0-B): `cx.theme()`,
+// `cx.daemon()`, `kit::payload(..)`, `el.transition(..)`, `Ticker`.
+pub use daemon::{Daemon, DaemonExt};
+pub use motion::{TransitionExt, ease};
+pub use payload::payload;
+pub use theme::{ActiveTheme, Theme};
+pub use ticker::Ticker;
 
 /// Re-exported so view crates and plugins build against the same gpui.
 pub use gpui;
