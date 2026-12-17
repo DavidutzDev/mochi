@@ -697,6 +697,13 @@ pub trait PlatformDisplay: Debug {
     /// [`Window::refresh_interval`](crate::Window::refresh_interval).
     fn refresh_interval(&self) -> Option<Duration>;
 
+    /// The display's name as the platform reports it, such as `DP-1` for a
+    /// Wayland `wl_output`. `None` when the platform has no name for it.
+    /// (Mochi: see vendor/PATCHES.md.)
+    fn name(&self) -> Option<SharedString> {
+        None
+    }
+
     /// Get the visible bounds for this display, excluding taskbar/dock areas.
     /// This is the usable area where windows can be placed without being obscured.
     /// Defaults to the full display bounds if not overridden.
@@ -1481,6 +1488,14 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
     fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) {}
+    // Mochi: change a layer surface's layer, keyboard interactivity, blur region and
+    // idle inhibit after creation. See vendor/PATCHES.md.
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    fn set_layer(&self, _layer: layer_shell::Layer) {}
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    fn set_keyboard_interactivity(&self, _value: layer_shell::KeyboardInteractivity) {}
+    fn set_blur_region(&self, _region: Option<&[(Bounds<Pixels>, Pixels)]>) {}
+    fn set_idle_inhibit(&self, _inhibit: bool) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server
     }

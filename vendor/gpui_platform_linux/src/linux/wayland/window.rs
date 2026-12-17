@@ -21,6 +21,7 @@ use wayland_client::{
 };
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
+use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibitor_v1;
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1;
 use wayland_protocols::xdg::shell::client::xdg_popup;
 use wayland_protocols::xdg::shell::client::xdg_positioner;
@@ -116,6 +117,10 @@ pub struct WaylandWindowState {
     appearance: WindowAppearance,
     kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
     background_effects: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
+    /// Mochi: rounded rects to blur instead of the whole window. See vendor/PATCHES.md.
+    blur_region: Option<Vec<(Bounds<Pixels>, Pixels)>>,
+    /// Mochi: held while the window inhibits idle. See vendor/PATCHES.md.
+    idle_inhibitor: Option<zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1>,
     viewport: Option<wp_viewport::WpViewport>,
     outputs: FxHashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
@@ -500,6 +505,31 @@ impl WaylandSurfaceState {
         }
     }
 
+    // Mochi: see vendor/PATCHES.md.
+    fn set_layer(&self, layer: gpui::layer_shell::Layer) -> bool {
+        if let WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) =
+            self
+        {
+            layer_surface.set_layer(super::layer_shell::wayland_layer(layer));
+            true
+        } else {
+            false
+        }
+    }
+
+    // Mochi: see vendor/PATCHES.md.
+    fn set_keyboard_interactivity(&self, value: gpui::layer_shell::KeyboardInteractivity) -> bool {
+        if let WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) =
+            self
+        {
+            layer_surface
+                .set_keyboard_interactivity(super::layer_shell::wayland_keyboard_interactivity(value));
+            true
+        } else {
+            false
+        }
+    }
+
     fn set_exclusive_edge(&self, edge: Anchor) -> bool {
         if let WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
             layer_surface,
@@ -623,6 +653,8 @@ impl WaylandWindowState {
             app_id: options.app_id,
             kde_blur: None,
             background_effects: None,
+            blur_region: None,
+            idle_inhibitor: None,
             viewport,
             globals,
             outputs: FxHashMap::default(),
@@ -798,6 +830,11 @@ impl Drop for WaylandWindow {
         // Destroy blur first, this has no dependencies.
         if let Some(blur) = &state.kde_blur {
             blur.release();
+        }
+
+        // Mochi: the idle inhibitor has no dependencies either.
+        if let Some(inhibitor) = state.idle_inhibitor.take() {
+            inhibitor.destroy();
         }
 
         // Destroy background effects, this has no dependencies.
@@ -2220,6 +2257,57 @@ impl PlatformWindow for WaylandWindow {
         state.surface.commit();
     }
 
+    // Mochi: see vendor/PATCHES.md.
+    fn set_layer(&self, layer: gpui::layer_shell::Layer) {
+        let state = self.borrow();
+        if state.surface_state.set_layer(layer) {
+            // Commit now: a surface under a fullscreen window may get no frame
+            // callbacks, so waiting for the next frame could wait forever.
+            state.surface.commit();
+        }
+    }
+
+    // Mochi: see vendor/PATCHES.md.
+    fn set_keyboard_interactivity(&self, value: gpui::layer_shell::KeyboardInteractivity) {
+        let state = self.borrow();
+        if state.surface_state.set_keyboard_interactivity(value) {
+            state.surface.commit();
+        }
+    }
+
+    // Mochi: see vendor/PATCHES.md.
+    fn set_blur_region(&self, region: Option<&[(Bounds<Pixels>, Pixels)]>) {
+        let mut state = self.borrow_mut();
+        let region = region.map(<[_]>::to_vec);
+        if state.blur_region == region {
+            return;
+        }
+        state.blur_region = region;
+        update_window(state);
+        self.borrow().surface.commit();
+    }
+
+    // Mochi: see vendor/PATCHES.md.
+    fn set_idle_inhibit(&self, inhibit: bool) {
+        let mut state = self.borrow_mut();
+        if inhibit {
+            if state.idle_inhibitor.is_some() {
+                return;
+            }
+            let Some(manager) = state.globals.idle_inhibit_manager.clone() else {
+                log::warn!("the compositor has no idle inhibit manager");
+                return;
+            };
+            let inhibitor = manager.create_inhibitor(&state.surface, &state.globals.qh, ());
+            state.idle_inhibitor = Some(inhibitor);
+        } else if let Some(inhibitor) = state.idle_inhibitor.take() {
+            inhibitor.destroy();
+        } else {
+            return;
+        }
+        state.surface.commit();
+    }
+
     fn window_decorations(&self) -> Decorations {
         let state = self.borrow();
         match state.decorations {
@@ -2520,12 +2608,32 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         state.surface.set_opaque_region(None);
     }
 
+    // Mochi: a blur region set with `set_blur_region` replaces the whole-window
+    // blur and applies whatever the background appearance. See vendor/PATCHES.md.
+    let custom_blur = state.blur_region.as_ref().map(|shapes| {
+        let custom = state
+            .globals
+            .compositor
+            .create_region(&state.globals.qh, ());
+        for (bounds, radius) in shapes {
+            let bounds = bounds
+                .map(|value| value.to_i32())
+                .map_size(|value| value.max(0));
+            add_rounded_rect(bounds, Corners::all(*radius), |x, y, width, height| {
+                custom.add(x, y, width, height);
+            });
+        }
+        custom
+    });
+    let blurred =
+        custom_blur.is_some() || state.background_appearance == WindowBackgroundAppearance::Blurred;
+
     // Prefer the ext-background-effect protocol, as it is DE agnostic and
     // replaces the deprecated kde-blur protocol, which is no longer supported
     // since KDE Plasma 6.7.
     // https://invent.kde.org/plasma/kwin/-/commit/7f9e0aa1cd2c2ab4fea1097800893b6f780089eb
     if let Some(ref background_effects_manager) = state.globals.background_effects_manager {
-        if state.background_appearance == WindowBackgroundAppearance::Blurred {
+        if blurred {
             if state.background_effects.is_none() {
                 log::debug!("Using ext-background-effect protocol");
                 let background_effects = background_effects_manager.get_background_effect(
@@ -2536,26 +2644,29 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
                 state.background_effects = Some(background_effects);
             }
 
-            add_rounded_rect(area, state.client_corner_radii, |x, y, width, height| {
-                region.add(x, y, width, height);
-            });
+            if custom_blur.is_none() {
+                add_rounded_rect(area, state.client_corner_radii, |x, y, width, height| {
+                    region.add(x, y, width, height);
+                });
+            }
 
-            state
-                .background_effects
-                .as_ref()
-                .unwrap()
-                .set_blur_region(Some(&region));
+            if let Some(background_effects) = state.background_effects.as_ref() {
+                background_effects.set_blur_region(Some(custom_blur.as_ref().unwrap_or(&region)));
+            }
         } else if let Some(background_effects) = state.background_effects.take() {
             background_effects.destroy();
         }
     } else if let Some(ref blur_manager) = state.globals.kde_blur_manager {
-        if state.background_appearance == WindowBackgroundAppearance::Blurred {
+        if blurred {
             if state.kde_blur.is_none() {
                 log::debug!("Using kde-blur protocol");
                 let blur = blur_manager.create(&state.surface, &state.globals.qh, ());
                 state.kde_blur = Some(blur);
             }
-            state.kde_blur.as_ref().unwrap().commit();
+            if let Some(blur) = state.kde_blur.as_ref() {
+                blur.set_region(custom_blur.as_ref());
+                blur.commit();
+            }
         } else {
             blur_manager.unset(&state.surface);
             if let Some(b) = state.kde_blur.take() {
@@ -2564,6 +2675,9 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         }
     }
 
+    if let Some(custom) = custom_blur {
+        custom.destroy();
+    }
     region.destroy();
 }
 

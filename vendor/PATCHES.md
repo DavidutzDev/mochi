@@ -1,0 +1,61 @@
+# Patches to the vendored GPUI crates
+
+`vendor/` holds copies of the crates.io releases of `gpui` 0.3.0,
+`gpui-macros` 0.3.0 and `gpui_platform_linux` 0.3.0. The root `Cargo.toml`
+points `[patch.crates-io]` at them. A build outside this workspace that pulls
+`mochi-ui` (the plugin UI host, a plugin author's crate) has to repeat those
+`[patch]` entries.
+
+Every change is small and adds methods only: no existing behavior changes
+unless a new method is called. Search for `Mochi` in `vendor/` to find them.
+
+## Rust 1.99 toolchain
+
+GPUI 0.3.0 uses two library features that are still unstable in Rust 1.99.
+Drop these patches once the toolchain has both.
+
+1. `str::trim_prefix` in `gpui-macros` (`src/derive_inspector_reflection.rs`)
+   becomes `strip_prefix(..).unwrap_or(..)`.
+2. `str::trim_prefix` in `gpui_platform_linux` (`src/linux/platform.rs`), the
+   same replacement.
+3. `std::mem::DropGuard` in `gpui` (`src/app.rs`) becomes a private
+   `DropGuard` struct with the same behavior.
+
+## The shell's needs (docs/gpui-port/PLAN.md section 2.6)
+
+4. **`PlatformDisplay::name() -> Option<SharedString>`.** `gpui/src/platform.rs`
+   adds the trait method with a `None` default; `gpui_platform_linux`
+   `wayland/display.rs` returns the `wl_output` name (`DP-1`). The shell
+   matches outputs to `Daemon.screens` by name.
+5. **`Window::set_layer(Layer)` and
+   `Window::set_keyboard_interactivity(KeyboardInteractivity)`.** New
+   `PlatformWindow` methods (no-op defaults, Wayland only), implemented in
+   `wayland/window.rs` on the layer surface, with an immediate
+   `wl_surface.commit` so they apply while the compositor withholds frame
+   callbacks (a surface under a fullscreen window).
+6. **`Window::set_blur_region(Option<&[(Bounds<Pixels>, Pixels)]>)`.** Rounded
+   rectangles in window coordinates, each with one corner radius. `Some`
+   blurs only under them, whatever the background appearance; `None` goes back
+   to the appearance's whole-window blur. `update_window` builds the region
+   with the existing `add_rounded_rect`, for ext-background-effect and for KDE
+   blur (`set_region`). Commits at once.
+7. **`Window::set_idle_inhibit(bool)`.** Binds `zwp_idle_inhibit_manager_v1`
+   as an optional global (`client.rs`), keeps a `zwp_idle_inhibitor_v1` per
+   window while on, and destroys it when turned off or when the window drops.
+   Logs a warning when the compositor has no manager.
+
+## How they were tested
+
+`crates/mochi-ui/examples/vendor_patches.rs` on headless Sway 1.12 with two
+outputs (`tools/ui/session.sh`):
+
+- `name()` returns `HEADLESS-1` and `HEADLESS-2`, and opening a layer surface
+  on the display found by each name puts it on that output.
+- `set_layer(Overlay)` moves a surface from under a `Top` surface to above it
+  (screenshots before and after).
+- `WAYLAND_DEBUG=1` shows `zwlr_layer_surface_v1.set_layer(3)`,
+  `set_keyboard_interactivity(1)` then `(0)`,
+  `zwp_idle_inhibit_manager_v1.create_inhibitor` and
+  `zwp_idle_inhibitor_v1.destroy`, with no protocol error.
+- Sway has neither ext-background-effect nor KDE blur, so the blur region was
+  only checked to be a no-op there. It needs a check on Hyprland, niri or KDE.

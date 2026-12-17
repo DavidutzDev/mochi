@@ -3177,6 +3177,36 @@ impl Window {
         self.platform_window.set_input_region(region);
     }
 
+    /// Move a layer-shell surface to another layer. Commits at once, outside the
+    /// frame loop, so it applies even while the compositor withholds frame
+    /// callbacks. (Wayland layer-shell windows only. Mochi: see vendor/PATCHES.md.)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn set_layer(&self, layer: crate::layer_shell::Layer) {
+        self.platform_window.set_layer(layer);
+    }
+
+    /// Change a layer-shell surface's keyboard interactivity. Commits at once.
+    /// (Wayland layer-shell windows only. Mochi: see vendor/PATCHES.md.)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn set_keyboard_interactivity(&self, value: crate::layer_shell::KeyboardInteractivity) {
+        self.platform_window.set_keyboard_interactivity(value);
+    }
+
+    /// Linux (wayland) only: blur what is behind the window only under these rounded
+    /// rectangles, each a bounds in window coordinates and a corner radius. `None`
+    /// goes back to the background appearance's own blur (the whole window when
+    /// `Blurred`, none otherwise). Uses ext-background-effect, or the KDE blur
+    /// protocol. Commits at once. (Mochi: see vendor/PATCHES.md.)
+    pub fn set_blur_region(&self, region: Option<&[(Bounds<Pixels>, Pixels)]>) {
+        self.platform_window.set_blur_region(region);
+    }
+
+    /// Linux (wayland) only: keep the screen from idling while this window is
+    /// visible, with `zwp_idle_inhibit_manager_v1`. (Mochi: see vendor/PATCHES.md.)
+    pub fn set_idle_inhibit(&self, inhibit: bool) {
+        self.platform_window.set_idle_inhibit(inhibit);
+    }
+
     /// Return the `WindowBounds` to indicate that how a window should be opened
     /// after it has been closed
     pub fn window_bounds(&self) -> WindowBounds {

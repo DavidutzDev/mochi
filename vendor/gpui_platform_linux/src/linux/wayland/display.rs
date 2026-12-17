@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use uuid::Uuid;
 use wayland_backend::client::ObjectId;
 
-use gpui::{Bounds, DisplayId, Pixels, PlatformDisplay, refresh_interval_from_hz};
+use gpui::{Bounds, DisplayId, Pixels, PlatformDisplay, SharedString, refresh_interval_from_hz};
 
 #[derive(Debug, Clone)]
 pub(crate) struct WaylandDisplay {
@@ -44,6 +44,11 @@ impl PlatformDisplay for WaylandDisplay {
 
     fn refresh_interval(&self) -> Option<Duration> {
         self.refresh_interval
+    }
+
+    // Mochi: the wl_output name, such as `DP-1`. See vendor/PATCHES.md.
+    fn name(&self) -> Option<SharedString> {
+        self.name.clone().map(SharedString::from)
     }
 }
 
