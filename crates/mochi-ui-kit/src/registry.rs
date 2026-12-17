@@ -1,11 +1,12 @@
 //! The view registry: `(module, view)` to a builder. The signatures are frozen
-//! (PLAN.md section 2.2); W0-B may fill in the bodies (declarative lookup, the
-//! plugin filter from `Daemon.modules`).
+//! (PLAN.md section 2.2).
 //!
 //! Lookup order: a declarative file `<shell_dir>/modules/<module>/<View>.json`
-//! (not yet), then a native plugin override while that plugin is loaded, then
-//! the builtin. A missing view builds a visible "not ported" placeholder in
-//! debug builds and an empty view in release builds.
+//! through the loader [`Registry::set_declarative`] installs (unit U-D), then
+//! a native plugin override while that plugin is loaded (by default, while
+//! `Daemon.modules` has it), then the builtin. A declarative file that fails
+//! to load falls through to the next. A missing view builds a visible "not
+//! ported" placeholder in debug builds and an empty view in release builds.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -17,10 +18,24 @@ use gpui::{
 };
 use serde_json::Value;
 
+use crate::daemon::Daemon;
 use crate::view::{MochiView, ViewInit};
 
 type Builder = Box<dyn Fn(&Value, ViewInit, &mut Window, &mut App) -> AnyMochiView>;
 type PluginFilter = Box<dyn Fn(&str, &App) -> bool>;
+type Declarative =
+    Box<dyn Fn(&str, &str, &Value, ViewInit, &mut Window, &mut App) -> DeclarativeLoad>;
+
+/// What a declarative loader found for `(module, view)`.
+#[derive(Debug)]
+pub enum DeclarativeLoad {
+    /// No file for it: try the next source.
+    Missing,
+    /// The file's view.
+    Loaded(AnyMochiView),
+    /// A file that failed to load, and why: logged, then the next source.
+    Failed(String),
+}
 
 /// Every view `mochi-ui` can build.
 #[derive(Default)]
@@ -29,6 +44,7 @@ pub struct Registry {
     /// By `(module, view)`, then by plugin id: the lowest id wins.
     overrides: HashMap<(String, String), BTreeMap<String, Builder>>,
     plugin_active: Option<PluginFilter>,
+    declarative: Option<Declarative>,
 }
 
 impl fmt::Debug for Registry {
@@ -70,11 +86,19 @@ impl Registry {
             .insert(plugin.to_owned(), builder::<V>());
     }
 
-    /// Decide which plugins count as loaded, for overrides. Without one, every
-    /// registered override applies. The daemon client sets it from
-    /// `Daemon.modules`.
+    /// Decide which plugins count as loaded, for overrides. Without one, an
+    /// override applies while `Daemon.modules` has its plugin.
     pub fn set_plugin_filter(&mut self, active: impl Fn(&str, &App) -> bool + 'static) {
         self.plugin_active = Some(Box::new(active));
+    }
+
+    /// Look in declarative view files first: `load` returns the file's view
+    /// for `(module, view)`, or says there is none or it failed.
+    pub fn set_declarative(
+        &mut self,
+        load: impl Fn(&str, &str, &Value, ViewInit, &mut Window, &mut App) -> DeclarativeLoad + 'static,
+    ) {
+        self.declarative = Some(Box::new(load));
     }
 
     /// Build `(module, view)` with its first payload.
@@ -87,13 +111,23 @@ impl Registry {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyMochiView {
+        if let Some(load) = &self.declarative {
+            match load(module, view, payload, init.clone(), window, cx) {
+                DeclarativeLoad::Loaded(built) => return built,
+                DeclarativeLoad::Missing => {}
+                DeclarativeLoad::Failed(error) => {
+                    log::warn!("could not load {module}/{view}, trying the builtin: {error}");
+                }
+            }
+        }
         let key = (module.to_owned(), view.to_owned());
         if let Some(overrides) = self.overrides.get(&key) {
-            let active = overrides.iter().find(|(plugin, _)| {
-                self.plugin_active
-                    .as_ref()
-                    .is_none_or(|active| active(plugin, cx))
-            });
+            let active = overrides
+                .iter()
+                .find(|(plugin, _)| match &self.plugin_active {
+                    Some(active) => active(plugin, cx),
+                    None => Daemon::plugin_loaded(plugin, cx),
+                });
             if let Some((_, build)) = active {
                 return build(payload, init, window, cx);
             }
