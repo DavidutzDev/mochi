@@ -120,3 +120,13 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.tiny-skia-path]
 opt-level = 3
+
+# GPUI 0.3.0 uses two library features still unstable in Rust 1.99:
+# `str::trim_prefix` in gpui-macros and gpui_platform_linux, and
+# `mem::DropGuard` in gpui. The copies in
+# vendor/ replace those two uses and change nothing else. Drop the patches once
+# the toolchain has both.
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui-macros = { path = "vendor/gpui-macros" }
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }

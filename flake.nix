@@ -108,6 +108,12 @@
               pkgs.linux-pam
               pkgs.libxkbcommon
 
+              # The GPUI interface: Wayland, the wgpu renderer and fonts
+              pkgs.wayland
+              pkgs.vulkan-loader
+              pkgs.fontconfig
+              pkgs.freetype
+
               # The documentation site: `mdbook serve docs/book`
               pkgs.mdbook
 
@@ -125,6 +131,14 @@
               pkgs.wf-recorder
             ];
 
+            # wgpu and the Wayland client load these with dlopen.
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+              pkgs.wayland
+              pkgs.vulkan-loader
+              pkgs.libxkbcommon
+              pkgs.fontconfig
+              pkgs.freetype
+            ];
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
             # Inter and the icon font, as the package has them.
             MOCHI_FONTS = "${pkgs.callPackage ./packaging/nix/fonts.nix { }}";
