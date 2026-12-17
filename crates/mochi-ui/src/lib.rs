@@ -9,18 +9,22 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use clap::Parser;
 use mochi_ui_kit::Registry;
 
+mod anim;
 mod bubbles;
+mod chrome;
 mod coverage;
 mod desktop_window;
-mod drag;
+pub mod drag;
 mod edge_reserve;
 mod frame_counter;
 mod island;
 mod island_window;
+mod measured;
 mod mochi_views;
 mod overlay;
 mod screen_window;
@@ -116,7 +120,7 @@ pub fn run_with(
         mochi_ui_kit::outputs::init(cx);
         mochi_ui_kit::daemon::connect(options.socket.as_deref(), cx);
         log_daemon(cx);
-        cx.set_global(Views(registry));
+        cx.set_global(Views(Rc::new(registry)));
         shell::start(&options, cx);
     });
     ExitCode::SUCCESS
@@ -140,9 +144,28 @@ fn log_daemon(cx: &mut gpui::App) {
     Daemon::observe_bubbles(cx, |cx| log::debug!("daemon: {}", cx.daemon().summary())).detach();
 }
 
-/// The registry, as a gpui global the shell windows build views from.
-#[derive(Debug)]
-pub struct Views(pub Registry);
+/// The registry, as a gpui global the shell windows build views from. Shared,
+/// so a view that builds others in its `new` (the hidden bubbles' list) can
+/// reach it while the outer build runs.
+#[derive(Debug, Clone)]
+pub struct Views(pub Rc<Registry>);
+
+/// Build `(module, view)` from the registry, or the "not ported"
+/// placeholder when there is no registry.
+pub fn build_view(
+    module: &str,
+    view: &str,
+    payload: &mochi_ui_kit::Value,
+    init: mochi_ui_kit::ViewInit,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> mochi_ui_kit::AnyMochiView {
+    let registry = match cx.try_global::<Views>() {
+        Some(views) => views.0.clone(),
+        None => Rc::new(Registry::new()),
+    };
+    registry.build(module, view, payload, init, window, cx)
+}
 
 impl gpui::Global for Views {}
 
