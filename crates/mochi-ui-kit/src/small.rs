@@ -216,13 +216,13 @@ impl RenderOnce for ProgressBar {
         let mut root = div()
             .w(px(160.)) // design: ProgressBar.qml's implicitWidth
             .h(px(height))
-            .rounded(px(height / 2.))
+            .rounded_full()
             .bg(t.raised)
             .child(
                 div()
                     .h_full()
                     .w(relative(shown))
-                    .rounded(px(height / 2.))
+                    .rounded_full()
                     .bg(self.fill.unwrap_or(t.foreground)),
             );
         root.style().refine(&self.style);

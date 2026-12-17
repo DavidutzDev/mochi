@@ -19,7 +19,7 @@ use gpui::{
     Pixels, RenderOnce, Styled, Window, canvas, div, fill, point, px, size,
 };
 
-use crate::gradient::fallback;
+use crate::theme::ActiveTheme as _;
 use crate::shapes::{Outline, Stroke};
 
 /// Easing curves the drawn controls use, as QML's `Easing` names them.
@@ -146,14 +146,13 @@ pub struct WavyProgress {
     interactive: bool,
     enabled: bool,
     thickness: f32,
-    fill: Hsla,
-    track: Hsla,
+    fill: Option<Hsla>,
+    track: Option<Hsla>,
     width: Option<f32>,
     now: f64,
-    period_ms: f32,
-    move_ms: f32,
-    fast_ms: f32,
-    waves: bool,
+    /// `(period, move, fast)` in milliseconds; the theme's when not set.
+    durations: Option<(f32, f32, f32)>,
+    waves: Option<bool>,
     on_moved: Option<Seek>,
     on_released: Option<Seek>,
 }
@@ -177,14 +176,12 @@ pub fn wavy_progress(id: impl Into<ElementId>, value: f32) -> WavyProgress {
         interactive: true,
         enabled: true,
         thickness: 4.,
-        fill: fallback::foreground(),
-        track: fallback::raised(),
+        fill: None,
+        track: None,
         width: None,
         now: 0.,
-        period_ms: 1800.,
-        move_ms: 350.,
-        fast_ms: 150.,
-        waves: true,
+        durations: None,
+        waves: None,
         on_moved: None,
         on_released: None,
     }
@@ -202,7 +199,7 @@ impl WavyProgress {
     }
     /// The theme's `waves`: off, every progress line lies flat.
     pub fn theme_waves(mut self, waves: bool) -> Self {
-        self.waves = waves;
+        self.waves = Some(waves);
         self
     }
     pub fn interactive(mut self, interactive: bool) -> Self {
@@ -218,11 +215,11 @@ impl WavyProgress {
         self
     }
     pub fn fill(mut self, color: impl Into<Hsla>) -> Self {
-        self.fill = color.into();
+        self.fill = Some(color.into());
         self
     }
     pub fn track(mut self, color: impl Into<Hsla>) -> Self {
-        self.track = color.into();
+        self.track = Some(color.into());
         self
     }
     /// A fixed width; without, it fills its parent's width.
@@ -237,9 +234,7 @@ impl WavyProgress {
     }
     /// `t.duration(1800)`, a wavelength's drift, and `t.move_`, `t.fast`.
     pub fn durations(mut self, period_ms: f32, move_ms: f32, fast_ms: f32) -> Self {
-        self.period_ms = period_ms;
-        self.move_ms = move_ms;
-        self.fast_ms = fast_ms;
+        self.durations = Some((period_ms, move_ms, fast_ms));
         self
     }
     /// Follows the pointer while it seeks.
@@ -333,6 +328,14 @@ pub fn progress_layout(
 impl RenderOnce for WavyProgress {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let now = Instant::now();
+        let theme = cx.theme();
+        let ms = |d: std::time::Duration| d.as_secs_f32() * 1000.;
+        let (period_ms, move_ms, fast_ms) = self.durations.unwrap_or_else(|| {
+            (ms(theme.duration(1800.)), ms(theme.move_), ms(theme.fast))
+        });
+        let waves = self.waves.unwrap_or(theme.waves);
+        let fill_color = self.fill.unwrap_or(theme.foreground);
+        let track_color = self.track.unwrap_or(theme.raised);
         let t = self.thickness;
         let seeks = self.interactive && self.enabled;
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ProgressState {
@@ -343,7 +346,7 @@ impl RenderOnce for WavyProgress {
             amplitude: Glide::new(0.),
             hot: Glide::new(0.),
         });
-        let target_amplitude = if self.playing && self.wavy && self.waves {
+        let target_amplitude = if self.playing && self.wavy && waves {
             t * 0.75
         } else {
             0.
@@ -355,9 +358,9 @@ impl RenderOnce for WavyProgress {
                     s.held = None;
                 }
             }
-            s.amplitude.set(target_amplitude, self.move_ms, now);
+            s.amplitude.set(target_amplitude, move_ms, now);
             let hot = seeks && (s.hovered || s.dragging);
-            s.hot.set(if hot { 1. } else { 0. }, self.fast_ms, now);
+            s.hot.set(if hot { 1. } else { 0. }, fast_ms, now);
             (
                 s.held.unwrap_or(self.value).clamp(0., 1.),
                 s.amplitude.value(now),
@@ -368,14 +371,13 @@ impl RenderOnce for WavyProgress {
         keep_going(window, running);
 
         let wavelength = t * 7.;
-        let period = self.period_ms.max(1.) as f64;
+        let period = period_ms.max(1.) as f64;
         let phase = ((self.now % period) / period) as f32 * wavelength;
         let handle = if seeks {
             (t + 2. * hot, t * 3.5 + 2. * hot)
         } else {
             (0., 0.)
         };
-        let (fill_color, track_color) = (self.fill, self.track);
         let (on_moved, on_released) = (self.on_moved.clone(), self.on_released.clone());
         let height = WavyProgress::implicit_height(t);
         let paint_state = state.clone();
@@ -635,12 +637,12 @@ pub struct WavyRing {
     value: f32,
     size: f32,
     thickness: f32,
-    color: Hsla,
-    track: Hsla,
+    color: Option<Hsla>,
+    track: Option<Hsla>,
     wavy: bool,
-    theme_waves: bool,
+    theme_waves: Option<bool>,
     waves: Option<u32>,
-    move_ms: f32,
+    move_ms: Option<f32>,
     children: Vec<gpui::AnyElement>,
 }
 
@@ -659,12 +661,12 @@ pub fn wavy_ring(id: impl Into<ElementId>, value: f32) -> WavyRing {
         value,
         size: 48.,
         thickness: 4.,
-        color: fallback::accent(),
-        track: fallback::raised(),
+        color: None,
+        track: None,
         wavy: true,
-        theme_waves: true,
+        theme_waves: None,
         waves: None,
-        move_ms: 350.,
+        move_ms: None,
         children: Vec::new(),
     }
 }
@@ -679,11 +681,11 @@ impl WavyRing {
         self
     }
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = color.into();
+        self.color = Some(color.into());
         self
     }
     pub fn track(mut self, color: impl Into<Hsla>) -> Self {
-        self.track = color.into();
+        self.track = Some(color.into());
         self
     }
     pub fn wavy(mut self, wavy: bool) -> Self {
@@ -692,7 +694,7 @@ impl WavyRing {
     }
     /// The theme's `waves`.
     pub fn theme_waves(mut self, waves: bool) -> Self {
-        self.theme_waves = waves;
+        self.theme_waves = Some(waves);
         self
     }
     /// Waves around the whole ring; by default one about every 5.5 times
@@ -703,7 +705,7 @@ impl WavyRing {
     }
     /// `t.move_`: how long a change of the value glides.
     pub fn move_ms(mut self, ms: f32) -> Self {
-        self.move_ms = ms;
+        self.move_ms = Some(ms);
         self
     }
 }
@@ -717,23 +719,31 @@ impl ParentElement for WavyRing {
 impl RenderOnce for WavyRing {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let now = Instant::now();
+        let theme = cx.theme();
+        let move_ms = self
+            .move_ms
+            .unwrap_or(theme.move_.as_secs_f32() * 1000.);
+        let theme_waves = self.theme_waves.unwrap_or(theme.waves);
+        let (color, track) = (
+            self.color.unwrap_or(theme.accent),
+            self.track.unwrap_or(theme.raised),
+        );
         let target = self.value.clamp(0., 1.);
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| RingState {
             shown: Glide::new(target),
         });
         let (shown, running) = state.update(cx, |s, _| {
-            s.shown.set(target, self.move_ms, now);
+            s.shown.set(target, move_ms, now);
             (s.shown.value(now), s.shown.running(now))
         });
         keep_going(window, running);
         let t = self.thickness;
-        let amplitude = if self.wavy && self.theme_waves {
+        let amplitude = if self.wavy && theme_waves {
             t * 0.4
         } else {
             0.
         };
         let layout = ring_layout(self.size, self.size, t, shown, amplitude, self.waves);
-        let (color, track) = (self.color, self.track);
         let inner = layout.inner;
         div()
             .flex_none()

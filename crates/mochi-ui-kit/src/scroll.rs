@@ -21,7 +21,8 @@ use gpui::{
     px,
 };
 
-use crate::gradient::{Direction, alpha, fallback, gradient, stop};
+use crate::gradient::{Direction, alpha, gradient, stop};
+use crate::theme::ActiveTheme as _;
 use crate::wavy::{Glide, ease, keep_going};
 
 /// How long a touchpad goes quiet before its fingers count as lifted.
@@ -31,6 +32,40 @@ pub const LIFT_MS: f32 = 60.;
 pub const DECELERATION: f32 = 1500.;
 /// Below this speed, in pixels a second, lifting the fingers just stops.
 const COAST_FROM: f32 = 60.;
+
+/// A gpui scroll as Qt's `angleDelta`: 120 a wheel notch, positive away
+/// from the user (up or left). gpui gives 3 lines a notch, and touchpad
+/// pixels three times the compositor's units, which Qt reports as 12
+/// eighths of a degree each.
+pub fn wheel_angle(delta: &ScrollDelta) -> gpui::Point<f32> {
+    match delta {
+        ScrollDelta::Lines(lines) => point(lines.x * 40., lines.y * 40.),
+        ScrollDelta::Pixels(pixels) => point(f32::from(pixels.x) * 4., f32::from(pixels.y) * 4.),
+    }
+}
+
+/// Whole wheel notches out of scroll events, as a `WheelHandler` that
+/// keeps what a touchpad's small steps add up to:
+///
+/// ```ignore
+/// let notches = self.wheel.take(wheel_angle(&event.delta).y);
+/// if notches != 0 { /* one step per notch */ }
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Notches {
+    pending: f32,
+}
+
+impl Notches {
+    /// Adds `angle` (Qt's units, 120 a notch) and returns the whole notches
+    /// it completes, positive away from the user; keeps the rest.
+    pub fn take(&mut self, angle: f32) -> i32 {
+        self.pending += angle / 120.;
+        let whole = self.pending.trunc();
+        self.pending -= whole;
+        whole as i32
+    }
+}
 
 /// Styles the scrolling content.
 type StyleContent = Box<dyn FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>>;
@@ -93,11 +128,11 @@ pub struct ScrollArea {
     id: ElementId,
     handle: Option<ScrollHandle>,
     horizontal: bool,
-    smooth: bool,
-    step: f32,
-    glide_ms: f32,
-    fast_ms: f32,
-    fade_color: Hsla,
+    /// `(smooth, step)`; the theme's when not set.
+    smooth: Option<(bool, f32)>,
+    /// `(glide, fast)` in milliseconds; the theme's when not set.
+    durations: Option<(f32, f32)>,
+    fade_color: Option<Hsla>,
     fade_size: f32,
     fades: bool,
     style: StyleRefinement,
@@ -120,11 +155,9 @@ pub fn scroll_area(id: impl Into<ElementId>) -> ScrollArea {
         id: id.into(),
         handle: None,
         horizontal: false,
-        smooth: true,
-        step: 120.,
-        glide_ms: 280.,
-        fast_ms: 150.,
-        fade_color: fallback::background(),
+        smooth: None,
+        durations: None,
+        fade_color: None,
         fade_size: 16.,
         fades: true,
         style: StyleRefinement::default(),
@@ -147,19 +180,17 @@ impl ScrollArea {
     }
     /// The theme's `smooth_scroll` and `scroll_step`.
     pub fn smooth(mut self, smooth: bool, step: f32) -> Self {
-        self.smooth = smooth;
-        self.step = step;
+        self.smooth = Some((smooth, step));
         self
     }
     /// `t.duration(280)` for a wheel's glide, and `t.fast` for the fades.
     pub fn durations(mut self, glide_ms: f32, fast_ms: f32) -> Self {
-        self.glide_ms = glide_ms;
-        self.fast_ms = fast_ms;
+        self.durations = Some((glide_ms, fast_ms));
         self
     }
     /// What the edges fade into, usually what is behind the list.
     pub fn fade_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.fade_color = color.into();
+        self.fade_color = Some(color.into());
         self
     }
     /// How deep the fades are, `t.space_large` by default (16).
@@ -197,6 +228,15 @@ impl ParentElement for ScrollArea {
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let now = Instant::now();
+        let theme = cx.theme();
+        let ms = |d: std::time::Duration| d.as_secs_f32() * 1000.;
+        let (glide_ms, fast_ms) = self
+            .durations
+            .unwrap_or_else(|| (ms(theme.duration(280.)), ms(theme.fast)));
+        let (smooth_wheel, step) = self
+            .smooth
+            .unwrap_or((theme.smooth_scroll, f32::from(theme.wheel_step)));
+        let fade_color = self.fade_color.unwrap_or(theme.background);
         let given = self.handle.clone();
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollState {
             handle: given.unwrap_or_default(),
@@ -233,7 +273,7 @@ impl RenderOnce for ScrollArea {
                 }
             }
             let mut moving = touching;
-            if let Some((at, still)) = advance(s, now, self.glide_ms, max) {
+            if let Some((at, still)) = advance(s, now, glide_ms, max) {
                 s.handle.set_offset(point(px(0.), px(-at.clamp(0., max))));
                 moving |= still;
             }
@@ -243,9 +283,9 @@ impl RenderOnce for ScrollArea {
                 -f32::from(s.handle.offset().y)
             };
             s.start_fade
-                .set(if position > 0.5 { 1. } else { 0. }, self.fast_ms, now);
+                .set(if position > 0.5 { 1. } else { 0. }, fast_ms, now);
             s.end_fade
-                .set(if position < max - 0.5 { 1. } else { 0. }, self.fast_ms, now);
+                .set(if position < max - 0.5 { 1. } else { 0. }, fast_ms, now);
             let fading = s.start_fade.running(now) || s.end_fade.running(now);
             (
                 s.handle.clone(),
@@ -268,7 +308,7 @@ impl RenderOnce for ScrollArea {
         };
         let content = content.children(self.children);
 
-        let (color, depth) = (self.fade_color, self.fade_size);
+        let (color, depth) = (fade_color, self.fade_size);
         let fade = |start: bool, shown: f32| {
             let (from, to) = if start { (1., 0.) } else { (0., 1.) };
             let direction = if horizontal {
@@ -288,7 +328,7 @@ impl RenderOnce for ScrollArea {
             }
         };
 
-        let (smooth, step, glide_ms) = (self.smooth && !horizontal, self.step, self.glide_ms);
+        let smooth = smooth_wheel && !horizontal;
         let wheel_state = state.clone();
         let wheel = canvas(
             move |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -374,6 +414,18 @@ pub fn edges(offset: Pixels, max: Pixels) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notches_add_up_touchpad_steps() {
+        let mut notches = Notches::default();
+        assert_eq!(notches.take(120.), 1);
+        assert_eq!(notches.take(-240.), -2);
+        assert_eq!(notches.take(50.), 0);
+        assert_eq!(notches.take(50.), 0);
+        assert_eq!(notches.take(50.), 1);
+        let lines = wheel_angle(&ScrollDelta::Lines(point(0., 3.)));
+        assert_eq!(lines.y, 120.);
+    }
 
     #[test]
     fn coast_slows_and_stops() {

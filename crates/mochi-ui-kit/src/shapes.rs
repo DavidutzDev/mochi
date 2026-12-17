@@ -19,6 +19,7 @@ use gpui::{
 };
 
 use crate::gradient::fallback;
+use crate::theme::ActiveTheme as _;
 
 // ---------------------------------------------------------------------------
 // Outlines
@@ -782,7 +783,7 @@ pub struct ExpressiveShape {
     kind: ShapeKind,
     lobes: Option<u32>,
     size: Option<(f32, f32)>,
-    color: Hsla,
+    color: Option<Hsla>,
     angle: f32,
     children: Vec<gpui::AnyElement>,
 }
@@ -793,7 +794,7 @@ pub fn expressive_shape(kind: ShapeKind) -> ExpressiveShape {
         kind,
         lobes: None,
         size: Some((40., 40.)),
-        color: fallback::accent(),
+        color: None,
         angle: 0.,
         children: Vec::new(),
     }
@@ -819,7 +820,7 @@ impl ExpressiveShape {
     }
 
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = color.into();
+        self.color = Some(color.into());
         self
     }
 
@@ -852,8 +853,9 @@ impl ParentElement for ExpressiveShape {
 }
 
 impl RenderOnce for ExpressiveShape {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let (kind, lobes, color, angle) = (self.kind, self.lobes, self.color, self.angle);
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let color = self.color.unwrap_or(cx.theme().accent);
+        let (kind, lobes, angle) = (self.kind, self.lobes, self.angle);
         let shape = canvas(
             move |bounds, _, _| {
                 let mut geometry =

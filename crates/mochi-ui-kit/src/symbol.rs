@@ -22,7 +22,7 @@ use gpui::{
     Window, canvas, div, font, img, point, px,
 };
 
-use crate::gradient::fallback;
+use crate::theme::ActiveTheme as _;
 use crate::shapes::{Outline, Stroke};
 
 /// The icon font's family, outlined.
@@ -382,7 +382,7 @@ pub fn source(name: &str, filled: bool, size: f32, window: &mut Window, cx: &App
 #[derive(Debug, IntoElement)]
 pub struct Symbol {
     name: SharedString,
-    color: Hsla,
+    color: Option<Hsla>,
     size: f32,
     filled: Option<bool>,
     drawn: bool,
@@ -391,7 +391,7 @@ pub struct Symbol {
 pub fn symbol(name: impl Into<SharedString>) -> Symbol {
     Symbol {
         name: name.into(),
-        color: fallback::foreground(),
+        color: None,
         size: 20.,
         filled: None,
         drawn: false,
@@ -400,7 +400,7 @@ pub fn symbol(name: impl Into<SharedString>) -> Symbol {
 
 impl Symbol {
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = color.into();
+        self.color = Some(color.into());
         self
     }
 
@@ -427,6 +427,7 @@ impl Symbol {
 impl RenderOnce for Symbol {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
+        let color = self.color.unwrap_or(cx.theme().foreground);
         let filled = self
             .filled
             .unwrap_or_else(|| filled_by_default(&self.name));
@@ -442,7 +443,7 @@ impl RenderOnce for Symbol {
                 .font_family(family)
                 .text_size(px(size.round()))
                 .line_height(px(size.round()))
-                .text_color(self.color)
+                .text_color(color)
                 .whitespace_nowrap()
                 .child(text)
         };
@@ -454,7 +455,6 @@ impl RenderOnce for Symbol {
             Source::Glyph(text, family) => base.child(glyph(text.into(), family)),
             Source::Named(text, family) => base.child(glyph(text, family)),
             Source::Drawn(name) => {
-                let color = self.color;
                 base.child(
                     canvas(
                         move |bounds, _, _| {

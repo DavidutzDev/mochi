@@ -18,7 +18,10 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::time::Duration;
 
-use gpui::{App, FontWeight, Global, Hsla, Pixels, Rgba, SharedString, SpringConfig, px};
+use gpui::{
+    App, Div, FontWeight, Global, Hsla, ParentElement as _, Pixels, Rgba, SharedString,
+    SpringConfig, Styled as _, div, px, relative,
+};
 use mochi_protocol::{self as protocol, Anchor, Area, Mode};
 
 use crate::motion::ease;
@@ -27,6 +30,11 @@ use crate::motion::ease;
 /// fixed 16 ms steps; [`Theme::island_spring`] converts its per-step
 /// constants to a continuous spring with this.
 const QT_SPRING_STEP: f32 = 0.016;
+
+/// A line of text as a multiple of the font size: what Qt gives Inter
+/// (ascent plus descent), so text sits as close as in QML. gpui's default
+/// is about 1.6.
+pub const LINE_HEIGHT: f32 = 1.21;
 
 /// Design tokens, with `Theme.qml`'s names in snake case.
 #[derive(Debug, Clone)]
@@ -304,6 +312,20 @@ impl Theme {
     /// `spring` and `damping` as a continuous spring of mass 1 with the same
     /// bounce and settle time. Under reduced motion, a spring that settles in
     /// a frame without a bounce (gpui's `reduce_motion` snaps it anyway).
+    /// QML's `Text` as views write it: the theme's family at `text_body`
+    /// in `foreground`, as tall as Qt sets a line ([`LINE_HEIGHT`]), on one
+    /// line. Change what differs: `t.text("Volume").text_color(t.muted)`;
+    /// `.whitespace_normal()` wraps it.
+    pub fn text(&self, content: impl Into<SharedString>) -> Div {
+        div()
+            .font_family(self.font_family.clone())
+            .text_size(self.text_body)
+            .line_height(relative(LINE_HEIGHT))
+            .text_color(self.foreground)
+            .whitespace_nowrap()
+            .child(content.into())
+    }
+
     pub fn island_spring(&self) -> SpringConfig {
         if self.reduced_motion {
             // Critically damped, settled to 0.1% within about 16 ms.
@@ -400,7 +422,19 @@ fn fallback() -> &'static Theme {
 /// Load the shell directory's fonts and set the fallback theme. Call once at
 /// startup, before any window opens.
 pub fn init(shell_dir: Option<&Path>, cx: &mut App) {
-    let fonts = shell_dir.map(|dir| load_fonts(dir, cx)).unwrap_or_default();
+    let mut fonts = shell_dir.map(|dir| load_fonts(dir, cx)).unwrap_or_default();
+    // The static faces the shell folder lacks, from `MOCHI_FONTS` or the
+    // packages' share folder: Inter's weights (gpui draws a variable font at
+    // its default instance only) and the filled icons. This also tells
+    // `Symbol` which icon fonts there are.
+    crate::symbol::load_fonts(cx, None);
+    let names = cx.text_system().all_font_names();
+    if names.iter().any(|name| name == "Inter") {
+        fonts.inter = Some("Inter".into());
+    }
+    if fonts.symbols.is_none() && names.iter().any(|name| name == crate::symbol::FAMILY) {
+        fonts.symbols = Some(crate::symbol::FAMILY.into());
+    }
     cx.set_global(Theme::new(None, fonts));
 }
 

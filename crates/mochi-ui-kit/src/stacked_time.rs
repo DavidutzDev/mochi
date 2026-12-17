@@ -8,7 +8,7 @@ use gpui::{
     Styled, Window, container_query, div, font, px,
 };
 
-use crate::gradient::fallback;
+use crate::theme::ActiveTheme as _;
 use crate::rolling_text::{digit_metrics, rolling_text, tabular};
 
 /// Where the lines sit across the box.
@@ -80,16 +80,15 @@ pub struct StackedTime {
     hours: SharedString,
     minutes: SharedString,
     date: SharedString,
-    color: Hsla,
-    date_color: Hsla,
-    weight: FontWeight,
-    family: SharedString,
-    date_family: SharedString,
-    date_weight: FontWeight,
-    caption: f32,
+    color: Option<Hsla>,
+    date_color: Option<Hsla>,
+    weight: Option<FontWeight>,
+    family: Option<SharedString>,
+    date_font: Option<(SharedString, FontWeight)>,
+    caption: Option<f32>,
     align: Align,
     animated: bool,
-    move_ms: f32,
+    move_ms: Option<f32>,
     size: Option<(f32, f32)>,
 }
 
@@ -104,16 +103,15 @@ pub fn stacked_time(
         hours: hours.into(),
         minutes: minutes.into(),
         date: SharedString::default(),
-        color: fallback::foreground(),
-        date_color: fallback::muted(),
-        weight: FontWeight::SEMIBOLD,
-        family: "Inter".into(),
-        date_family: "Inter".into(),
-        date_weight: FontWeight::MEDIUM,
-        caption: 11.,
+        color: None,
+        date_color: None,
+        weight: None,
+        family: None,
+        date_font: None,
+        caption: None,
         align: Align::Center,
         animated: true,
-        move_ms: 350.,
+        move_ms: None,
         size: None,
     }
 }
@@ -125,32 +123,31 @@ impl StackedTime {
         self
     }
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = color.into();
+        self.color = Some(color.into());
         self
     }
     pub fn date_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.date_color = color.into();
+        self.date_color = Some(color.into());
         self
     }
     pub fn weight(mut self, weight: FontWeight) -> Self {
-        self.weight = weight;
+        self.weight = Some(weight);
         self
     }
     /// The numerals' family, the theme's `display_family`.
     pub fn family(mut self, family: impl Into<SharedString>) -> Self {
-        self.family = family.into();
+        self.family = Some(family.into());
         self
     }
     /// The date's family and weight, the theme's text family and label
     /// weight.
     pub fn date_font(mut self, family: impl Into<SharedString>, weight: FontWeight) -> Self {
-        self.date_family = family.into();
-        self.date_weight = weight;
+        self.date_font = Some((family.into(), weight));
         self
     }
     /// The smallest size, `t.text_caption`.
     pub fn caption(mut self, size: f32) -> Self {
-        self.caption = size;
+        self.caption = Some(size);
         self
     }
     pub fn align(mut self, align: Align) -> Self {
@@ -162,7 +159,7 @@ impl StackedTime {
         self
     }
     pub fn move_ms(mut self, ms: f32) -> Self {
-        self.move_ms = ms;
+        self.move_ms = Some(ms);
         self
     }
     pub fn size(mut self, width: f32, height: f32) -> Self {
@@ -172,20 +169,37 @@ impl StackedTime {
 }
 
 impl RenderOnce for StackedTime {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
+        let theme = cx.theme();
+        let color = self.color.unwrap_or(theme.foreground);
+        let date_color = self.date_color.unwrap_or(theme.muted);
+        let weight = self.weight.unwrap_or(theme.weight_title);
+        let family = self
+            .family
+            .clone()
+            .unwrap_or_else(|| theme.display_family.clone());
+        let (date_family, date_weight) = self
+            .date_font
+            .clone()
+            .unwrap_or_else(|| (theme.font_family.clone(), theme.weight_label));
+        let caption = self.caption.unwrap_or(f32::from(theme.text_caption));
+        let move_ms = self
+            .move_ms
+            .unwrap_or(theme.move_.as_secs_f32() * 1000.);
+        let animated = self.animated && move_ms > 0.;
         let query = container_query(move |area, window, _| {
             let (width, height) = (f32::from(area.width), f32::from(area.height));
-            let mut numerals = font(self.family.clone());
-            numerals.weight = self.weight;
+            let mut numerals = font(family.clone());
+            numerals.weight = weight;
             numerals.features = tabular();
             let reference = digit_metrics(window, &numerals, px(100.));
             let digit = reference.digit / 100.;
             let above = (reference.ascent - reference.digit) / 100.;
             let zero = reference.zero / 100.;
             let chars = self.hours.chars().count().max(self.minutes.chars().count());
-            let mut date_font = font(self.date_family.clone());
-            date_font.weight = self.date_weight;
+            let mut date_font = font(date_family.clone());
+            date_font.weight = date_weight;
             let has_date = !self.date.is_empty();
             let layout = stack_layout(
                 width,
@@ -196,7 +210,7 @@ impl RenderOnce for StackedTime {
                 chars,
                 |size| digit_metrics(window, &date_font, px(size)).line(),
                 has_date,
-                self.caption,
+                caption,
             );
             let date_line = digit_metrics(window, &date_font, px(layout.date_size)).line();
             let line = |el: gpui::Div| {
@@ -210,11 +224,11 @@ impl RenderOnce for StackedTime {
             let numeral = |key: &str, text: SharedString| {
                 rolling_text(ElementId::Name(key.to_owned().into()), text)
                     .size(layout.pixel_size)
-                    .family(self.family.clone())
-                    .weight(self.weight)
-                    .color(self.color)
-                    .animated(self.animated)
-                    .move_ms(self.move_ms)
+                    .family(family.clone())
+                    .weight(weight)
+                    .color(color)
+                    .animated(animated)
+                    .move_ms(move_ms)
             };
             let date = has_date.then(|| {
                 line(div())
@@ -224,7 +238,7 @@ impl RenderOnce for StackedTime {
                             .font(date_font.clone())
                             .text_size(px(layout.date_size))
                             .line_height(px(date_line))
-                            .text_color(self.date_color)
+                            .text_color(date_color)
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()

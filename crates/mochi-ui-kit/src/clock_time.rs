@@ -143,6 +143,119 @@ impl Parts {
         if self.hours < 12 { "AM" } else { "PM" }
     }
 
+    /// The parts in a Qt date or time format, as `Qt.formatTime`,
+    /// `Qt.formatDate` and `Qt.locale().toString(date, format)` write them
+    /// in English: `h`, `hh`, `H`, `HH`, `m`, `mm`, `s`, `ss`, `z`, `zzz`,
+    /// `AP`, `ap`, `A`, `a`, `d` to `dddd`, `M` to `MMMM`, `yy`, `yyyy`, and
+    /// text in single quotes. `h` is the 12-hour clock when the format has
+    /// an AM/PM marker, as in Qt.
+    pub fn format(&self, format: &str) -> String {
+        let chars: Vec<char> = format.chars().collect();
+        let twelve = chars.iter().any(|c| *c == 'a' || *c == 'A');
+        let mut out = String::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if c == '\'' {
+                // Quoted text; '' is a quote.
+                if chars.get(i + 1) == Some(&'\'') {
+                    out.push('\'');
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                while i < chars.len() {
+                    if chars[i] == '\'' {
+                        if chars.get(i + 1) == Some(&'\'') {
+                            out.push('\'');
+                            i += 2;
+                            continue;
+                        }
+                        i += 1;
+                        break;
+                    }
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                continue;
+            }
+            let run = chars[i..].iter().take_while(|have| **have == c).count();
+            let take = |most: usize| run.min(most);
+            let used = match c {
+                'h' | 'H' => {
+                    let n = take(2);
+                    let hour = if c == 'h' && twelve {
+                        match self.hours % 12 {
+                            0 => 12,
+                            hour => hour,
+                        }
+                    } else {
+                        self.hours
+                    };
+                    out.push_str(&number(hour, n));
+                    n
+                }
+                'm' => {
+                    let n = take(2);
+                    out.push_str(&number(self.minutes, n));
+                    n
+                }
+                's' => {
+                    let n = take(2);
+                    out.push_str(&number(self.seconds, n));
+                    n
+                }
+                'z' => {
+                    // No milliseconds in the parts.
+                    let n = if run >= 3 { 3 } else { 1 };
+                    out.push_str(if n == 3 { "000" } else { "0" });
+                    n
+                }
+                'A' | 'a' => {
+                    let upper = c == 'A';
+                    let marker = chars.get(i + 1).is_some_and(|next| *next == 'P' || *next == 'p');
+                    let half = self.half();
+                    out.push_str(&if upper {
+                        half.to_owned()
+                    } else {
+                        half.to_lowercase()
+                    });
+                    if marker { 2 } else { 1 }
+                }
+                'd' => {
+                    let n = take(4);
+                    match n {
+                        1 | 2 => out.push_str(&number(self.date, n)),
+                        _ => out.push_str(day_name(self.day, n == 3)),
+                    }
+                    n
+                }
+                'M' => {
+                    let n = take(4);
+                    match n {
+                        1 | 2 => out.push_str(&number(self.month + 1, n)),
+                        _ => out.push_str(month_name(self.month, n == 3)),
+                    }
+                    n
+                }
+                'y' if run >= 4 => {
+                    out.push_str(&format!("{:04}", self.year));
+                    4
+                }
+                'y' if run >= 2 => {
+                    out.push_str(&format!("{:02}", self.year.rem_euclid(100)));
+                    2
+                }
+                other => {
+                    out.push(other);
+                    1
+                }
+            };
+            i += used;
+        }
+        out
+    }
+
     /// "Wednesday, 7 October", or "Wed 7 Oct" short.
     pub fn date(&self, short: bool) -> String {
         let day = day_name(self.day, short);
@@ -153,6 +266,11 @@ impl Parts {
             format!("{day}, {} {month}", self.date)
         }
     }
+}
+
+/// `value` with at least `digits` digits.
+fn number(value: u32, digits: usize) -> String {
+    format!("{value:0digits$}")
 }
 
 /// A day's name, 0 for Sunday.
@@ -214,10 +332,68 @@ pub fn tick<V: 'static>(cx: &mut Context<V>, seconds: bool) -> Task<()> {
     })
 }
 
+/// How long until the clock next turns a second (or a minute), plus a
+/// little so the redraw lands after it, as QML's `SystemClock` ticks on the
+/// turn.
+pub fn until_turn(now: Timestamp, seconds: bool) -> Duration {
+    let unit: i128 = if seconds { 1_000_000_000 } else { 60_000_000_000 };
+    let into = now.as_nanosecond().rem_euclid(unit);
+    let left = u64::try_from(unit - into).unwrap_or(0);
+    Duration::from_nanos(left) + Duration::from_millis(5)
+}
+
+/// Redraws the view each time the clock turns a second (with `seconds`) or
+/// a minute, while the returned task lives: `SystemClock` with
+/// `precision: Seconds` or `Minutes`. Keep it in the view.
+pub fn tick_on_turn<V: 'static>(cx: &mut Context<V>, seconds: bool) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        loop {
+            let wait = until_turn(Timestamp::now(), seconds);
+            cx.background_executor().timer(wait).await;
+            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                break;
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn qt_formats() {
+        let parts = Parts {
+            hours: 21,
+            minutes: 5,
+            seconds: 7,
+            day: 3,
+            date: 7,
+            month: 9,
+            year: 2026,
+        };
+        // What Qt.formatTime and Qt.locale().toString give for these.
+        assert_eq!(parts.format("HH:mm"), "21:05");
+        assert_eq!(parts.format("H:mm:ss"), "21:05:07");
+        assert_eq!(parts.format("h:mm AP"), "9:05 PM");
+        assert_eq!(parts.format("hh:mm ap"), "09:05 pm");
+        assert_eq!(parts.format("h:mm"), "21:05");
+        assert_eq!(parts.format("ddd d MMM"), "Wed 7 Oct");
+        assert_eq!(parts.format("dddd, dd MMMM yyyy"), "Wednesday, 07 October 2026");
+        assert_eq!(parts.format("d/M/yy"), "7/10/26");
+        assert_eq!(parts.format("HH'h'mm"), "21h05");
+        assert_eq!(parts.format("'it''s' HH"), "it's 21");
+        let midnight = Parts { hours: 0, ..parts };
+        assert_eq!(midnight.format("h:mm a"), "12:05 am");
+    }
+
+    #[test]
+    fn ticks_land_on_the_turn() {
+        let now = at("2026-10-07T23:50:07.250Z");
+        assert_eq!(until_turn(now, true), Duration::from_millis(755));
+        assert_eq!(until_turn(now, false), Duration::from_millis(52_755));
+    }
 
     fn at(text: &str) -> Timestamp {
         text.parse().expect("a timestamp")

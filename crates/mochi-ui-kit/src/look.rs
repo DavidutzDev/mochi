@@ -11,10 +11,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{
-    App, ElementId, FontWeight, Global, Hsla, IntoElement, ParentElement, Rgba, SharedString,
-    Styled, Window, div, px,
-};
+use gpui::{App, ElementId, FontWeight, Global, Hsla, IntoElement, Rgba, SharedString, Window};
 
 /// The theme tokens the controls use, built from `mochi_protocol::Theme`.
 #[derive(Clone, Debug)]
@@ -128,9 +125,59 @@ impl Look {
         }
     }
 
-    /// The current look: the global if one was set, else the defaults.
+    /// The look of a [`Theme`](crate::theme::Theme): the same tokens, so the
+    /// controls follow the theme the daemon sends, reduced motion included.
+    pub fn from_active(theme: &crate::theme::Theme) -> Self {
+        let f = f32::from;
+        Self {
+            background: theme.background,
+            surface: theme.surface,
+            raised: theme.raised,
+            highlight: theme.highlight,
+            foreground: theme.foreground,
+            muted: theme.muted,
+            accent: theme.accent,
+            on_accent: theme.on_accent,
+            danger: theme.danger,
+            success: theme.success,
+            border: theme.border,
+            space_tiny: f(theme.space_tiny),
+            space_small: f(theme.space_small),
+            space_medium: f(theme.space_medium),
+            space_large: f(theme.space_large),
+            space_huge: f(theme.space_huge),
+            radius_surface: f(theme.radius_surface),
+            radius_field: f(theme.radius_field),
+            radius_control: f(theme.radius_control),
+            control_height: f(theme.control_height),
+            row_height: f(theme.row_height),
+            tile_height: f(theme.tile_height),
+            text_caption: f(theme.text_caption),
+            text_body: f(theme.text_body),
+            text_title: f(theme.text_title),
+            text_headline: f(theme.text_headline),
+            weight_body: theme.weight_body,
+            weight_label: theme.weight_label,
+            weight_title: theme.weight_title,
+            font_family: theme.font_family.clone(),
+            symbol_family: if theme.symbol_family.is_empty() {
+                SharedString::from("Material Symbols Rounded")
+            } else {
+                theme.symbol_family.clone()
+            },
+            reduced_motion: theme.reduced_motion,
+            fast: theme.fast,
+            move_: theme.move_,
+        }
+    }
+
+    /// The current look: the global if one was set (the galleries set one),
+    /// else the [`Theme`](crate::theme::Theme) global's.
     pub fn get(cx: &App) -> Self {
-        cx.try_global::<Look>().cloned().unwrap_or_default()
+        match cx.try_global::<Look>() {
+            Some(look) => look.clone(),
+            None => Self::from_active(crate::theme::ActiveTheme::theme(cx)),
+        }
     }
 
     /// Replaces the look, for when a `theme` message arrives.
@@ -347,7 +394,7 @@ pub(crate) use debug_by_id;
 /// Text line height as a multiple of the font size: what Qt gives Inter
 /// (ascent plus descent), so rows of text sit as close as in QML. gpui's
 /// default is about 1.6.
-pub const LINE_HEIGHT: f32 = 1.21;
+pub const LINE_HEIGHT: f32 = crate::theme::LINE_HEIGHT;
 
 /// The id of a control's part or piece of state: `id` then `name`.
 pub fn child_id(id: &ElementId, name: &'static str) -> ElementId {
@@ -400,62 +447,6 @@ pub fn keyboard_focused(
     })
 }
 
-/// Mochi's icon names in Material Symbols, the ones `Symbol.qml` maps.
-fn material(name: &str) -> &str {
-    match name {
-        "home" => "home",
-        "bell" => "notifications",
-        "music" | "note" => "music_note",
-        "clock" => "schedule",
-        "grid" => "grid_view",
-        "moon" => "bedtime",
-        "play" => "play_arrow",
-        "next" => "skip_next",
-        "previous" => "skip_previous",
-        "volume" | "volume-2" | "volume-3" => "volume_up",
-        "volume-0" => "volume_mute",
-        "volume-1" => "volume_down",
-        "volume-muted" => "volume_off",
-        "mic-muted" => "mic_off",
-        "headset" => "headphones",
-        "speakers" => "speaker",
-        "display" => "desktop_windows",
-        "caps-lock" => "keyboard_capslock",
-        "num-lock" => "dialpad",
-        "wifi-2" => "wifi_2_bar",
-        "wifi-1" => "wifi_1_bar",
-        "wifi-off" => "wifi_off",
-        "ethernet" => "lan",
-        "offline" => "public_off",
-        "airplane" => "flight",
-        "power" => "power_settings_new",
-        "reboot" => "restart_alt",
-        "snow" => "ac_unit",
-        "chip" => "memory",
-        "memory" => "memory_alt",
-        "gpu" => "developer_board",
-        "disk" => "hard_drive",
-        "temperature" => "thermostat",
-        "leaf" => "eco",
-        "scale" => "balance",
-        "camera" => "photo_camera",
-        "video" => "videocam",
-        "record" => "radio_button_checked",
-        "region" => "crop_free",
-        "window" => "web_asset",
-        "copy" => "content_copy",
-        "clipboard" => "content_paste",
-        "pin" => "keep",
-        "trash" => "delete",
-        "chevron" => "chevron_right",
-        "plus" => "add",
-        "minus" => "remove",
-        "tray" => "inbox",
-        "dot" => "circle",
-        other => other,
-    }
-}
-
 /// Which way a symbol points, for the chevron the controls turn. Material
 /// Symbols has a glyph for each turn, so nothing is rotated.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -482,19 +473,14 @@ pub fn symbol(
         ("chevron", Turn::Quarter) => "expand_more",
         ("chevron", Turn::Half) => "chevron_left",
         ("chevron", Turn::ThreeQuarters) => "expand_less",
-        (name, _) => material(name),
+        (name, _) => name,
     };
-    div()
-        .flex_none()
-        .size(px(size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .font_family(look.symbol_family.clone())
-        .text_size(px(size.round()))
-        .line_height(px(size))
-        .text_color(color)
-        .child(SharedString::from(glyph.to_owned()))
+    let _ = look;
+    // The kit's Symbol: the font when it has the glyph, else the drawn set
+    // or the icon theme, and the filled instance where `Symbol.qml` fills.
+    crate::symbol::symbol(SharedString::from(glyph.to_owned()))
+        .size(size)
+        .color(color)
 }
 
 #[cfg(test)]

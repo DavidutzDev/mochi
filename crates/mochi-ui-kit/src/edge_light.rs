@@ -13,7 +13,8 @@ use gpui::{
     App, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px,
 };
 
-use crate::gradient::{Direction, alpha, fallback, gradient, stop};
+use crate::gradient::{Direction, alpha, gradient, stop};
+use crate::theme::ActiveTheme as _;
 use crate::wavy::{Glide, ease, keep_going};
 
 #[derive(Debug)]
@@ -25,27 +26,24 @@ struct EdgeState {
 #[derive(Debug, IntoElement)]
 pub struct EdgeLight {
     id: ElementId,
-    radius: f32,
+    radius: Option<f32>,
     working: bool,
-    color: Hsla,
+    color: Option<Hsla>,
     now: f64,
     flashed_at: Option<Instant>,
-    sweep_ms: f32,
-    fast_ms: f32,
-    move_ms: f32,
+    /// `(sweep, fast, move)` in milliseconds; the theme's when not set.
+    durations: Option<(f32, f32, f32)>,
 }
 
 pub fn edge_light(id: impl Into<ElementId>) -> EdgeLight {
     EdgeLight {
         id: id.into(),
-        radius: 20.,
+        radius: None,
         working: false,
-        color: alpha(fallback::foreground(), 0.6),
+        color: None,
         now: 0.,
         flashed_at: None,
-        sweep_ms: 1300.,
-        fast_ms: 150.,
-        move_ms: 350.,
+        durations: None,
     }
 }
 
@@ -88,7 +86,7 @@ pub fn flash(elapsed_ms: f32, fast_ms: f32, move_ms: f32) -> f32 {
 impl EdgeLight {
     /// The corners it keeps clear of, usually its owner's radius.
     pub fn radius(mut self, radius: f32) -> Self {
-        self.radius = radius;
+        self.radius = Some(radius);
         self
     }
     pub fn working(mut self, working: bool) -> Self {
@@ -97,7 +95,7 @@ impl EdgeLight {
     }
     /// Neutral unless the owner means something by it.
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = color.into();
+        self.color = Some(color.into());
         self
     }
     /// The owner's `Ticker` time, in milliseconds: the band sweeps with it.
@@ -112,9 +110,7 @@ impl EdgeLight {
     }
     /// `t.duration(1300)`, `t.fast` and `t.move_`.
     pub fn durations(mut self, sweep_ms: f32, fast_ms: f32, move_ms: f32) -> Self {
-        self.sweep_ms = sweep_ms;
-        self.fast_ms = fast_ms;
-        self.move_ms = move_ms;
+        self.durations = Some((sweep_ms, fast_ms, move_ms));
         self
     }
 }
@@ -122,32 +118,38 @@ impl EdgeLight {
 impl RenderOnce for EdgeLight {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let now = Instant::now();
+        let theme = cx.theme();
+        let ms = |d: std::time::Duration| d.as_secs_f32() * 1000.;
+        let (sweep_ms, fast_ms, move_ms) = self.durations.unwrap_or_else(|| {
+            (ms(theme.duration(1300.)), ms(theme.fast), ms(theme.move_))
+        });
+        let radius = self.radius.unwrap_or(f32::from(theme.radius_surface));
+        let color = self.color.unwrap_or_else(|| alpha(theme.foreground, 0.6));
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| EdgeState {
             working: Glide::new(0.).easing(ease::out_quint),
         });
         let (working, running) = state.update(cx, |s, _| {
             s.working
-                .set(if self.working { 0.9 } else { 0. }, self.move_ms, now);
+                .set(if self.working { 0.9 } else { 0. }, move_ms, now);
             (s.working.value(now), s.working.running(now))
         });
         let flashing = self.flashed_at.map_or(0., |at| {
             flash(
                 now.duration_since(at).as_secs_f32() * 1000.,
-                self.fast_ms,
-                self.move_ms,
+                fast_ms,
+                move_ms,
             )
         });
         let flash_running = self.flashed_at.is_some_and(|at| {
-            now.duration_since(at).as_secs_f32() * 1000. < self.fast_ms + self.move_ms * 2.
+            now.duration_since(at).as_secs_f32() * 1000. < fast_ms + move_ms * 2.
         });
         keep_going(window, running || flash_running);
         let lit = flashing.max(working);
         let place = if self.working {
-            sweep(self.now, self.sweep_ms)
+            sweep(self.now, sweep_ms)
         } else {
             0.5
         };
-        let (radius, color) = (self.radius, self.color);
         div()
             .absolute()
             .top_0()

@@ -14,7 +14,7 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, div, font, px,
 };
 
-use crate::gradient::fallback;
+use crate::theme::ActiveTheme as _;
 use crate::wavy::{ease, keep_going};
 
 /// How soon a second change of a digit counts as frequent, in ms.
@@ -159,43 +159,46 @@ impl RollState {
 pub struct RollingText {
     id: ElementId,
     text: SharedString,
-    color: Hsla,
-    size: f32,
-    family: SharedString,
-    weight: FontWeight,
+    color: Option<Hsla>,
+    size: Option<f32>,
+    family: Option<SharedString>,
+    weight: Option<FontWeight>,
     animated: bool,
-    move_ms: f32,
+    move_ms: Option<f32>,
+    /// Text it is at least as wide as.
+    reserve: Option<SharedString>,
 }
 
 pub fn rolling_text(id: impl Into<ElementId>, text: impl Into<SharedString>) -> RollingText {
     RollingText {
         id: id.into(),
         text: text.into(),
-        color: fallback::foreground(),
-        size: 13.,
-        family: "Inter".into(),
-        weight: FontWeight::NORMAL,
+        color: None,
+        size: None,
+        family: None,
+        weight: None,
         animated: true,
-        move_ms: 350.,
+        move_ms: None,
+        reserve: None,
     }
 }
 
 impl RollingText {
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
-        self.color = color.into();
+        self.color = Some(color.into());
         self
     }
     /// The pixel size.
     pub fn size(mut self, size: f32) -> Self {
-        self.size = size;
+        self.size = Some(size);
         self
     }
     pub fn family(mut self, family: impl Into<SharedString>) -> Self {
-        self.family = family.into();
+        self.family = Some(family.into());
         self
     }
     pub fn weight(mut self, weight: FontWeight) -> Self {
-        self.weight = weight;
+        self.weight = Some(weight);
         self
     }
     /// Off for the first value, instant changes, and out of sight.
@@ -203,9 +206,16 @@ impl RollingText {
         self.animated = animated;
         self
     }
+    /// At least as wide as `text` would be, like QML's
+    /// `width: Math.max(implicitWidth, widest.advanceWidth)`, so what
+    /// follows doesn't shift as the text changes: `.reserve("100%")`.
+    pub fn reserve(mut self, text: impl Into<SharedString>) -> Self {
+        self.reserve = Some(text.into());
+        self
+    }
     /// `t.move_`: how long a roll takes.
     pub fn move_ms(mut self, ms: f32) -> Self {
-        self.move_ms = ms;
+        self.move_ms = Some(ms);
         self
     }
 }
@@ -213,10 +223,17 @@ impl RollingText {
 impl RenderOnce for RollingText {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let now = Instant::now();
-        let mut base = font(self.family.clone());
-        base.weight = self.weight;
+        let theme = cx.theme();
+        let mut base = font(self.family.clone().unwrap_or_else(|| theme.font_family.clone()));
+        base.weight = self.weight.unwrap_or(theme.weight_body);
         base.features = tabular();
-        let size = px(self.size);
+        let size = self.size.map_or(theme.text_body, px);
+        let color = self.color.unwrap_or(theme.foreground);
+        let move_ms = self
+            .move_ms
+            .unwrap_or(theme.move_.as_secs_f32() * 1000.)
+            .max(0.);
+        let animated = self.animated && move_ms > 0.;
         let metrics = digit_metrics(window, &base, size);
         let height = metrics.line();
         let text_system = window.text_system().clone();
@@ -228,9 +245,8 @@ impl RenderOnce for RollingText {
             state.take(&initial, false, now);
             state
         });
-        let move_ms = self.move_ms.max(0.);
         let (slots, rising) = state.update(cx, |s, _| {
-            s.take(&self.text, self.animated, now);
+            s.take(&self.text, animated, now);
             // Rolls that ended.
             for slot in &mut s.slots {
                 if slot.rolled_at.is_some_and(|at| {
@@ -245,7 +261,6 @@ impl RenderOnce for RollingText {
         keep_going(window, slots.iter().any(|s| s.rolled_at.is_some()));
 
         let direction = if rising { 1. } else { -1. };
-        let color = self.color;
         let glyph = move |c: char, y: f32, opacity: f32| {
             div()
                 .absolute()
@@ -257,10 +272,25 @@ impl RenderOnce for RollingText {
                 .whitespace_nowrap()
                 .child(SharedString::from(c.to_string()))
         };
+        let cell_width = move |c: char| {
+            if c.is_ascii_digit() {
+                metrics.zero
+            } else {
+                text_system
+                    .advance(font_id, size, c)
+                    .map(|s| f32::from(s.width))
+                    .unwrap_or(metrics.zero)
+            }
+        };
+        let reserved: f32 = self
+            .reserve
+            .as_ref()
+            .map_or(0., |text| text.chars().map(&cell_width).sum());
         div()
             .flex()
             .flex_row()
             .flex_none()
+            .min_w(px(reserved))
             .h(px(height))
             .font(base)
             .text_size(size)
@@ -268,14 +298,7 @@ impl RenderOnce for RollingText {
             .text_color(color)
             .children(slots.into_iter().map(move |slot| {
                 let c = slot.shown.unwrap_or(' ');
-                let width = if c.is_ascii_digit() {
-                    metrics.zero
-                } else {
-                    text_system
-                        .advance(font_id, size, c)
-                        .map(|s| f32::from(s.width))
-                        .unwrap_or(metrics.zero)
-                };
+                let width = cell_width(c);
                 let progress = match (slot.rolled_at, slot.leaving) {
                     (Some(at), Some(_)) if move_ms > 0. => ease::out_cubic(
                         (now.duration_since(at).as_secs_f32() * 1000. / move_ms).clamp(0., 1.),
