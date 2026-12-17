@@ -4014,9 +4014,12 @@ dependencies = [
 name = "mochi-ui-capture"
 version = "0.4.8"
 dependencies = [
+ "gpui",
+ "gpui_platform",
  "libc",
  "log",
  "memmap2",
+ "mochi-ui-kit",
  "thiserror 2.0.21",
  "wayland-client",
  "wayland-protocols",
