@@ -152,9 +152,12 @@ fn run(source: &Source, cursor: bool, max: Option<(u32, u32)>, shared: &Shared, 
                 std::thread::sleep(next.saturating_duration_since(Instant::now()).min(period));
             }
         }
+        // Paced from when each copy was asked for: the copy itself takes a
+        // frame or two of the compositor.
+        let asked = Instant::now();
         match capturer.capture(last.is_some(), max, Some(&shared.stop)) {
             Ok(Some(frame)) => {
-                last = Some(Instant::now());
+                last = Some(asked);
                 shared.push(Ok(frame));
                 wake();
             }

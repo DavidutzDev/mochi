@@ -194,9 +194,12 @@ impl Capturer {
         self.state.frame = FrameState::default();
         let handle = self.queue.handle();
         let frame = match &self.target {
-            Target::Wlr { manager, output } => {
-                FrameObject::Wlr(manager.capture_output(i32::from(self.cursor), output, &handle, ()))
-            }
+            Target::Wlr { manager, output } => FrameObject::Wlr(manager.capture_output(
+                i32::from(self.cursor),
+                output,
+                &handle,
+                (),
+            )),
             Target::Hyprland {
                 manager,
                 handle: window,
