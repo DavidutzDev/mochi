@@ -15,7 +15,7 @@ pub const MODULE: &str = "tray";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["AppIcon"];
 
 pub fn register(reg: &mut Registry) {
     app_icon::register(reg);
