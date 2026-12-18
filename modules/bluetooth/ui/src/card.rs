@@ -3,7 +3,9 @@
 
 use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
 use mochi_ui_kit::tile::tile;
-use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload};
+use mochi_ui_kit::{
+    ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
+};
 
 use crate::MODULE;
 use crate::page::State;

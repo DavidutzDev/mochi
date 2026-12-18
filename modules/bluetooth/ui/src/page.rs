@@ -11,7 +11,9 @@ use mochi_ui_kit::button::{Tone, button, icon_button};
 use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::small::{panel_header, section_label};
 use mochi_ui_kit::switch::switch;
-use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload};
+use mochi_ui_kit::{
+    ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
+};
 use serde::Deserialize;
 
 use crate::MODULE;
@@ -97,6 +99,7 @@ impl Page {
         let click = {
             let address = address.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                cx.stop_propagation();
                 cx.daemon().command("bluetooth", action, [address.as_str()]);
             }
         };
@@ -145,6 +148,7 @@ impl Page {
         let pair = {
             let address = device.address.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                cx.stop_propagation();
                 cx.daemon().command("bluetooth", "pair", [address.as_str()]);
             }
         };

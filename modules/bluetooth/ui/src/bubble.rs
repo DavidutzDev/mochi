@@ -65,7 +65,11 @@ impl Render for Bubble {
             .child(symbol("bluetooth_connected").size(15.).color(t.accent))
             .children(battery.map(|battery| {
                 rolling_text("battery", format!("{battery}%"))
-                    .color(if battery <= 15 { t.danger } else { t.foreground })
+                    .color(if battery <= 15 {
+                        t.danger
+                    } else {
+                        t.foreground
+                    })
                     .size(f32::from(t.text_caption))
             }))
     }

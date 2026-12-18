@@ -14,7 +14,8 @@ use mochi_ui_kit::rolling_text::tabular;
 use mochi_ui_kit::small::panel_header;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
 use mochi_ui_kit::{
-    ActiveTheme as _, DaemonExt as _, MochiView, Registry, Ticker, Value, ViewInit, payload,
+    ActiveTheme as _, DaemonExt as _, MochiView, Registry, Ticker, Value, ViewInit, WindowInfo,
+    payload,
 };
 use serde::Deserialize;
 
@@ -69,6 +70,8 @@ pub(crate) struct Prompt {
     input: Entity<TextField>,
     /// The edge light's sweep: pairing waits on the answer.
     ticker: Ticker,
+    /// The window it shows in, for `Daemon.shows`.
+    window: WindowInfo,
     _input_events: Subscription,
 }
 
@@ -107,7 +110,7 @@ impl Prompt {
 }
 
 impl MochiView for Prompt {
-    fn new(value: &Value, _init: ViewInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(value: &Value, init: ViewInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let payload: Payload = payload(value);
         let input = cx.new(TextField::new);
         let events = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
@@ -120,6 +123,7 @@ impl MochiView for Prompt {
             focus: cx.focus_handle(),
             input,
             ticker: Ticker::new(),
+            window: init.window,
             _input_events: events,
         }
     }
@@ -145,7 +149,9 @@ impl Render for Prompt {
             window.focus(&self.focus, cx);
         }
         let t = cx.theme().clone();
-        self.ticker.set_running(!t.reduced_motion, cx);
+        // The sweep runs while it can be seen; under reduced motion it holds.
+        let shows = cx.daemon().shows(&self.window) && !t.reduced_motion;
+        self.ticker.set_running(shows, cx);
         let now = self.ticker.now(cx);
         let kind = self.payload.kind.clone();
         let shows_code = kind == "confirm" || kind == "show";
@@ -156,6 +162,7 @@ impl Render for Prompt {
             .font_family(t.font_family.clone())
             .font_features(tabular())
             .text_size(t.text_display)
+            .line_height(gpui::relative(mochi_ui_kit::theme::LINE_HEIGHT))
             .font_weight(t.weight_title)
             .text_color(t.foreground)
             .children(
@@ -250,6 +257,9 @@ mod tests {
         let show: Payload = payload(&json!({"kind": "show", "device": "Pad", "code": "4821"}));
         assert_eq!(accept_label(&show.kind), "Done");
         let empty: Payload = payload(&json!({}));
-        assert_eq!((empty.kind.as_str(), empty.device.as_str()), ("confirm", "A device"));
+        assert_eq!(
+            (empty.kind.as_str(), empty.device.as_str()),
+            ("confirm", "A device")
+        );
     }
 }

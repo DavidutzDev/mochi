@@ -26,7 +26,8 @@ impl MochiView for Page {
     }
 
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
-        self.mixer.update(cx, |mixer, cx| mixer.set_payload(value, cx));
+        self.mixer
+            .update(cx, |mixer, cx| mixer.set_payload(value, cx));
     }
 }
 

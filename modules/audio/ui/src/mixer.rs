@@ -123,7 +123,8 @@ fn subtitle(app: &AppRow) -> String {
 impl Mixer {
     pub(crate) fn new(value: &Value, app_rows: usize, cx: &mut Context<Self>) -> Self {
         let viewer = viewer_name();
-        cx.daemon().command("audio", "meters", [viewer.as_str(), "on"]);
+        cx.daemon()
+            .command("audio", "meters", [viewer.as_str(), "on"]);
         Daemon::on_live("audio", cx, |mixer: &mut Self, value, cx| {
             mixer.levels = Some(payload(value));
             cx.notify();
@@ -259,6 +260,7 @@ impl Mixer {
             .icon(device.icon.clone().unwrap_or_default())
             .title(device.description.clone().unwrap_or_default())
             .on_click(cx.listener(move |mixer, _, _, cx| {
+                cx.stop_propagation();
                 cx.daemon().command("audio", command, args.clone());
                 if command == "move" {
                     mixer.routing.clear();
@@ -508,13 +510,8 @@ impl Mixer {
                     volume: stream.volume,
                     muted: stream.muted,
                     max_volume: max,
-                    level: self.level(|l| {
-                        l.recording
-                            .streams
-                            .get(&stream.id)
-                            .copied()
-                            .unwrap_or(0.)
-                    }),
+                    level: self
+                        .level(|l| l.recording.streams.get(&stream.id).copied().unwrap_or(0.)),
                     dimmed: !stream.recording.unwrap_or(true),
                     ..VolumeRow::default()
                 };
@@ -549,11 +546,9 @@ impl Render for Mixer {
         ];
         let apps = self.payload.apps.clone();
         let recorders = self.payload.recorders.clone();
-        let mut root = root.children(sections).child(
-            div()
-                .pt(px(SECTION_GAP))
-                .child(section_label("Apps", cx)),
-        );
+        let mut root = root
+            .children(sections)
+            .child(div().pt(px(SECTION_GAP)).child(section_label("Apps", cx)));
         if apps.is_empty() {
             root = root.child(
                 t.text("No app is playing sound")
@@ -563,10 +558,7 @@ impl Render for Mixer {
         } else {
             let content: f32 = apps.iter().map(|app| self.app_height(app)).sum();
             let height = content.min(self.app_rows as f32 * ROW_HEIGHT);
-            let rows: Vec<AnyElement> = apps
-                .iter()
-                .map(|app| self.app(app, window, cx))
-                .collect();
+            let rows: Vec<AnyElement> = apps.iter().map(|app| self.app(app, window, cx)).collect();
             root = root.child(
                 scroll_area("apps")
                     .w_full()

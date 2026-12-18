@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Task, Window, div};
 use mochi_ui_kit::slider::slider_row;
-use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload};
+use mochi_ui_kit::{
+    ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
+};
 
 use crate::MODULE;
 use crate::mixer::model::Mixer as Payload;

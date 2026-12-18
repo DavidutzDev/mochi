@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Window, div, img, px, transparent_black,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, img, px, transparent_black,
 };
 use mochi_ui_kit::button::{Tone, icon_button};
 use mochi_ui_kit::icons;
@@ -241,9 +241,11 @@ pub(crate) fn volume(
             )
         })
         .when_some(row.choose.clone(), |d, action| {
-            d.cursor_pointer().on_click(cx.listener(move |mixer, _, _, cx| {
-                mixer.act(&action, cx);
-            }))
+            d.cursor_pointer()
+                .on_click(cx.listener(move |mixer, _, _, cx| {
+                    cx.stop_propagation();
+                    mixer.act(&action, cx);
+                }))
         });
 
     let route = row.route.clone().filter(|_| has_route).map(|action| {
