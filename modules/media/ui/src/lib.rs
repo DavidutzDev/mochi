@@ -24,7 +24,7 @@ pub const MODULE: &str = "media";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["Art", "Bars", "Line", "PlayerVolume", "Players", "Position"];
 
 pub fn register(reg: &mut Registry) {
     art::register(reg);
