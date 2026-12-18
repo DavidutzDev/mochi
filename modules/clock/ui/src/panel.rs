@@ -61,6 +61,8 @@ pub(crate) struct Panel {
     /// One per navbar tab, each a tab stop.
     tab_focus: Vec<FocusHandle>,
     hovered: Option<usize>,
+    /// Whether it took the keyboard yet, as `Qt.callLater(forceActiveFocus)`.
+    focused: bool,
 }
 
 impl HostsTabs for Panel {
@@ -209,7 +211,10 @@ impl Panel {
                         }
                         cx.notify();
                     }))
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.pick(index, cx);
+                    }))
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                         match event.keystroke.key.as_str() {
                             "enter" | "space" => this.pick(index, cx),
@@ -299,13 +304,12 @@ impl Panel {
 }
 
 impl MochiView for Panel {
-    fn new(value: &Value, _init: ViewInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(value: &Value, _init: ViewInit, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         Daemon::watch_state("clock", cx);
         Daemon::watch_state("weather", cx);
         Daemon::watch_session(cx);
         let payload: Payload = payload(value);
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         Self {
             value: value.clone(),
             tabs: Tabs::new(payload.tab.clone().unwrap_or_else(|| "today".into())),
@@ -313,6 +317,7 @@ impl MochiView for Panel {
             focus,
             tab_focus: TABS.iter().map(|_| cx.focus_handle()).collect(),
             hovered: None,
+            focused: false,
         }
     }
 
@@ -328,6 +333,11 @@ impl MochiView for Panel {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Once it is in the island, so the keys reach it.
+        if !self.focused {
+            self.focused = true;
+            window.focus(&self.focus, cx);
+        }
         let t = cx.theme().clone();
         let inputs = self.inputs(cx);
         let ids: Vec<&str> = TABS.iter().map(|(id, _, _)| *id).collect();

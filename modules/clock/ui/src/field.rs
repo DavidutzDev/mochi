@@ -159,6 +159,7 @@ impl Render for Field {
             .cursor_text()
             // A click anywhere on the fill puts the cursor in.
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
                 input.update(cx, |input, cx| input.focus(window, cx));
             })
             .child(div().flex_1().overflow_hidden().child(self.input.clone()))

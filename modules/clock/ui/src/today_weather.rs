@@ -164,12 +164,9 @@ fn forecast(
     cx: &mut App,
 ) -> AnyElement {
     let t = cx.theme().clone();
-    let unit = weather
-        .unit
-        .temperature
-        .clone()
-        .unwrap_or_else(|| "°".into());
-    let speed = weather.unit.speed.clone().unwrap_or_else(|| "km/h".into());
+    let units = weather.unit.clone().unwrap_or_default();
+    let unit = units.temperature.unwrap_or_else(|| "°".into());
+    let speed = units.speed.unwrap_or_else(|| "km/h".into());
     let hours: Vec<_> = weather.hourly.iter().take(8).collect();
     let days: Vec<_> = weather.daily.iter().take(5).collect();
     let caption = |text: SharedString| t.text(text).text_size(t.text_caption);
@@ -216,12 +213,19 @@ fn forecast(
                 ),
         )
         .child(
-            caption(weather.place.name.clone().into())
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .text_color(t.muted)
-                .font_weight(t.weight_label),
+            caption(
+                weather
+                    .place
+                    .as_ref()
+                    .map(|place| place.name.clone())
+                    .unwrap_or_default()
+                    .into(),
+            )
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_color(t.muted)
+            .font_weight(t.weight_label),
         );
 
     // The details, as chips.

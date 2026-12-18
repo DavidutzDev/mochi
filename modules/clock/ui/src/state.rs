@@ -115,8 +115,8 @@ pub(crate) struct Weather {
     pub error: Option<String>,
     /// When it tries again after a failure; none for an unknown place.
     pub next: Option<Value>,
-    pub unit: Units,
-    pub place: Place,
+    pub unit: Option<Units>,
+    pub place: Option<Place>,
     pub current: Option<Current>,
     pub hourly: Vec<Hour>,
     pub daily: Vec<Day>,
@@ -227,7 +227,10 @@ pub(crate) mod tests {
     fn the_tour_weather_parses() {
         let weather: Weather = payload(&tour_weather());
         assert!(weather.configured);
-        assert_eq!(weather.place.name, "Lyon");
+        assert_eq!(
+            weather.place.map(|place| place.name).as_deref(),
+            Some("Lyon")
+        );
         let current = weather.current.expect("the weather now");
         assert_eq!(current.uv_index, Some(3.2));
         assert_eq!(current.humidity, 54.);
