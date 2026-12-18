@@ -15,12 +15,19 @@ mod option;
 mod panel;
 mod skeleton;
 
+// U15: Panel, Skeleton, Entry, Editor, and the types the settings views
+// share (the module's state, the menus' contract).
+mod shared;
+
 /// The module id the views register under.
 pub const MODULE: &str = "settings";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &[
+    // U15
+    "Editor", "Entry", "Skeleton",
+];
 
 pub fn register(reg: &mut Registry) {
     about::register(reg);
