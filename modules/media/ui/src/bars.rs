@@ -7,10 +7,9 @@ use std::f64::consts::PI;
 use gpui::{App, IntoElement, ParentElement as _, Styled as _, div, px};
 use mochi_ui_kit::{ActiveTheme as _, Theme};
 
-// design: Bars.qml's bars are 3 pixels wide, 2 apart, up to 14 tall
+// design: Bars.qml's bars are 3 pixels wide, 2 apart, 4 tall at rest
 const WIDTH: f32 = 3.;
 const SPACING: f32 = 2.;
-const TALLEST: f32 = 14.;
 const RESTING: f32 = 4.;
 
 /// Whether the bars move: playing, seen, and motion not reduced. The owner
@@ -37,25 +36,47 @@ pub(crate) fn height(index: usize, playing: bool, now: f64, t: &Theme) -> f32 {
 pub(crate) fn bars(playing: bool, now: f64, cx: &App) -> impl IntoElement + use<> {
     let t = cx.theme();
     let color = if playing { t.accent } else { t.muted };
+    let heights: Vec<f32> = (0..3).map(|index| height(index, playing, now, t)).collect();
+    let tallest = heights.iter().copied().fold(0., f32::max);
     div()
         .flex_none()
         .flex()
         .items_end()
         .gap(px(SPACING))
-        // The tallest bar, so the row keeps its height while the bars move.
-        .h(px(TALLEST))
-        .children((0..3).map(|index| {
+        // QML gives the row a zero-wide item 14 tall to keep its height,
+        // but positioners skip items with no width: the row is as tall as
+        // its tallest bar, which the owner centers.
+        .h(px(tallest))
+        .children(heights.into_iter().map(|height| {
             div()
                 .flex_none()
                 .w(px(WIDTH))
-                .h(px(height(index, playing, now, t)))
+                .h(px(height))
                 .rounded(px(WIDTH / 2.))
                 .bg(color)
         }))
-        // QML's Row puts its spacing before the zero-wide item that holds
-        // the height too.
-        .child(div().flex_none().w(px(0.)))
 }
 
 // Bars.qml is a helper component: nothing to register.
 pub(crate) fn register(_reg: &mut mochi_ui_kit::Registry) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bars_rest_low_and_swing_between_their_lows_and_highs() {
+        let t = Theme::default();
+        assert_eq!(height(0, false, 1234., &t), 4.);
+        // At the start of a period each bar is at its low.
+        assert_eq!(height(0, true, 0., &t), 4.);
+        assert_eq!(height(1, true, 0., &t), 6.);
+        assert_eq!(height(2, true, 0., &t), 8.);
+        // Half a period in, at its high.
+        assert!((height(0, true, 280., &t) - 14.).abs() < 1e-3);
+        assert!((height(1, true, 360., &t) - 11.).abs() < 1e-3);
+        assert!(!ticks(false, true, &t));
+        assert!(ticks(true, true, &t));
+        assert!(!ticks(true, false, &t));
+    }
+}
