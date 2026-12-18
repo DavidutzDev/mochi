@@ -9,9 +9,12 @@ mod age;
 mod card;
 mod forecast;
 mod hours;
+mod measure;
 mod missing;
 mod now;
 mod page;
+mod preview;
+mod state;
 mod widget;
 
 /// The module id the views register under.
@@ -19,7 +22,7 @@ pub const MODULE: &str = "weather";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["Age", "Missing"];
 
 pub fn register(reg: &mut Registry) {
     age::register(reg);
