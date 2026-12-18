@@ -1,0 +1,101 @@
+{
+  "local": {"tab": "apps"},
+  "root": {
+    "type": "column",
+    "width": 380,
+    "gap": "medium",
+    "padding": "large",
+    "align": "stretch",
+    "children": [
+      {
+        "type": "row",
+        "gap": "medium",
+        "children": [
+          {
+            "type": "shape",
+            "shape": "cookie",
+            "size": 40,
+            "child": {"type": "symbol", "name": "=payload.output.icon ?? 'volume'", "color": "on-accent"}
+          },
+          {
+            "type": "column",
+            "grow": true,
+            "children": [
+              {"type": "text", "text": "=payload.output.description ?? 'No output'", "weight": "title"},
+              {
+                "type": "text",
+                "size": "caption",
+                "color": "muted",
+                "text": "=!payload.connected ? 'Not connected' : payload.output.muted ? 'Muted' : format('{}%', payload.output.volume)"
+              }
+            ]
+          },
+          {
+            "type": "icon-button",
+            "icon": "=payload.output.muted ? 'volume-off' : 'volume'",
+            "on-click": {"command": ["audio", "mute", "output", "toggle"]}
+          }
+        ]
+      },
+      {
+        "type": "slider",
+        "icon": "volume",
+        "value": "=(payload.output.volume ?? 0) / (payload.max_volume ?? 100)",
+        "on-release": {"command": ["audio", "volume", "output", "=round(value * (payload.max_volume ?? 100))"]}
+      },
+      {
+        "type": "segmented",
+        "value": "=local.tab",
+        "options": [
+          {"value": "apps", "label": "=format('Apps ({})', len(payload.apps))", "icon": "music"},
+          {"value": "outputs", "label": "Outputs", "icon": "speaker"}
+        ],
+        "on-change": {"set": "tab", "value": "=value"}
+      },
+      {
+        "type": "column",
+        "if": "=local.tab == 'apps'",
+        "gap": "tiny",
+        "align": "stretch",
+        "children": [
+          {
+            "type": "list-row",
+            "for": "=payload.apps",
+            "as": "app",
+            "key": "=app.id",
+            "icon": "=app.playing ? 'music' : 'pause'",
+            "title": "=app.name",
+            "subtitle": "=app.muted ? 'Muted' : format('{} · {}%', app.title, app.volume)",
+            "on-click": {"command": ["audio", "mute", "=app.name"]},
+            "trailing": {"type": "badge", "count": "=len(app.streams)"}
+          },
+          {
+            "type": "text",
+            "if": "=len(payload.apps) == 0",
+            "text": "Nothing is playing",
+            "color": "muted"
+          }
+        ]
+      },
+      {
+        "type": "column",
+        "if": "=local.tab == 'outputs'",
+        "gap": "tiny",
+        "align": "stretch",
+        "children": [
+          {
+            "type": "list-row",
+            "for": "=payload.outputs",
+            "key": "=item.name",
+            "icon": "=item.icon",
+            "title": "=item.description",
+            "subtitle": "=item.default ? 'In use' : ''",
+            "selected": "=item.default",
+            "marker": true,
+            "on-click": {"command": ["audio", "output", "=item.name"]}
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "root": {
+    "type": "row",
+    "height": 26,
+    "padding-x": "small",
+    "justify": "center",
+    "children": [
+      {
+        "type": "rolling-text",
+        "text": "=payload.said ?? 0",
+        "color": "accent",
+        "size": "caption",
+        "weight": "title"
+      }
+    ]
+  }
+}
