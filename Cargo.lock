@@ -4123,6 +4123,8 @@ dependencies = [
  "mochi-ui-kit",
  "serde",
  "serde_json",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
