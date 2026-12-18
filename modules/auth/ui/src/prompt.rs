@@ -27,10 +27,9 @@ use gpui::{
 use mochi_ui_kit::button::{Tone, button};
 use mochi_ui_kit::daemon::EventKind;
 use mochi_ui_kit::edge_light::edge_light;
-use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::segmented::{SegmentOption, segmented};
 use mochi_ui_kit::small::panel_header;
-use mochi_ui_kit::switch::switch;
+use mochi_ui_kit::switch::switch_row;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{self, TextEvent, TextField};
 use mochi_ui_kit::theme::LINE_HEIGHT;
@@ -607,30 +606,19 @@ impl Render for Prompt {
                 )
         });
 
-        // SwitchRow, built here so it fills the column (requests/U9.md).
+        // SwitchRow, stretched to fill the column.
         let choice_row = (kind == Kind::Keyring && !choice_label.is_empty()).then(|| {
             let checked = self.choice();
             let toggle = this.clone();
-            let click = this.clone();
-            list_row("choice")
+            switch_row("choice", choice_label.clone(), checked)
                 .icon("lock_open")
-                .title(choice_label.clone())
-                .flat(true)
                 .w_full()
-                .on_click(move |_, _, cx| {
-                    click.update(cx, |this, cx| {
-                        this.choice = Some(!checked);
+                .on_toggle(move |on, _, cx| {
+                    toggle.update(cx, |this, cx| {
+                        this.choice = Some(on);
                         cx.notify();
                     });
                 })
-                .trailing(
-                    switch("choice-switch", checked).on_toggle(move |on, _, cx| {
-                        toggle.update(cx, |this, cx| {
-                            this.choice = Some(on);
-                            cx.notify();
-                        });
-                    }),
-                )
         });
 
         let reveal = !question;

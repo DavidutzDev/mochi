@@ -8,10 +8,9 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Task, Window, div, px};
 use mochi_ui_kit::daemon::EventKind;
-use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::segmented::{SegmentOption, segmented};
 use mochi_ui_kit::small::section_label;
-use mochi_ui_kit::switch::switch;
+use mochi_ui_kit::switch::switch_row;
 use mochi_ui_kit::tile::{TileTone, tile};
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
@@ -130,17 +129,11 @@ impl Render for Page {
                         .on_click(cx.listener(move |page, _, _, cx| page.press(&pressed, cx)))
                 }),
         );
-        // The kit's `switch_row` with the page's width: it takes no style yet
-        // (docs/gpui-port/requests/U1.md), so the same row is built here.
-        let checked = self.payload.awake;
-        let awake = list_row("awake")
+        let awake = switch_row("awake", "Keep awake", self.payload.awake)
             .icon("coffee")
-            .title("Keep awake")
             .subtitle("No screen lock, screen off or sleep while it's on")
-            .flat(true)
             .w_full()
-            .trailing(switch("awake-switch", checked).on_toggle(set_awake))
-            .on_click(move |_, window, cx| set_awake(!checked, window, cx));
+            .on_toggle(set_awake);
         let profiles = &self.payload.profiles;
         div()
             .w_full()

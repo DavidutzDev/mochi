@@ -3,8 +3,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable, RenderOnce,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 
 use crate::list_row::list_row;
@@ -117,6 +118,7 @@ pub struct SwitchRow {
     subtitle: SharedString,
     checked: bool,
     on_toggle: Option<OnToggle>,
+    style: StyleRefinement,
 }
 
 pub fn switch_row(
@@ -131,6 +133,7 @@ pub fn switch_row(
         subtitle: SharedString::default(),
         checked,
         on_toggle: None,
+        style: StyleRefinement::default(),
     }
 }
 
@@ -151,6 +154,14 @@ impl SwitchRow {
     }
 }
 
+/// Sizes and spacing go onto the row, as `SliderRow` does, so a page can make
+/// it span its width (`width: parent.width` in QML).
+impl Styled for SwitchRow {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
 impl RenderOnce for SwitchRow {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let checked = self.checked;
@@ -165,6 +176,7 @@ impl RenderOnce for SwitchRow {
             toggle = toggle.on_toggle(move |on, window, cx| g(on, window, cx));
             row = row.on_click(move |_, window, cx| f(!checked, window, cx));
         }
+        row.style().refine(&self.style);
         row.trailing(toggle)
     }
 }
