@@ -24,6 +24,7 @@ mod edge_reserve;
 mod frame_counter;
 mod island;
 mod island_window;
+mod lock_face;
 mod mochi_views;
 mod overlay;
 mod screen_window;
@@ -54,6 +55,11 @@ struct Args {
     /// Print the JSON schema of declarative view files, then exit.
     #[arg(long)]
     schema: bool,
+
+    /// Draw the lock screen on mochi-lock's private display instead of the
+    /// shell: a face on every monitor, nothing else.
+    #[arg(long)]
+    lock_face: bool,
 }
 
 /// What the shell windows need from the command line and the environment.
@@ -122,6 +128,7 @@ pub fn run_with(
     }
 
     let options = Options::from_env(&args);
+    let lock_face = args.lock_face;
     // Declarative files in the shell directory come before the builtins.
     if let Some(dir) = &options.shell_dir {
         mochi_ui_kit::declarative::install(&mut registry, dir.clone());
@@ -132,7 +139,11 @@ pub fn run_with(
         mochi_ui_kit::daemon::connect(options.socket.as_deref(), cx);
         log_daemon(cx);
         cx.set_global(Views(Rc::new(registry)));
-        shell::start(&options, cx);
+        if lock_face {
+            lock_face::start(cx);
+        } else {
+            shell::start(&options, cx);
+        }
     });
     ExitCode::SUCCESS
 }
