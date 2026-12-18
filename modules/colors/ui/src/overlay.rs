@@ -247,12 +247,14 @@ impl Overlay {
                     .get(index)
                     .and_then(|cell| swatch(cell))
                     .unwrap_or(transparent_black());
+                // Qt draws a border beside the fill, over what is behind it, so
+                // the faint line darkens on the lens instead of lightening the cell.
                 div()
                     .flex_none()
                     .size(px(CELL))
-                    .bg(fill)
                     .border_1()
                     .border_color(faint)
+                    .child(div().size_full().bg(fill))
             }));
         // The pixel picked, outlined in black and white so it shows on any
         // color.
@@ -296,13 +298,15 @@ impl Overlay {
                     .flex_none()
                     .size(px(LABEL_SWATCH))
                     .rounded_full()
-                    .bg(lens
-                        .swatch
-                        .as_deref()
-                        .and_then(swatch)
-                        .unwrap_or(transparent_black()))
                     .border_1()
-                    .border_color(t.border),
+                    .border_color(t.border)
+                    .child(
+                        div().size_full().rounded_full().bg(lens
+                            .swatch
+                            .as_deref()
+                            .and_then(swatch)
+                            .unwrap_or(transparent_black())),
+                    ),
             )
             .child(
                 t.text(lens.hex.clone().unwrap_or_default())

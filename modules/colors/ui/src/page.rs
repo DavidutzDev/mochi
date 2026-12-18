@@ -28,7 +28,7 @@ use mochi_ui_kit::{
 
 use crate::MODULE;
 use crate::color_math::{self as cm, Rgb};
-use crate::picked::{Entry, State};
+use crate::picked::{Entry, Round, State, framed};
 
 /// `forget`'s interval on this page.
 const FORGET: Duration = Duration::from_millis(1600);
@@ -301,17 +301,10 @@ impl Page {
         let t = cx.theme();
         let copied = self.copied_key.as_deref() == Some(label);
         let text = value.clone();
-        div()
-            .id(label)
-            .flex_1()
-            .min_w_0()
-            .h(px(FORMAT_HEIGHT))
-            .rounded(t.radius_control)
-            .bg(t.surface)
-            .hover(|style| style.bg(t.highlight))
-            .border_1()
-            .border_color(t.border)
-            .cursor(CursorStyle::PointingHand)
+        let (frame, fill) = framed(t.surface, t.border, px(1.), Round::By(t.radius_control));
+        let highlight = t.highlight;
+        let fill = fill
+            .group_hover(label, move |style| style.bg(highlight))
             .flex()
             .flex_col()
             .items_center()
@@ -336,7 +329,15 @@ impl Page {
                     .when(copied, |row| {
                         row.child(symbol("check").size(11.).color(t.success))
                     }),
-            )
+            );
+        frame
+            .id(label)
+            .group(label)
+            .flex_1()
+            .min_w_0()
+            .h(px(FORMAT_HEIGHT))
+            .cursor(CursorStyle::PointingHand)
+            .child(fill)
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if event.click_count() < 2 {
                     this.copy_text(&text, label, cx);
@@ -623,19 +624,14 @@ impl Page {
                     .font_weight(t.weight_title),
             )
             .on_click(cx.listener(|this, _, _, cx| this.apply_input(cx)));
-        div()
-            .flex_none()
-            .w_full()
-            .h(t.control_height)
-            .rounded_full()
-            .bg(t.surface)
-            .border(px(width))
+        let (frame, fill) = framed(t.surface, t.border, px(width), Round::Full);
+        let fill = fill
             .flex()
             .items_center()
             .child(
                 div()
                     .flex_none()
-                    .ml(t.space_medium)
+                    .ml(t.space_medium - px(width))
                     .child(symbol("edit").size(13.).color(icon)),
             )
             .child(
@@ -646,7 +642,12 @@ impl Page {
                     .overflow_hidden()
                     .child(self.input.clone()),
             )
-            .child(apply)
+            .child(apply);
+        frame
+            .flex_none()
+            .w_full()
+            .h(t.control_height)
+            .child(fill)
             .transition(
                 "input-border",
                 tone,
@@ -662,30 +663,26 @@ impl Page {
         let color = entry.color.clone();
         let copy = entry.color.clone();
         let remove = entry.color.clone();
-        div()
-            .id(("row", index))
-            .flex_none()
-            .w_full()
-            .h(px(ROW_HEIGHT))
-            .rounded(t.radius_control)
-            .bg(t.surface)
-            .hover(|style| style.bg(t.highlight))
-            .border_1()
-            .border_color(t.border)
-            .px(t.space_small)
+        let group = SharedString::from(format!("row-{index}"));
+        let (frame, fill) = framed(t.surface, t.border, px(1.), Round::By(t.radius_control));
+        let (swatch_frame, swatch_fill) = framed(
+            entry.swatch_color().unwrap_or_default(),
+            t.border,
+            px(1.),
+            Round::By(t.radius_control),
+        );
+        let highlight = t.highlight;
+        let fill = fill
+            .group_hover(group.clone(), move |style| style.bg(highlight))
+            .px(t.space_small - px(1.))
             .flex()
             .items_center()
             .gap(t.space_small)
-            .cursor(CursorStyle::PointingHand)
-            .on_click(cx.listener(move |this, _, _, cx| this.select_color(&color, cx)))
             .child(
-                div()
+                swatch_frame
                     .flex_none()
                     .size(t.control_height)
-                    .rounded(t.radius_control)
-                    .bg(entry.swatch_color().unwrap_or_default())
-                    .border_1()
-                    .border_color(t.border),
+                    .child(swatch_fill),
             )
             .child(
                 div()
@@ -723,7 +720,16 @@ impl Page {
                                 cx.daemon().command(MODULE, "remove", [remove.as_str()]);
                             })),
                     ),
-            )
+            );
+        frame
+            .id(("row", index))
+            .group(group)
+            .flex_none()
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .cursor(CursorStyle::PointingHand)
+            .on_click(cx.listener(move |this, _, _, cx| this.select_color(&color, cx)))
+            .child(fill)
             .into_any_element()
     }
 
@@ -735,20 +741,14 @@ impl Page {
             .iter()
             .map(|(index, entry)| self.history_row(*index, entry, cx))
             .collect();
-        let search = div()
-            .flex_none()
-            .w_full()
-            .h(t.control_height)
-            .rounded_full()
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.border)
+        let (search, search_fill) = framed(t.surface, t.border, px(1.), Round::Full);
+        let search_fill = search_fill
             .flex()
             .items_center()
             .child(
                 div()
                     .flex_none()
-                    .ml(t.space_medium)
+                    .ml(t.space_medium - px(1.))
                     .child(symbol("search").size(13.).color(t.muted)),
             )
             .child(
@@ -756,10 +756,15 @@ impl Page {
                     .flex_1()
                     .min_w_0()
                     .ml(t.space_small)
-                    .mr(t.space_medium)
+                    .mr(t.space_medium - px(1.))
                     .overflow_hidden()
                     .child(self.search_field.clone()),
             );
+        let search = search
+            .flex_none()
+            .w_full()
+            .h(t.control_height)
+            .child(search_fill);
         let empty = shown.is_empty().then(|| {
             let lines: &[&str] = if colors.is_empty() {
                 &["No colors saved yet", "Pick or save a color"]

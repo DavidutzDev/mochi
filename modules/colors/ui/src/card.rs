@@ -5,7 +5,6 @@
 //! The dots wrap in a box one dot tall that clips the rest, so only the
 //! dots that fit beside the button show, as `fits` counts them in QML.
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, CursorStyle, ElementId, Hsla, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
@@ -18,7 +17,7 @@ use mochi_ui_kit::{
 };
 
 use crate::MODULE;
-use crate::picked::{Entry, FORGET, State};
+use crate::picked::{Entry, FORGET, Round, State, framed};
 
 /// Which swatch the pointer is over and which is held down, by index.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,15 +64,8 @@ pub(crate) fn swatch_button<V: 'static>(
         on_event.clone(),
         on_event,
     );
-    let shape = div()
-        .size_full()
-        .bg(fill)
-        .border(width)
-        .border_color(border)
-        .map(|shape| match radius {
-            Some(radius) => shape.rounded(radius),
-            None => shape.rounded_full(),
-        });
+    let (frame, inner) = framed(fill, border, width, radius.map_or(Round::Full, Round::By));
+    let shape = frame.size_full().child(inner);
     div()
         .id(id.clone())
         .flex_none()

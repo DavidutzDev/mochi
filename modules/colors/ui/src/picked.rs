@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, CursorStyle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Context, CursorStyle, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, transparent_black,
 };
 use mochi_ui_kit::edge_light::edge_light;
@@ -54,6 +55,30 @@ impl Entry {
 /// A `#rrggbb` or `#aarrggbb` string as a color.
 pub(crate) fn swatch(text: &str) -> Option<Hsla> {
     parse_color(text).map(Hsla::from)
+}
+
+/// How round a box is: by a radius, or fully.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Round {
+    By(Pixels),
+    Full,
+}
+
+/// A box with a border as Qt's `Rectangle` draws one: the fill stops at
+/// the border, so a translucent border shows what is behind the box, not
+/// the fill. `Theme.border` is 5% white: it darkens a swatch's edge in QML,
+/// where a GPUI border over the fill would lighten it. Returns the frame
+/// and the fill; children go in the fill, the frame's only child.
+pub(crate) fn framed(fill: Hsla, border: Hsla, width: Pixels, round: Round) -> (Div, Div) {
+    let outer = div().border(width).border_color(border);
+    let inner = div().size_full().bg(fill);
+    match round {
+        Round::By(radius) => (
+            outer.rounded(radius),
+            inner.rounded((radius - width).max(Pixels::ZERO)),
+        ),
+        Round::Full => (outer.rounded_full(), inner.rounded_full()),
+    }
 }
 
 /// What the control center card, the page and the widget read: the
@@ -222,13 +247,15 @@ impl Render for Picked {
                     .items_stretch()
                     .gap(t.space_medium)
                     .child(
-                        div()
-                            .flex_none()
-                            .w(px(SWATCH))
-                            .rounded(t.radius_field)
-                            .bg(color.unwrap_or(transparent_black()))
-                            .border_1()
-                            .border_color(t.border),
+                        {
+                            let (frame, fill) = framed(
+                                color.unwrap_or(transparent_black()),
+                                t.border,
+                                px(1.),
+                                Round::By(t.radius_field),
+                            );
+                            frame.flex_none().w(px(SWATCH)).child(fill)
+                        },
                     )
                     .child(formats),
             )
