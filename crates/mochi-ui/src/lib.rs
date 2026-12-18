@@ -51,6 +51,10 @@ struct Args {
     /// for each, then exit. With a module id, only that module.
     #[arg(long, value_name = "MODULE", num_args = 0..=1, default_missing_value = "")]
     coverage: Option<String>,
+
+    /// Print the JSON schema of declarative view files, then exit.
+    #[arg(long)]
+    schema: bool,
 }
 
 /// What the shell windows need from the command line and the environment.
@@ -113,8 +117,16 @@ pub fn run_with(
         let module = (!module.is_empty()).then_some(module.as_str());
         return coverage::print(&registry, module);
     }
+    if args.schema {
+        print_schema();
+        return ExitCode::SUCCESS;
+    }
 
     let options = Options::from_env(&args);
+    // Declarative files in the shell directory come before the builtins.
+    if let Some(dir) = &options.shell_dir {
+        mochi_ui_kit::declarative::install(&mut registry, dir.clone());
+    }
     gpui_platform::application().run(move |cx| {
         mochi_ui_kit::theme::init(options.shell_dir.as_deref(), cx);
         mochi_ui_kit::outputs::init(cx);
@@ -124,6 +136,16 @@ pub fn run_with(
         shell::start(&options, cx);
     });
     ExitCode::SUCCESS
+}
+
+/// `--schema`: what a declarative view file may hold, as JSON Schema.
+#[allow(clippy::print_stdout)]
+fn print_schema() {
+    let schema = mochi_ui_kit::declarative::schema();
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&schema).unwrap_or_default()
+    );
 }
 
 /// Log what the daemon says: the session at info, the island and bubbles at

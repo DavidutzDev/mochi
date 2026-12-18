@@ -16,7 +16,7 @@ use super::expr::Env;
 use super::node::{Action, EventName, ViewFile, modules};
 use super::render::Build;
 use crate::daemon::{Daemon, DaemonExt as _};
-use crate::registry::AnyMochiView;
+use crate::registry::{AnyMochiView, Views, build_view};
 use crate::text_field::{TextEvent, TextField};
 use crate::ticker::Ticker;
 use crate::view::{MochiView, ViewInit};
@@ -86,8 +86,9 @@ pub fn add(module: &str, view: &str, file: Rc<ViewFile>, cx: &mut App) {
         .insert((module.to_owned(), view.to_owned()), file);
 }
 
-/// How `view` nodes build the views they embed: the registry's `build`.
-/// Without it a `view` node shows its name.
+/// How `view` nodes build the views they embed, in place of the shell's
+/// registry ([`crate::registry::build_view`]). Without either, a `view` node
+/// shows its name.
 pub fn set_host(
     host: impl Fn(&str, &str, &Value, ViewInit, &mut Window, &mut App) -> AnyMochiView + 'static,
     cx: &mut App,
@@ -96,8 +97,13 @@ pub fn set_host(
 }
 
 pub(super) fn host(cx: &App) -> Option<Rc<Host>> {
-    cx.try_global::<Declarations>()
-        .and_then(|declarations| declarations.host.clone())
+    let set = cx
+        .try_global::<Declarations>()
+        .and_then(|declarations| declarations.host.clone());
+    set.or_else(|| {
+        cx.has_global::<Views>()
+            .then(|| Rc::new(build_view) as Rc<Host>)
+    })
 }
 
 impl DeclarativeView {
