@@ -21,7 +21,7 @@ pub const MODULE: &str = "timer";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["Ring"];
 
 pub fn register(reg: &mut Registry) {
     alarm::register(reg);
