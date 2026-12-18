@@ -6,14 +6,14 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 use mochi_ui_kit::button::{Tone, action_button};
 use mochi_ui_kit::shapes::{Outline, Stroke};
 use mochi_ui_kit::small::section_label;
 use mochi_ui_kit::symbol::symbol;
-use mochi_ui_kit::theme::LINE_HEIGHT;
+use mochi_ui_kit::theme::{Fonts, LINE_HEIGHT};
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Theme, Ticker, Value, ViewInit,
     WindowInfo, payload,
@@ -162,6 +162,24 @@ fn ago(seconds: f64, now: f64) -> String {
     } else {
         format!("{} d ago", (hours / 24.).floor())
     }
+}
+
+/// A monospaced family for the command, as Qt's `"monospace"` finds one:
+/// the usual ones first, then any with "Mono" in its name.
+fn monospace(cx: &mut gpui::App) -> SharedString {
+    const USUAL: [&str; 5] = [
+        "DejaVu Sans Mono",
+        "Noto Sans Mono",
+        "Liberation Mono",
+        "JetBrains Mono",
+        "Source Code Pro",
+    ];
+    USUAL
+        .iter()
+        .find(|family| Fonts::has(family, cx))
+        .map(|family| SharedString::from(*family))
+        .or_else(|| Fonts::search("mono", cx).into_iter().next())
+        .unwrap_or_else(|| "monospace".into())
 }
 
 fn now() -> f64 {
@@ -361,6 +379,7 @@ impl Page {
                     }),
             ]
         };
+        let mono = monospace(cx);
         let t = cx.theme();
         let p = &self.payload;
         let about = if p.custom {
@@ -386,7 +405,7 @@ impl Page {
                             .bg(t.raised)
                             .child(
                                 t.text(p.command.clone())
-                                    .font_family("monospace")
+                                    .font_family(mono)
                                     .whitespace_normal(),
                             ),
                     )
