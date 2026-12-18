@@ -1,0 +1,18 @@
+{
+  "root": {
+    "type": "row",
+    "height": 26,
+    "padding-x": "small",
+    "gap": "tiny",
+    "justify": "center",
+    "children": [
+      {"type": "symbol", "size": 14, "name": "=payload.kind == 'clear' ? ((payload.day ?? true) ? 'clear_day' : 'clear_night') : payload.kind == 'fog' ? 'foggy' : payload.kind == 'rain' ? 'rainy' : payload.kind == 'snow' ? 'weather_snowy' : payload.kind == 'storm' ? 'thunderstorm' : 'cloud'"},
+      {
+        "type": "rolling-text",
+        "text": "=format('{}°', payload.temperature ?? '–')",
+        "size": "caption",
+        "weight": "title"
+      }
+    ]
+  }
+}

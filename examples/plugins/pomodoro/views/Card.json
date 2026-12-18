@@ -1,0 +1,58 @@
+{
+  "root": {
+    "type": "row",
+    "height": "row",
+    "gap": "medium",
+    "children": [
+      {
+        "type": "wavy-ring",
+        "size": 34,
+        "wavy": false,
+        "color": "=payload.paused ? 'muted' : 'accent'",
+        "value": "=(payload.phase ?? 'idle') == 'idle' ? 0 : (payload.left ?? 0) / max(1, payload.total ?? 1)"
+      },
+      {
+        "type": "column",
+        "grow": true,
+        "children": [
+          {
+            "type": "rolling-text",
+            "size": "title",
+            "weight": "title",
+            "text": "=(payload.phase ?? 'idle') == 'idle' ? format('{} min', payload.focus_minutes ?? 25) : format('{}:{}{}', round(max(0, payload.left ?? 0) / 60 - 0.5), max(0, payload.left ?? 0) % 60 < 10 ? '0' : '', max(0, payload.left ?? 0) % 60)"
+          },
+          {
+            "type": "text",
+            "size": "caption",
+            "color": "muted",
+            "text": "=(payload.phase ?? 'idle') == 'idle' ? format('Ready · {} done', (payload.sessions ?? 0) == 1 ? '1 session' : format('{} sessions', payload.sessions ?? 0)) : format(payload.paused ? '{}, paused' : '{}', payload.phase == 'break' ? 'Break' : 'Focus')"
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "if": "=(payload.phase ?? 'idle') == 'idle'",
+        "text": "Start",
+        "tone": "accent",
+        "on-click": {"command": ["pomodoro", "start"]}
+      },
+      {
+        "type": "row",
+        "if": "=(payload.phase ?? 'idle') != 'idle'",
+        "gap": "small",
+        "children": [
+          {
+            "type": "button",
+            "icon": "=payload.paused ? 'play' : 'pause'",
+            "on-click": {"command": ["pomodoro", "pause"]}
+          },
+          {
+            "type": "button",
+            "icon": "stop",
+            "on-click": {"command": ["pomodoro", "stop"]}
+          }
+        ]
+      }
+    ]
+  }
+}
