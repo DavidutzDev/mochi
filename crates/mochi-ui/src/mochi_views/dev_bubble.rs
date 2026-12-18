@@ -14,6 +14,7 @@ use super::MODULE;
 
 pub(crate) struct DevBubble {
     short: SharedString,
+    tooltip: SharedString,
 }
 
 fn short(payload: &Value) -> SharedString {
@@ -26,7 +27,7 @@ fn short(payload: &Value) -> SharedString {
 }
 
 /// What the pointer resting on it shows beside it.
-pub(crate) fn tooltip(payload: &Value) -> String {
+fn tooltip(payload: &Value) -> String {
     let text = |key: &str| payload.get(key).and_then(Value::as_str);
     // JavaScript's template strings print a missing value as "undefined".
     let shown = |value: Option<&Value>| match value {
@@ -69,12 +70,18 @@ impl MochiView for DevBubble {
     ) -> Self {
         Self {
             short: short(payload),
+            tooltip: tooltip(payload).into(),
         }
     }
 
     fn set_payload(&mut self, payload: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.short = short(payload);
+        self.tooltip = tooltip(payload).into();
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(self.tooltip.clone())
     }
 }
 

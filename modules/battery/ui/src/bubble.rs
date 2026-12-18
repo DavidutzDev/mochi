@@ -2,7 +2,9 @@
 //! critical. A click opens the control center, which the bubble host does.
 //! While critical it pulses, hard to miss.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::rolling_text::rolling_text;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Ticker, Value, ViewInit, WindowInfo,
@@ -31,10 +33,7 @@ pub(crate) struct Bubble {
     since: Option<f64>,
 }
 
-/// What the pointer resting on it shows beside it. The kit has no view
-/// tooltip yet (`requests/W0-E.md`, section 1), so only the tests call it
-/// until then.
-#[cfg_attr(not(test), allow(dead_code))]
+/// What the pointer resting on it shows beside it.
 pub(crate) fn tooltip(level: f64, left: Option<&str>) -> String {
     let mut parts = vec![format!("Battery at {}", percent(level))];
     if let Some(left) = left.filter(|left| !left.is_empty()) {
@@ -67,6 +66,10 @@ impl MochiView for Bubble {
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(self.payload.level, self.payload.left.as_deref()).into())
     }
 }
 

@@ -3,7 +3,7 @@
 //! control center's Network page, which the bubble host does.
 
 use gpui::{
-    Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use mochi_ui_kit::symbol::symbol;
@@ -26,10 +26,7 @@ pub(crate) struct Bubble {
     payload: Payload,
 }
 
-/// What the pointer resting on it shows beside it. The kit has no view
-/// tooltip yet (`requests/W0-E.md`, section 1), so only the tests call it
-/// until then.
-#[cfg_attr(not(test), allow(dead_code))]
+/// What the pointer resting on it shows beside it.
 fn tooltip(label: &str, vpn: Option<&str>) -> String {
     let vpn = vpn.map(|vpn| format!("VPN {vpn}"));
     [Some(label.to_owned()), vpn]
@@ -50,6 +47,10 @@ impl MochiView for Bubble {
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.payload.label, self.payload.vpn.as_deref()).into())
     }
 }
 

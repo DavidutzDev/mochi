@@ -512,8 +512,7 @@ impl IslandWindow {
             return;
         };
         let Some(text) = area
-            .bubble(&pill, &view)
-            .and_then(bubbles::view_tooltip)
+            .tooltip(&pill, &view, cx)
             .filter(|text| !text.is_empty())
         else {
             return;

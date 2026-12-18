@@ -2,7 +2,9 @@
 //! bubble's own click. It breathes in the accent color while an app asks
 //! for attention.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{
     ActiveTheme as _, Daemon, DaemonExt as _, MochiView, Registry, Ticker, Value, ViewInit,
@@ -21,7 +23,6 @@ struct Payload {
 }
 
 /// What the pointer resting on it shows beside it (`tooltip` in QML).
-#[allow(dead_code)] // read once the shell asks views for their tooltip
 fn tooltip(attention: bool) -> &'static str {
     if attention {
         "An app asks for attention"
@@ -50,6 +51,10 @@ impl MochiView for Drawer {
         self.payload = payload(value);
         cx.notify();
     }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(self.payload.attention).into())
+    }
 }
 
 impl Render for Drawer {
@@ -70,11 +75,13 @@ impl Render for Drawer {
             .items_center()
             .justify_center()
             .child(
-                div().opacity(opacity).child(
-                    symbol("tray")
-                        .size(16.)
-                        .color(if attention { t.accent } else { t.foreground }),
-                ),
+                div()
+                    .opacity(opacity)
+                    .child(symbol("tray").size(16.).color(if attention {
+                        t.accent
+                    } else {
+                        t.foreground
+                    })),
             )
     }
 }

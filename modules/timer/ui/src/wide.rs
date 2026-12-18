@@ -2,7 +2,9 @@
 //! `[bubbles.timer]`. A small ring and the time left to the second, after a
 //! custom timer's label, and "+N" for the other timers it stands for.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::rolling_text::rolling_text;
 use mochi_ui_kit::ticker::now_ms;
 use mochi_ui_kit::{ActiveTheme as _, MochiView, Registry, Value, ViewInit, payload};
@@ -47,13 +49,6 @@ fn tooltip(count: &Count) -> String {
     format!("{}{paused}\nClick to {click}", count.what())
 }
 
-impl Wide {
-    #[allow(dead_code)] // until the kit's views can give their tooltip
-    pub(crate) fn tooltip(&self) -> String {
-        tooltip(&self.count)
-    }
-}
-
 impl MochiView for Wide {
     fn new(value: &Value, _init: ViewInit, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
@@ -67,6 +62,10 @@ impl MochiView for Wide {
         self.payload = payload(value);
         self.count = Count::of(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.count).into())
     }
 }
 

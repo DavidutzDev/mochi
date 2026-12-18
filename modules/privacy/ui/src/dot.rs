@@ -3,7 +3,9 @@
 //! crossed out, since whoever records hears nothing.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{ActiveTheme as _, MochiView, Registry, Value, ViewInit, payload};
 use serde::Deserialize;
@@ -24,15 +26,6 @@ const ICON: f32 = 16.;
 
 pub(crate) struct Dot {
     payload: Payload,
-}
-
-impl Dot {
-    /// What the pointer resting on it shows beside it. The host has no way
-    /// to ask a view for it yet (see `docs/gpui-port/requests/U1.md`).
-    #[allow(dead_code)]
-    pub(crate) fn tooltip(&self) -> String {
-        tooltip(&self.payload)
-    }
 }
 
 fn tooltip(p: &Payload) -> String {
@@ -57,6 +50,10 @@ impl MochiView for Dot {
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.payload).into())
     }
 }
 

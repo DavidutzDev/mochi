@@ -991,10 +991,18 @@ impl AreaState {
         }
     }
 
-    /// The bubble of view `view_key` in pill `pill_key`, while it is shown.
-    pub(crate) fn bubble(&self, pill_key: &str, view_key: &str) -> Option<&Bubble> {
+    /// The tooltip of view `view_key` in pill `pill_key`, while it is shown:
+    /// the view's own text, or else the bubble's (`Pill.qml`'s
+    /// `loader.item?.tooltip ?? slot.bubble?.tooltip`).
+    pub(crate) fn tooltip(&self, pill_key: &str, view_key: &str, cx: &App) -> Option<String> {
         let slot = self.pills.get(pill_key)?.slots.get(view_key)?;
-        (!slot.leaving).then_some(&slot.bubble)
+        if slot.leaving {
+            return None;
+        }
+        slot.view
+            .tooltip(cx)
+            .map(|text| text.to_string())
+            .or_else(|| slot.bubble.tooltip.clone())
     }
 
     /// Where view `view_key` of pill `pill_key` is in the window: the
@@ -1277,15 +1285,6 @@ pub(crate) fn tip_size(text: &str, theme: &Theme, window: &mut Window) -> gpui::
 /// The anchor rectangle of a view's slot, for its tooltip.
 pub(crate) fn tip_anchor(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
-}
-
-/// The payload a view's tooltip text comes from, for views of the `mochi`
-/// module that say more than the bubble's own tooltip.
-pub(crate) fn view_tooltip(bubble: &Bubble) -> Option<String> {
-    if bubble.module == crate::mochi_views::MODULE && bubble.view == "DevBubble" {
-        return Some(crate::mochi_views::dev_bubble_tooltip(&bubble.payload));
-    }
-    bubble.tooltip.clone()
 }
 
 #[cfg(test)]

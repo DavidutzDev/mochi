@@ -5,8 +5,8 @@
 
 use gpui::{
     App, Context, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent,
-    ParentElement as _, Render, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    ParentElement as _, Render, ScrollEvent, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use mochi_ui_kit::scroll::wheel_angle;
 use mochi_ui_kit::{
@@ -34,7 +34,6 @@ pub(crate) struct Item {
 
 /// What the pointer resting on it shows beside it (`tooltip` in QML): the
 /// app's own tooltip, under its name.
-#[allow(dead_code)] // read once the shell asks views for their tooltip
 fn tooltip(item: &Item) -> String {
     [item.title.as_str(), item.tooltip.as_str()]
         .into_iter()
@@ -82,6 +81,10 @@ impl MochiView for Pin {
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.item = payload(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.item).into())
     }
 }
 
@@ -168,9 +171,15 @@ mod tests {
     #[test]
     fn the_wheel_sends_the_bigger_direction() {
         let args = scroll_args("k", 0., -120.).map(|args| args.to_vec());
-        assert_eq!(args, Some(vec!["k".into(), "-120".into(), "vertical".into()]));
+        assert_eq!(
+            args,
+            Some(vec!["k".into(), "-120".into(), "vertical".into()])
+        );
         let args = scroll_args("k", 60., 10.).map(|args| args.to_vec());
-        assert_eq!(args, Some(vec!["k".into(), "60".into(), "horizontal".into()]));
+        assert_eq!(
+            args,
+            Some(vec!["k".into(), "60".into(), "horizontal".into()])
+        );
         assert_eq!(scroll_args("k", 0., 0.), None);
     }
 }

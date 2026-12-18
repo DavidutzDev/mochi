@@ -5,8 +5,8 @@
 use std::f32::consts::PI;
 
 use gpui::{
-    Context, IntoElement, ObjectFit, ParentElement as _, Render, Styled as _, StyledImage as _,
-    Window, canvas, div, img, prelude::FluentBuilder as _, px,
+    Context, IntoElement, ObjectFit, ParentElement as _, Render, SharedString, Styled as _,
+    StyledImage as _, Window, canvas, div, img, prelude::FluentBuilder as _, px,
 };
 use mochi_ui_kit::shapes::{Outline, Stroke};
 use mochi_ui_kit::symbol::symbol;
@@ -31,9 +31,7 @@ pub(crate) struct Bubble {
     clock: Clock,
 }
 
-/// What the pointer resting on it would show beside it (`tooltip` in QML).
-/// The GPUI bubbles have no tooltips from views yet; see the report.
-#[cfg_attr(not(test), allow(dead_code))]
+/// What the pointer resting on it shows beside it (`tooltip` in QML).
 fn tooltip(track: &Track) -> String {
     let mut parts: Vec<&str> = [track.title(), track.artist()]
         .into_iter()
@@ -86,6 +84,10 @@ impl MochiView for Bubble {
             .reset(playing, |this: &mut Self| &mut this.clock, cx);
         cx.notify();
     }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.track).into())
+    }
 }
 
 impl Render for Bubble {
@@ -101,7 +103,8 @@ impl Render for Bubble {
                 if let Some(path) = arc(c, RING, 1.).stroke(bounds.origin, Stroke::flat(STROKE)) {
                     window.paint_path(path, track_color);
                 }
-                if let Some(path) = arc(c, RING, progress).stroke(bounds.origin, Stroke::round(STROKE))
+                if let Some(path) =
+                    arc(c, RING, progress).stroke(bounds.origin, Stroke::round(STROKE))
                 {
                     window.paint_path(path, ring_color);
                 }

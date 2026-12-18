@@ -2,7 +2,9 @@
 //! breathing. A click opens the control center's Performance page; the
 //! module does that on the bubble's click.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::rolling_text::rolling_text;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{
@@ -22,11 +24,8 @@ struct Payload {
 }
 
 /// What the pointer resting on it shows beside it: "CPU at 92% · GPU at
-/// 88 °C". The island asks the bubble's own tooltip today; see
-/// `docs/gpui-port/requests/U7.md`.
-#[allow(dead_code)]
-pub(crate) fn tooltip(value: &Value) -> String {
-    let payload: Payload = payload(value);
+/// 88 °C".
+fn tooltip(payload: &Payload) -> String {
     payload
         .critical
         .iter()
@@ -73,6 +72,10 @@ impl MochiView for Bubble {
         self.payload = payload(value);
         cx.notify();
     }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.payload).into())
+    }
 }
 
 impl Render for Bubble {
@@ -106,7 +109,7 @@ impl Render for Bubble {
                     .child(symbol(reading.icon.clone()).size(14.).color(t.danger))
                     .child(
                         rolling_text(
-                            gpui::SharedString::from(format!("value-{}", reading.label)),
+                            SharedString::from(format!("value-{}", reading.label)),
                             reading.value.clone(),
                         )
                         .color(t.danger)
@@ -147,10 +150,10 @@ mod tests {
     #[test]
     fn the_tooltip_names_each_reading() {
         assert_eq!(
-            tooltip(&critical()),
+            tooltip(&payload(&critical())),
             "CPU at 92% · GPU temperature at 88 °C"
         );
-        assert_eq!(tooltip(&json!({})), "");
+        assert_eq!(tooltip(&Payload::default()), "");
     }
 
     #[test]

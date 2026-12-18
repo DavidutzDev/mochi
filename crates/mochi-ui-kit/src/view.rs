@@ -124,4 +124,11 @@ pub trait MochiView: Render + Sized + 'static {
     fn wants_keyboard(&self) -> bool {
         false
     }
+
+    /// Bubbles: what the pointer resting on the view shows beside it, in
+    /// place of the bubble's own tooltip (a QML bubble view's `tooltip`).
+    /// `None` keeps the bubble's.
+    fn tooltip(&self) -> Option<SharedString> {
+        None
+    }
 }

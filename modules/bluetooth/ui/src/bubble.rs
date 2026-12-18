@@ -2,7 +2,9 @@
 //! device's battery when it reports one. A click opens the control center's
 //! Bluetooth page, which the bubble's host does.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::rolling_text::rolling_text;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{ActiveTheme as _, MochiView, Registry, Value, ViewInit, payload};
@@ -18,9 +20,7 @@ struct Payload {
     battery: Option<i64>,
 }
 
-/// What the pointer resting on it shows beside it. The bubble host has no
-/// way to ask a view for it yet (W0-E request 1), so only the tests read it.
-#[cfg_attr(not(test), allow(dead_code))]
+/// What the pointer resting on it shows beside it.
 fn tooltip(payload: &Payload) -> String {
     let count = payload.count.unwrap_or(1);
     if count > 1 {
@@ -47,6 +47,10 @@ impl MochiView for Bubble {
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.payload).into())
     }
 }
 

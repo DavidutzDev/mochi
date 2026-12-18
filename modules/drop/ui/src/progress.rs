@@ -5,7 +5,8 @@
 //! bubble's click to the module.
 
 use gpui::{
-    Context, IntoElement, ParentElement as _, Render, Styled as _, Window, canvas, div, px,
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, canvas,
+    div, px,
 };
 use mochi_ui_kit::shapes::{Outline, Stroke};
 use mochi_ui_kit::symbol::symbol;
@@ -85,13 +86,6 @@ pub(crate) struct Progress {
     ticker: Ticker,
 }
 
-impl Progress {
-    #[allow(dead_code)] // until the kit's views can give their tooltip
-    pub(crate) fn tooltip(&self) -> String {
-        self.payload.tooltip()
-    }
-}
-
 impl MochiView for Progress {
     fn new(value: &Value, _init: ViewInit, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
@@ -103,6 +97,10 @@ impl MochiView for Progress {
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(self.payload.tooltip().into())
     }
 }
 

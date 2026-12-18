@@ -4,7 +4,10 @@
 //! counts in seconds. Paused, it turns grey with a pause sign. A click
 //! pauses or resumes it: the island sends the bubble's click to the module.
 
-use gpui::{Context, Hsla, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, Hsla, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    px,
+};
 use mochi_ui_kit::rolling_text::tabular;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::ticker::now_ms;
@@ -66,14 +69,6 @@ fn inside(count: &Count, now: f64) -> String {
     }
 }
 
-impl Bubble {
-    /// What the pointer resting on it shows beside it.
-    #[allow(dead_code)] // until the kit's views can give their tooltip
-    pub(crate) fn tooltip(&self) -> String {
-        tooltip(&self.count, self.payload.count, now_ms())
-    }
-}
-
 fn tooltip(count: &Count, many: u32, now: f64) -> String {
     let more = if many > 1 {
         format!("\nand {} more, in the clock panel", many - 1)
@@ -102,6 +97,10 @@ impl MochiView for Bubble {
         self.payload = payload(value);
         self.count = Count::of(value);
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(tooltip(&self.count, self.payload.count, now_ms()).into())
     }
 }
 

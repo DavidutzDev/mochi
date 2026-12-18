@@ -1,14 +1,15 @@
 //! `Paused.qml`: the bubble shown while the history is paused, so nothing
 //! copied is kept. A click resumes it, through the bubble's own click.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{ActiveTheme as _, MochiView, Registry, Value, ViewInit};
 
 use crate::MODULE;
 
 /// What the pointer resting on it shows beside it (`tooltip` in QML).
-#[allow(dead_code)] // read once the shell asks views for their tooltip
 pub(crate) const TOOLTIP: &str = "Clipboard history paused \u{b7} click to resume";
 
 pub(crate) struct Paused;
@@ -19,6 +20,10 @@ impl MochiView for Paused {
     }
 
     fn set_payload(&mut self, _value: &Value, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(TOOLTIP.into())
+    }
 }
 
 impl Render for Paused {

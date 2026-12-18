@@ -2,7 +2,10 @@
 //! Clicking it opens its controls (the island host handles the click). With
 //! `wide = true` in `[bubbles.capture]`, the wide view adds the time.
 
-use gpui::{App, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    px,
+};
 use mochi_ui_kit::ease;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Ticker, Value, ViewInit, WindowInfo,
@@ -59,20 +62,38 @@ pub(crate) fn breathe<V: 'static>(ticker: &mut Ticker, window: &WindowInfo, cx: 
     ticker.set_running(shows, cx);
 }
 
+/// What the pointer resting on it shows beside it (`tooltip` in QML).
+fn tooltip(value: &Value) -> String {
+    match value.get("output").and_then(Value::as_str) {
+        Some(output) if !output.is_empty() => {
+            format!("Recording {output} \u{b7} click for the controls")
+        }
+        _ => "Recording the screen \u{b7} click for the controls".to_owned(),
+    }
+}
+
 pub(crate) struct Recording {
     window: WindowInfo,
     ticker: Ticker,
+    tooltip: SharedString,
 }
 
 impl MochiView for Recording {
-    fn new(_value: &Value, init: ViewInit, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
+    fn new(value: &Value, init: ViewInit, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
             window: init.window,
             ticker: Ticker::new(),
+            tooltip: tooltip(value).into(),
         }
     }
 
-    fn set_payload(&mut self, _value: &Value, _window: &mut Window, _cx: &mut Context<Self>) {}
+    fn set_payload(&mut self, value: &Value, _window: &mut Window, _cx: &mut Context<Self>) {
+        self.tooltip = tooltip(value).into();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some(self.tooltip.clone())
+    }
 }
 
 impl Render for Recording {
@@ -102,5 +123,17 @@ mod tests {
         assert!((breath(1800., 900.) - 1.).abs() < 1e-4);
         let middle = breath(450., 900.);
         assert!(middle < 1. && middle > FAINTEST);
+    }
+
+    #[test]
+    fn the_tooltip_names_the_output() {
+        assert_eq!(
+            tooltip(&serde_json::json!({"output": "DP-1"})),
+            "Recording DP-1 \u{b7} click for the controls"
+        );
+        assert_eq!(
+            tooltip(&serde_json::json!({})),
+            "Recording the screen \u{b7} click for the controls"
+        );
     }
 }

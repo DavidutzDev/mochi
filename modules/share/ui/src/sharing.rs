@@ -2,7 +2,9 @@
 //! the accent color, breathing, so it's hard to forget. The breathing is
 //! decorative and loops, so it follows a `Ticker`.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+use gpui::{
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+};
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::ticker::Ticker;
 use mochi_ui_kit::{
@@ -51,6 +53,10 @@ impl MochiView for Sharing {
 
     fn set_payload(&mut self, _value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
+    }
+
+    fn tooltip(&self) -> Option<SharedString> {
+        Some("Your screen is being shared".into())
     }
 }
 

@@ -164,6 +164,7 @@ trait Erased {
     fn ready(&self, cx: &App) -> bool;
     fn hidden(&self, cx: &App) -> bool;
     fn wants_keyboard(&self, cx: &App) -> bool;
+    fn tooltip(&self, cx: &App) -> Option<SharedString>;
 }
 
 impl<V: MochiView> Erased for Entity<V> {
@@ -185,6 +186,10 @@ impl<V: MochiView> Erased for Entity<V> {
 
     fn wants_keyboard(&self, cx: &App) -> bool {
         self.read(cx).wants_keyboard()
+    }
+
+    fn tooltip(&self, cx: &App) -> Option<SharedString> {
+        self.read(cx).tooltip()
     }
 }
 
@@ -214,6 +219,11 @@ impl AnyMochiView {
 
     pub fn wants_keyboard(&self, cx: &App) -> bool {
         self.inner.wants_keyboard(cx)
+    }
+
+    /// The view's own tooltip, see [`MochiView::tooltip`].
+    pub fn tooltip(&self, cx: &App) -> Option<SharedString> {
+        self.inner.tooltip(cx)
     }
 }
 
