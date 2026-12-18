@@ -16,7 +16,7 @@ pub const MODULE: &str = "audio";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["Mixer", "Volume"];
 
 pub fn register(reg: &mut Registry) {
     card::register(reg);
