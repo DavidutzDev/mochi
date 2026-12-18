@@ -17,7 +17,7 @@ pub const MODULE: &str = "bluetooth";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["DeviceIcon"];
 
 pub fn register(reg: &mut Registry) {
     bubble::register(reg);
