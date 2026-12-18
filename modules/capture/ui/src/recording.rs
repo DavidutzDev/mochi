@@ -12,7 +12,7 @@ use crate::MODULE;
 
 // design: Recording.qml's 12 pixel dot in a 26 pixel bubble
 pub(crate) const DOT: f32 = 12.;
-const BUBBLE: f32 = 26.;
+pub(crate) const BUBBLE: f32 = 26.;
 /// How faint the dot gets at the bottom of a breath.
 const FAINTEST: f32 = 0.35;
 

@@ -13,7 +13,7 @@ use mochi_ui_kit::{
 use serde::Deserialize;
 
 use crate::MODULE;
-use crate::recording::{DOT, breathe, dot};
+use crate::recording::{BUBBLE, DOT, breathe, dot};
 
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -47,6 +47,7 @@ pub(crate) fn line(started_ms: Option<f64>, ticker: &Ticker, cx: &App) -> impl I
             div()
                 .flex_none()
                 .w(px(DOT))
+                .h(px(BUBBLE))
                 .flex()
                 .items_center()
                 .justify_center()
