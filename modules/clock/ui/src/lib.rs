@@ -19,12 +19,22 @@ mod today;
 mod today_weather;
 mod world;
 
+// U10a: shared by the Today, World, Panel and Page files.
+mod state;
+mod tabs;
+
 /// The module id the views register under.
 pub const MODULE: &str = "clock";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &[
+    // U10a
+    "Field",
+    "Today",
+    "TodayWeather",
+    "World",
+];
 
 pub fn register(reg: &mut Registry) {
     calendar::register(reg);
