@@ -15,7 +15,6 @@
 //! was. A card offered as `spare` starts off the home until `order` lists it.
 
 mod arrange;
-mod measure;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -40,8 +39,8 @@ use serde::Deserialize;
 use self::arrange::{
     Arrangement, Entry, available, home_tab, moved, place, ranked, saved_hidden, shown, tab_key,
 };
-use self::measure::{Measure, measured};
 use crate::MODULE;
+use mochi_ui_kit::measure::{Measure, measured};
 
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -699,11 +698,13 @@ impl Render for ControlCenter {
             .mx(px(margin))
             .mt(px(margin))
             .h(px(body_height))
-            .child(measured(
-                div().flex_none().w(px(inner)).child(body_content),
-                &self.body,
-                me,
-            ));
+            .child(
+                measured(
+                    div().flex_none().w(px(inner)).child(body_content),
+                    &self.body,
+                )
+                .notify(me),
+            );
 
         let divider = div()
             .flex_none()
@@ -775,8 +776,8 @@ impl ControlCenter {
                     .flex_col()
                     .child(hosted.view.clone()),
                 &hosted.measure,
-                me,
             )
+            .notify(me)
             .into_any_element()
         };
 

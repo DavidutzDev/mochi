@@ -4,7 +4,6 @@
 //! far the tour is. Space and → go on, ← goes back, Escape asks whether to
 //! stop, and Enter stops.
 
-mod measure;
 
 use std::time::{Duration, Instant};
 
@@ -21,7 +20,7 @@ use mochi_ui_kit::{
 };
 use serde::Deserialize;
 
-use self::measure::{Measure, measured};
+use mochi_ui_kit::measure::{Measure, measured};
 use crate::MODULE;
 use crate::scene::Step;
 
@@ -336,7 +335,7 @@ impl Render for Dim {
             }
             None => column.into_any_element(),
         };
-        let column = measured(column, &self.text, cx.entity_id());
+        let column = measured(column, &self.text).notify(cx.entity_id());
 
         let mut panel = div()
             .w(px(width))

@@ -24,7 +24,6 @@ mod edge_reserve;
 mod frame_counter;
 mod island;
 mod island_window;
-mod measured;
 mod mochi_views;
 mod overlay;
 mod screen_window;

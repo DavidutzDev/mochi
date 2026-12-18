@@ -22,7 +22,7 @@ use mochi_ui_kit::{
 };
 
 use crate::anim::{Easing, QtSpring, Tween};
-use crate::measured::{Measure, measured};
+use mochi_ui_kit::measure::{Measure, measured};
 
 /// One of the two slots (`IslandLoader.qml`).
 struct Loader {

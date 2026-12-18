@@ -46,6 +46,9 @@ pub mod screencopy;
 // Declarative views (U-D).
 pub mod declarative;
 
+// Shared by the shell windows and host views (kit steward).
+pub mod measure;
+
 pub use registry::{AnyMochiView, DeclarativeLoad, Registry};
 pub use view::{MochiView, Slot, ViewInit, WindowInfo};
 

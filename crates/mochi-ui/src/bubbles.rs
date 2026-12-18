@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use crate::anim::{Easing, QtSpring, Tween};
 use crate::chrome::{self, Outline};
 use crate::island_window::IslandWindow;
-use crate::measured::{Measure, measured};
+use mochi_ui_kit::measure::{Measure, measured};
 use gpui::{
     AnyElement, App, Bounds, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
