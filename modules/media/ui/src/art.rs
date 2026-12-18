@@ -46,10 +46,15 @@ pub(crate) fn source(url: &str) -> Option<ImageSource> {
     if url.is_empty() {
         return None;
     }
-    match url.strip_prefix("file://") {
-        Some(path) => Some(PathBuf::from(unescape(path)).into()),
-        None => Some(url.to_owned().into()),
+    if let Some(path) = url.strip_prefix("file://") {
+        return Some(PathBuf::from(unescape(path)).into());
     }
+    // A bare path, as QML's Image takes too; `img` would read it as an
+    // embedded asset.
+    if url.starts_with('/') {
+        return Some(PathBuf::from(url).into());
+    }
+    Some(url.to_owned().into())
 }
 
 /// `%20` and the like back to bytes; anything else stays as it is.
@@ -146,6 +151,14 @@ mod tests {
             panic!("a file URL is a path");
         };
         assert_eq!(path.as_ref(), std::path::Path::new("/tmp/My Cover.jpg"));
+        assert!(matches!(
+            source("/tmp/cover.png"),
+            Some(ImageSource::Resource(gpui::Resource::Path(_)))
+        ));
+        assert!(matches!(
+            source("https://example.com/a.jpg"),
+            Some(ImageSource::Resource(gpui::Resource::Uri(_)))
+        ));
         assert_eq!(unescape("/a%2"), "/a%2");
         assert_eq!(unescape("/%C3%A9t%C3%A9"), "/été");
     }
