@@ -25,6 +25,7 @@ use mochi_ui_kit::daemon::EventKind;
 use mochi_ui_kit::edge_light::edge_light;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{self, TextEvent, TextField};
+use mochi_ui_kit::theme::LINE_HEIGHT;
 use mochi_ui_kit::ticker::Ticker;
 use mochi_ui_kit::{
     ActiveTheme as _, Daemon, DaemonExt as _, MochiView, Registry, Theme, Value, ViewInit,
@@ -1045,6 +1046,7 @@ impl Render for Picker {
                         .items_center()
                         .justify_center()
                         .font_family(t.font_family.clone())
+                        .line_height(gpui::relative(LINE_HEIGHT))
                         .text_size(t.text_body)
                         .text_color(t.muted)
                         .child(empty_text),
@@ -1087,6 +1089,7 @@ impl Render for Picker {
             .items_center()
             .gap(t.space_medium)
             .font_family(t.font_family.clone())
+            .line_height(gpui::relative(LINE_HEIGHT))
             .text_size(t.text_caption)
             .child(
                 div()

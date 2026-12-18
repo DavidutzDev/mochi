@@ -25,6 +25,7 @@ use mochi_ui_kit::scroll::scroll_area;
 use mochi_ui_kit::small::section_label;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
+use mochi_ui_kit::theme::LINE_HEIGHT;
 use mochi_ui_kit::theme::parse_color;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
@@ -334,6 +335,7 @@ impl Launcher {
                 .child(
                     div()
                         .font_family(t.font_family.clone())
+                        .line_height(gpui::relative(LINE_HEIGHT))
                         .text_size(if compact {
                             t.text_title
                         } else {
@@ -436,6 +438,7 @@ impl Render for Launcher {
                 .child(
                     div()
                         .font_family(t.font_family.clone())
+                        .line_height(gpui::relative(LINE_HEIGHT))
                         .text_size(t.text_caption)
                         .text_color(t.muted)
                         .child("Indexing"),
@@ -470,6 +473,7 @@ impl Render for Launcher {
                 .flex()
                 .items_center()
                 .font_family(t.font_family.clone())
+                .line_height(gpui::relative(LINE_HEIGHT))
                 .text_size(t.text_body)
                 .text_color(t.muted)
                 .child(if searching {
@@ -571,6 +575,7 @@ impl Launcher {
                     .overflow_hidden()
                     .text_ellipsis()
                     .font_family(t.font_family.clone())
+                    .line_height(gpui::relative(LINE_HEIGHT))
                     .text_size(t.text_caption)
                     .text_color(t.muted)
                     .child(subtitle),
