@@ -5,7 +5,7 @@
 
 use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Pixels, Render, SharedString, Styled as _, Window, div, px,
 };
 use mochi_ui_kit::button::{Tone, button};
 use mochi_ui_kit::small::section_label;
@@ -92,10 +92,9 @@ impl Payload {
     }
 }
 
-// design: Actions.qml is at least 360 wide
-const MIN_WIDTH: f32 = 360.;
-// design: Symbol.qml's default size, before the summary
-const ICON: f32 = 20.;
+// design: Actions.qml is 360 wide: its Flow wraps at the width it is given, so
+// it never asks for more unless one button is wider than the column
+const WIDTH: f32 = 360.;
 
 pub(crate) struct Actions {
     payload: Payload,
@@ -121,6 +120,7 @@ fn note(
     color: gpui::Hsla,
     text: impl Into<SharedString>,
     ink: gpui::Hsla,
+    max: Pixels,
     t: &mochi_ui_kit::Theme,
 ) -> gpui::Div {
     div()
@@ -130,6 +130,7 @@ fn note(
         .child(symbol(icon).size(f32::from(t.text_body)).color(color))
         .child(
             t.text(text)
+                .max_w(max)
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -214,22 +215,20 @@ impl Render for Actions {
         } else {
             Vec::new()
         };
+        // The column inside the padding.
+        let inner = px(WIDTH) - t.padding * 2.;
         let mut column: Vec<AnyElement> = Vec::new();
         column.push(
             div()
-                .w_0()
-                .min_w_full()
                 .flex()
                 .items_center()
                 .gap(t.space_small)
                 .child(symbol("place_item").color(t.accent))
                 .child(
                     t.text(p.summary.clone())
-                        .flex_1()
-                        .min_w_0()
-                        // The QML's text is the column less a control's
-                        // height, which leaves this much after the icon.
-                        .mr(t.control_height - px(ICON) - t.space_small)
+                        // As wide as the column less a control's height.
+                        .w(inner - t.control_height)
+                        .flex_none()
                         .overflow_hidden()
                         .text_ellipsis_middle()
                         .text_size(t.text_title)
@@ -281,12 +280,8 @@ impl Render for Actions {
             );
         }
         for missing in &p.missing {
-            column.push(
-                note("info", t.muted, missing.clone(), t.muted, t)
-                    .w_0()
-                    .min_w_full()
-                    .into_any_element(),
-            );
+            column
+                .push(note("info", t.muted, missing.clone(), t.muted, inner, t).into_any_element());
         }
         if let Some(message) = &p.message {
             let (icon, color, ink) = if p.failed {
@@ -296,17 +291,20 @@ impl Render for Actions {
             };
             column.push(
                 div()
-                    .w_0()
-                    .min_w_full()
                     .flex()
                     .items_center()
                     .gap(t.space_small)
                     .child(
-                        note(icon, color, message.clone(), ink, t)
-                            .min_w_0()
-                            // The QML's text stops three controls short of
-                            // the column's edge.
-                            .mr(t.control_height * 3. - px(ICON) - t.space_small * 2.),
+                        // The text stops three controls short of the column's
+                        // edge.
+                        note(
+                            icon,
+                            color,
+                            message.clone(),
+                            ink,
+                            inner - t.control_height * 3.,
+                            t,
+                        ),
                     )
                     .when(p.result, |row| {
                         row.child(button("show").tone(Tone::Ghost).text("Show").on_click(
@@ -327,7 +325,7 @@ impl Render for Actions {
                     cx.stop_propagation();
                 }
             })
-            .min_w(px(MIN_WIDTH))
+            .w(px(WIDTH))
             .p(t.padding)
             .flex()
             .flex_col()
