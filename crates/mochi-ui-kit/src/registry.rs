@@ -146,6 +146,33 @@ impl Registry {
     }
 }
 
+/// The shell's registry, as a gpui global that `mochi-ui` sets at startup.
+/// Shared, so a view that builds others in its `new` (the hidden bubbles'
+/// list, the control center, the tour) can reach it while the outer build
+/// runs.
+#[derive(Debug, Clone)]
+pub struct Views(pub Rc<Registry>);
+
+impl gpui::Global for Views {}
+
+/// Build `(module, view)` from the shell's registry: what a QML `Loader` with
+/// a URL did. Without a registry (in a kit example or a test) it builds the
+/// "not ported" placeholder.
+pub fn build_view(
+    module: &str,
+    view: &str,
+    payload: &Value,
+    init: ViewInit,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyMochiView {
+    let registry = match cx.try_global::<Views>() {
+        Some(views) => views.0.clone(),
+        None => Rc::new(Registry::new()),
+    };
+    registry.build(module, view, payload, init, window, cx)
+}
+
 /// A built view of any type, with the trait's methods kept.
 #[derive(Clone)]
 pub struct AnyMochiView {

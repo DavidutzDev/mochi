@@ -144,30 +144,10 @@ fn log_daemon(cx: &mut gpui::App) {
     Daemon::observe_bubbles(cx, |cx| log::debug!("daemon: {}", cx.daemon().summary())).detach();
 }
 
-/// The registry, as a gpui global the shell windows build views from. Shared,
-/// so a view that builds others in its `new` (the hidden bubbles' list) can
-/// reach it while the outer build runs.
-#[derive(Debug, Clone)]
-pub struct Views(pub Rc<Registry>);
-
-/// Build `(module, view)` from the registry, or the "not ported"
-/// placeholder when there is no registry.
-pub fn build_view(
-    module: &str,
-    view: &str,
-    payload: &mochi_ui_kit::Value,
-    init: mochi_ui_kit::ViewInit,
-    window: &mut gpui::Window,
-    cx: &mut gpui::App,
-) -> mochi_ui_kit::AnyMochiView {
-    let registry = match cx.try_global::<Views>() {
-        Some(views) => views.0.clone(),
-        None => Rc::new(Registry::new()),
-    };
-    registry.build(module, view, payload, init, window, cx)
-}
-
-impl gpui::Global for Views {}
+/// The registry the shell windows build views from, as a gpui global, and
+/// the function that builds through it. Both live in the kit so view crates
+/// that host other views (control center, tour) can reach them.
+pub use mochi_ui_kit::registry::{Views, build_view};
 
 /// Log to stderr, level first, as mochid's supervisor reads Quickshell's log:
 /// `WARN ...`, `ERROR ...`. `RUST_LOG` filters; the default is `info`. gpui's

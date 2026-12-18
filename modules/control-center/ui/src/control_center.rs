@@ -439,12 +439,6 @@ fn keyed(kind: &str, key: &str) -> gpui::ElementId {
 }
 
 /// Builds `(module, view)` through the shell's registry.
-///
-/// A view crate can't reach the registry `mochi-ui` keeps (its `Views`
-/// global lives in `mochi-ui`, which depends on this crate), so until the kit
-/// offers it (`docs/gpui-port/requests/U14.md`) an empty registry builds the
-/// "not ported" placeholder. Every hosted view goes through here, so the
-/// change is this one function.
 fn host(
     module: &str,
     view: &str,
@@ -453,7 +447,7 @@ fn host(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyMochiView {
-    Registry::new().build(module, view, payload, init, window, cx)
+    mochi_ui_kit::registry::build_view(module, view, payload, init, window, cx)
 }
 
 /// A card's place on the grid, in the cards' box.
