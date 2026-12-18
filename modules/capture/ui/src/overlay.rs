@@ -14,11 +14,11 @@ use gpui::{
     App, Context, CursorStyle, DispatchPhase, Entity, FocusHandle, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, Pixels, Point, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TextRun, Window,
-    canvas, div, font, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun,
+    Window, canvas, div, font, px,
 };
 use mochi_ui_kit::button::{Tone, button};
-use mochi_ui_kit::outputs::{Outputs, is_virtual};
+use mochi_ui_kit::outputs::is_virtual;
 use mochi_ui_kit::rolling_text::tabular;
 use mochi_ui_kit::screencopy::{Screencopy, Source, screencopy_view_of};
 use mochi_ui_kit::{
@@ -150,8 +150,24 @@ struct Screen {
     height: f32,
 }
 
-/// The real monitors, as `Daemon.screens`.
-fn screens(cx: &App) -> Vec<Screen> {
+/// The real monitors from xdg-output, in registry order.
+fn placed_screens(placed: Vec<xdg::Placed>) -> Vec<Screen> {
+    placed
+        .into_iter()
+        .filter(|output| !output.name.is_empty() && !is_virtual(&output.name))
+        .map(|output| Screen {
+            name: output.name.into(),
+            x: output.x as f32,
+            y: output.y as f32,
+            width: output.width as f32,
+            height: output.height as f32,
+        })
+        .collect()
+}
+
+/// The real monitors as gpui knows them, while xdg-output hasn't answered
+/// or when it can't: their sizes are right, their places may not be.
+fn display_screens(cx: &App) -> Vec<Screen> {
     cx.displays()
         .into_iter()
         .filter_map(|display| {
@@ -300,15 +316,46 @@ pub(crate) struct Overlay {
     /// The window's size when it last drew.
     size: (f32, f32),
     focus: FocusHandle,
+    /// Where every monitor is, once xdg-output answered.
+    layout: Option<Vec<Screen>>,
+    _layout_query: Option<Task<()>>,
 }
 
 impl Overlay {
+    /// The real monitors, as `Daemon.screens`.
+    fn screens(&self, cx: &App) -> Vec<Screen> {
+        self.layout.clone().unwrap_or_else(|| display_screens(cx))
+    }
+
     /// This screen's place in the layout.
     fn origin(&self, cx: &App) -> (f32, f32) {
-        Outputs::display(&self.output, cx).map_or((0., 0.), |display| {
-            let bounds = display.bounds();
-            (f32::from(bounds.origin.x), f32::from(bounds.origin.y))
-        })
+        self.screens(cx)
+            .iter()
+            .find(|screen| screen.name == self.output)
+            .map_or((0., 0.), |screen| (screen.x, screen.y))
+    }
+
+    /// Asks xdg-output where the monitors are, then sends the layout.
+    fn query_layout(&mut self, cx: &mut Context<Self>) {
+        self._layout_query = Some(cx.spawn(async move |this, cx| {
+            let placed = cx
+                .background_executor()
+                .spawn(async { xdg::layout() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match placed {
+                    Ok(placed) => this.layout = Some(placed_screens(placed)),
+                    Err(error) => {
+                        log::warn!(
+                            "capture: no xdg-output layout ({error}); using gpui's displays"
+                        );
+                        this.layout = Some(display_screens(cx));
+                    }
+                }
+                this.send_layout(cx);
+                cx.notify();
+            });
+        }));
     }
 
     /// The region the module has, in this screen's coordinates. It's
@@ -362,7 +409,7 @@ impl Overlay {
             self.payload.screenshot(),
             self.origin(cx),
             self.size,
-            &screens(cx),
+            &self.screens(cx),
         )
     }
 
@@ -416,7 +463,9 @@ impl Overlay {
         let Some(session) = self.payload.session else {
             return;
         };
-        let screens = screens(cx);
+        let Some(screens) = self.layout.clone() else {
+            return;
+        };
         if self.layout_sent == Some(session)
             || screens.first().map(|screen| &screen.name) != Some(&self.output)
         {
@@ -665,9 +714,11 @@ impl MochiView for Overlay {
             last_sent: None,
             size: (f32::from(size.width), f32::from(size.height)),
             focus: cx.focus_handle(),
+            layout: None,
+            _layout_query: None,
         };
         this.freeze(cx);
-        this.send_layout(cx);
+        this.query_layout(cx);
         this
     }
 
@@ -1220,5 +1271,132 @@ mod tests {
         );
         assert!(!Area::new(0., 0., 3., 10.).drawn());
         assert!(Area::new(0., 0., 4., 4.).drawn());
+    }
+}
+
+/// Where the monitors are, from `xdg-output`, as Quickshell reads them:
+/// gpui's displays take their place from `wl_output.geometry`, which
+/// wlroots compositors send as 0,0 for every output.
+mod xdg {
+    use wayland_client::globals::{GlobalListContents, registry_queue_init};
+    use wayland_client::protocol::{wl_output, wl_registry};
+    use wayland_client::{Connection, Dispatch, QueueHandle};
+    use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1;
+    use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_v1::{self, ZxdgOutputV1};
+
+    /// An output's name and logical place, in registry order.
+    #[derive(Debug, Default, Clone, PartialEq)]
+    pub(super) struct Placed {
+        pub(super) name: String,
+        pub(super) x: i32,
+        pub(super) y: i32,
+        pub(super) width: i32,
+        pub(super) height: i32,
+    }
+
+    #[derive(Default)]
+    struct State {
+        outputs: Vec<Placed>,
+    }
+
+    impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
+        fn event(
+            _: &mut Self,
+            _: &wl_registry::WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<wl_output::WlOutput, usize> for State {
+        fn event(
+            state: &mut Self,
+            _: &wl_output::WlOutput,
+            event: wl_output::Event,
+            index: &usize,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let (wl_output::Event::Name { name }, Some(output)) =
+                (event, state.outputs.get_mut(*index))
+                && output.name.is_empty()
+            {
+                output.name = name;
+            }
+        }
+    }
+
+    impl Dispatch<ZxdgOutputManagerV1, ()> for State {
+        fn event(
+            _: &mut Self,
+            _: &ZxdgOutputManagerV1,
+            _: <ZxdgOutputManagerV1 as wayland_client::Proxy>::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<ZxdgOutputV1, usize> for State {
+        fn event(
+            state: &mut Self,
+            _: &ZxdgOutputV1,
+            event: zxdg_output_v1::Event,
+            index: &usize,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            let Some(output) = state.outputs.get_mut(*index) else {
+                return;
+            };
+            match event {
+                zxdg_output_v1::Event::LogicalPosition { x, y } => (output.x, output.y) = (x, y),
+                zxdg_output_v1::Event::LogicalSize { width, height } => {
+                    (output.width, output.height) = (width, height);
+                }
+                zxdg_output_v1::Event::Name { name } => output.name = name,
+                _ => {}
+            }
+        }
+    }
+
+    /// Every output's logical place, on a connection of its own. Blocks for
+    /// two roundtrips: call it off the main thread.
+    pub(super) fn layout() -> Result<Vec<Placed>, String> {
+        let connection = Connection::connect_to_env().map_err(|error| error.to_string())?;
+        let (globals, mut queue) =
+            registry_queue_init::<State>(&connection).map_err(|error| error.to_string())?;
+        let qh = queue.handle();
+        let manager: ZxdgOutputManagerV1 = globals
+            .bind(&qh, 2..=3, ())
+            .map_err(|error| error.to_string())?;
+        let mut state = State::default();
+        let outputs: Vec<_> = globals.contents().with_list(|list| {
+            list.iter()
+                .filter(|global| global.interface == "wl_output")
+                .map(|global| (global.name, global.version.min(4)))
+                .collect()
+        });
+        let mut proxies = Vec::new();
+        for (index, (name, version)) in outputs.into_iter().enumerate() {
+            let output: wl_output::WlOutput = globals.registry().bind(name, version, &qh, index);
+            proxies.push(manager.get_xdg_output(&output, &qh, index));
+            state.outputs.push(Placed::default());
+        }
+        queue
+            .roundtrip(&mut state)
+            .map_err(|error| error.to_string())?;
+        queue
+            .roundtrip(&mut state)
+            .map_err(|error| error.to_string())?;
+        for proxy in proxies {
+            proxy.destroy();
+        }
+        manager.destroy();
+        Ok(state.outputs)
     }
 }

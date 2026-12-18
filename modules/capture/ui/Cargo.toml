@@ -17,6 +17,9 @@ log.workspace = true
 mochi-ui-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The monitors' logical places, from xdg-output (Overlay.qml read them from Quickshell).
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["unstable"] }
 
 [lints]
 workspace = true
