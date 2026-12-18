@@ -260,7 +260,6 @@ impl Mixer {
             .icon(device.icon.clone().unwrap_or_default())
             .title(device.description.clone().unwrap_or_default())
             .on_click(cx.listener(move |mixer, _, _, cx| {
-                cx.stop_propagation();
                 cx.daemon().command("audio", command, args.clone());
                 if command == "move" {
                     mixer.routing.clear();

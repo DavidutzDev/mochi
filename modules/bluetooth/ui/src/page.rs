@@ -99,7 +99,6 @@ impl Page {
         let click = {
             let address = address.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                cx.stop_propagation();
                 cx.daemon().command("bluetooth", action, [address.as_str()]);
             }
         };
@@ -148,7 +147,6 @@ impl Page {
         let pair = {
             let address = device.address.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                cx.stop_propagation();
                 cx.daemon().command("bluetooth", "pair", [address.as_str()]);
             }
         };

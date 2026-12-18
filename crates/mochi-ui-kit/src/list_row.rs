@@ -258,6 +258,9 @@ impl RenderOnce for ListRow {
                 let toggles = selectable && (modifiers.shift || modifiers.control);
                 let f = if toggles { &on_toggle } else { &on_click };
                 if let Some(f) = f {
+                    // The row takes its click, as ListRow.qml's MouseArea and
+                    // `Button` do, so the island behind it hears nothing.
+                    cx.stop_propagation();
                     f(event, window, cx);
                 }
             })
