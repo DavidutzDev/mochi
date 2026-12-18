@@ -14,6 +14,7 @@ use gpui::{
 };
 use mochi_ui_kit::button::{Tone, button};
 use mochi_ui_kit::small::look::{LINE_HEIGHT, Turn};
+use mochi_ui_kit::theme::Anchor;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Ticker, TransitionExt as _, Value,
     ViewInit, WindowInfo, ease, payload,
@@ -193,7 +194,7 @@ impl Render for Dim {
         let _ = self.ticker.now(cx);
 
         let t = cx.theme();
-        let at_bottom = t.anchor != Default::default();
+        let at_bottom = t.anchor == Anchor::Bottom;
         let index = self.payload.index;
         let count = self.payload.count();
         let step = self.payload.step.clone().unwrap_or_default();

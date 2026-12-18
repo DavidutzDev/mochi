@@ -21,6 +21,7 @@ use mochi_ui_kit::button::{Tone, button};
 use mochi_ui_kit::outputs::is_virtual;
 use mochi_ui_kit::rolling_text::tabular;
 use mochi_ui_kit::screencopy::{Screencopy, Source, screencopy_view_of};
+use mochi_ui_kit::theme::Anchor;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Theme, Value, ViewInit, payload,
 };
@@ -1008,12 +1009,7 @@ impl Overlay {
         let spacing = f32::from(t.space_small);
         // The band the island takes at its edge, while picking.
         let band = f32::from(t.margin + t.idle_height + t.control_height);
-        // The kit doesn't re-export `Anchor`: read it as the wire spells it.
-        let at_bottom = serde_json::to_value(t.anchor)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .as_deref()
-            == Some("bottom");
+        let at_bottom = t.anchor == Anchor::Bottom;
         let highest = if at_bottom { gap } else { band };
         let lowest = if at_bottom {
             height - band

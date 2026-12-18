@@ -22,7 +22,11 @@ use gpui::{
     App, Div, FontWeight, Global, Hsla, ParentElement as _, Pixels, Rgba, SharedString,
     SpringConfig, Styled as _, div, px, relative,
 };
-use mochi_protocol::{self as protocol, Anchor, Area, Mode};
+use mochi_protocol as protocol;
+
+/// The island's edge, its shape and its area, as [`Theme`] holds them, so a
+/// view can compare `t.anchor == Anchor::Bottom`.
+pub use mochi_protocol::{Anchor, Area, Mode};
 
 use crate::motion::ease;
 
