@@ -8,9 +8,10 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Task, Window, div, px};
 use mochi_ui_kit::daemon::EventKind;
+use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::segmented::{SegmentOption, segmented};
 use mochi_ui_kit::small::section_label;
-use mochi_ui_kit::switch::switch_row;
+use mochi_ui_kit::switch::switch;
 use mochi_ui_kit::tile::{TileTone, tile};
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
@@ -41,6 +42,12 @@ struct Payload {
 const DISARM: Duration = Duration::from_millis(3000);
 // design: Page.qml's profile switcher is 52 pixels tall
 const PROFILES_HEIGHT: f32 = 52.;
+
+/// The switch row's toggle: keep awake on or off.
+fn set_awake(checked: bool, _: &mut Window, cx: &mut gpui::App) {
+    cx.daemon()
+        .command(MODULE, "awake", [if checked { "on" } else { "off" }]);
+}
 
 /// `profileLooks`: a profile's label and icon, or its name and none.
 fn profile_option(name: &str) -> SegmentOption {
@@ -123,13 +130,17 @@ impl Render for Page {
                         .on_click(cx.listener(move |page, _, _, cx| page.press(&pressed, cx)))
                 }),
         );
-        let awake = switch_row("awake", "Keep awake", self.payload.awake)
+        // The kit's `switch_row` with the page's width: it takes no style yet
+        // (docs/gpui-port/requests/U1.md), so the same row is built here.
+        let checked = self.payload.awake;
+        let awake = list_row("awake")
             .icon("coffee")
+            .title("Keep awake")
             .subtitle("No screen lock, screen off or sleep while it's on")
-            .on_toggle(|checked, _, cx| {
-                cx.daemon()
-                    .command(MODULE, "awake", [if checked { "on" } else { "off" }]);
-            });
+            .flat(true)
+            .w_full()
+            .trailing(switch("awake-switch", checked).on_toggle(set_awake))
+            .on_click(move |_, window, cx| set_awake(!checked, window, cx));
         let profiles = &self.payload.profiles;
         div()
             .w_full()
