@@ -3,12 +3,25 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Refineable,
-    RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder, px, relative,
+    AbsoluteLength, App, DefiniteLength, ElementId, InteractiveElement, IntoElement, KeyDownEvent,
+    Length, ParentElement, Refineable, RenderOnce, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px, relative,
 };
 
 use crate::small::look::{self, Look, Turn, child_id, symbol, tween};
+
+// design: Segmented.qml's implicitHeight
+const HEIGHT: f32 = 44.;
+
+/// The height `style` fixes in pixels, if it does.
+fn fixed_height(style: &StyleRefinement) -> Option<f32> {
+    match style.size.height? {
+        Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Pixels(height))) => {
+            Some(f32::from(height))
+        }
+        _ => None,
+    }
+}
 
 /// One of a segmented control's choices.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -107,7 +120,9 @@ impl RenderOnce for Segmented {
             .read(cx)
             .clone();
         let focused = self.keyboard && look::keyboard_focused(&self.id, &focus, window, cx);
-        let height = 44.; // design: Segmented.qml's implicitHeight
+        // Segmented.qml's radii are `height / 2`, so they follow a height the
+        // owner sets with `.h(px(..))`.
+        let height = fixed_height(&self.style).unwrap_or(HEIGHT);
         let inset = 4.; // design: the pill's gap to the edge
         let inner = height - 2. * inset;
 
@@ -227,6 +242,16 @@ look::debug_by_id!(Segmented);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_radii_follow_a_fixed_height() {
+        let mut style = StyleRefinement::default();
+        assert_eq!(fixed_height(&style), None);
+        style.size.height = Some(px(52.).into());
+        assert_eq!(fixed_height(&style), Some(52.));
+        style.size.height = Some(relative(1.).into());
+        assert_eq!(fixed_height(&style), None);
+    }
 
     #[test]
     fn steps_stop_at_the_ends() {
