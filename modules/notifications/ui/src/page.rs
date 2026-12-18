@@ -90,13 +90,16 @@ impl Render for Page {
             });
         let height = px(list_height(notes.len()));
         let list = if notes.is_empty() {
+            // QML centers it on the empty list, which is 0 pixels tall:
+            // the text sits across the list's top edge, and the page
+            // keeps a row's height below.
+            let half_line = t.text_body * mochi_ui_kit::theme::LINE_HEIGHT / 2.;
             div()
                 .w_full()
                 .h(height)
                 .flex()
-                .items_center()
                 .justify_center()
-                .child(t.text("Nothing missed").text_color(t.muted))
+                .child(t.text("Nothing missed").text_color(t.muted).mt(-half_line))
                 .into_any_element()
         } else {
             scroll_area("list")
@@ -133,7 +136,10 @@ impl Render for Page {
                                     cx.daemon().command(MODULE, "dismiss", [id.clone()])
                                 }),
                         )
+                        // The row takes the click, with a default action or not, as
+                        // ListRow.qml's MouseArea does.
                         .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
                             if default {
                                 cx.daemon().command(
                                     MODULE,

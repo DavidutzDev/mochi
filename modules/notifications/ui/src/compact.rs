@@ -69,6 +69,7 @@ impl Render for Compact {
                 col.child(
                     div()
                         .font_family(t.font_family.clone())
+                        .line_height(gpui::relative(mochi_ui_kit::theme::LINE_HEIGHT))
                         .text_size(t.text_body)
                         .text_color(t.muted)
                         .line_clamp(2)

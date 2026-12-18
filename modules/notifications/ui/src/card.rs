@@ -78,6 +78,7 @@ impl Render for Card {
                         col.child(
                             div()
                                 .font_family(t.font_family.clone())
+                                .line_height(gpui::relative(mochi_ui_kit::theme::LINE_HEIGHT))
                                 .text_size(t.text_caption)
                                 .text_color(t.muted)
                                 .whitespace_nowrap()
