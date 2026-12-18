@@ -136,8 +136,16 @@ pub(crate) fn moved(list: &[String], key: &str, target: &str) -> Vec<String> {
 /// `list` without `key`, and `key` at the end of `order`: back on the home
 /// or in the navbar, last.
 pub(crate) fn shown(hidden: &[String], order: &[String], key: &str) -> (Vec<String>, Vec<String>) {
-    let hidden = hidden.iter().filter(|other| *other != key).cloned().collect();
-    let mut order: Vec<String> = order.iter().filter(|other| *other != key).cloned().collect();
+    let hidden = hidden
+        .iter()
+        .filter(|other| *other != key)
+        .cloned()
+        .collect();
+    let mut order: Vec<String> = order
+        .iter()
+        .filter(|other| *other != key)
+        .cloned()
+        .collect();
     order.push(key.to_owned());
     (hidden, order)
 }
@@ -170,9 +178,8 @@ pub(crate) fn available(state: Option<&Value>) -> bool {
 pub(crate) fn place(cards: &[(usize, usize)], columns: usize) -> (Vec<(usize, usize)>, usize) {
     let mut taken: Vec<Vec<bool>> = Vec::new();
     let free = |taken: &Vec<Vec<bool>>, row: usize, column: usize, span: usize, rows: usize| {
-        (row..row + rows).all(|r| {
-            (column..column + span).all(|c| !taken.get(r).is_some_and(|cells| cells[c]))
-        })
+        (row..row + rows)
+            .all(|r| (column..column + span).all(|c| !taken.get(r).is_some_and(|cells| cells[c])))
     };
     let mut placed = Vec::with_capacity(cards.len());
     let mut bottom = 0;
@@ -264,9 +271,17 @@ mod tests {
 
     #[test]
     fn listed_entries_come_first_then_the_rest_as_offered() {
-        let offered = [entry("a", "1"), entry("b", "1"), entry("c", "1"), entry("d", "1")];
+        let offered = [
+            entry("a", "1"),
+            entry("b", "1"),
+            entry("c", "1"),
+            entry("d", "1"),
+        ];
         let listed = strings(&["c/1", "a/1"]);
-        assert_eq!(keys(&ranked(&offered, &listed)), strings(&["c/1", "a/1", "b/1", "d/1"]));
+        assert_eq!(
+            keys(&ranked(&offered, &listed)),
+            strings(&["c/1", "a/1", "b/1", "d/1"])
+        );
         assert_eq!(keys(&ranked(&offered, &[])), keys(&offered));
     }
 
@@ -296,7 +311,10 @@ mod tests {
             hidden: strings(&["audio/volume"]),
             ..Arrangement::default()
         };
-        assert_eq!(saved_hidden(&layout, &offered), strings(&["audio/volume", "clock/world"]));
+        assert_eq!(
+            saved_hidden(&layout, &offered),
+            strings(&["audio/volume", "clock/world"])
+        );
         let layout = Arrangement {
             order: strings(&["clock/world"]),
             ..Arrangement::default()

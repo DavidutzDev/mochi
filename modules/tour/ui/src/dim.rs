@@ -304,11 +304,7 @@ impl Render for Dim {
             .flex()
             .items_center()
             .justify_between()
-            .child(
-                t.text(hint)
-                    .text_size(t.text_caption)
-                    .text_color(t.muted),
-            )
+            .child(t.text(hint).text_size(t.text_caption).text_color(t.muted))
             .child(buttons);
 
         let column = div()
@@ -346,10 +342,18 @@ impl Render for Dim {
             .p(t.padding)
             .overflow_hidden()
             .rounded(t.radius_surface)
+            .relative()
             .bg(t.background)
-            .border_1()
-            .border_color(t.border)
-            .child(column);
+            .child(column)
+            // Over the content, as a QML border is: it moves nothing.
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(t.radius_surface)
+                    .border_1()
+                    .border_color(t.border),
+            );
         let panel = match self.text.height() {
             Some(height) => panel
                 .transition(
@@ -366,9 +370,13 @@ impl Render for Dim {
             }
         };
         // It rises in when the tour starts.
-        let panel = once(div().child(panel), "appear", t.move_, ease::linear, |el, v| {
-            el.opacity(v)
-        });
+        let panel = once(
+            div().child(panel),
+            "appear",
+            t.move_,
+            ease::linear,
+            |el, v| el.opacity(v),
+        );
         let rise = huge * 2.;
         let left = (f32::from(screen.width) - width) / 2.;
         let place = div().absolute().left(px(left)).w(px(width)).child(panel);
@@ -453,7 +461,10 @@ mod tests {
         assert_eq!(parsed.count(), 38);
         assert!(!parsed.confirming);
         assert_eq!(parsed.seconds, 6.);
-        assert_eq!(parsed.step.map(|step| step.title), Some("Volume".to_owned()));
+        assert_eq!(
+            parsed.step.map(|step| step.title),
+            Some("Volume".to_owned())
+        );
     }
 
     #[test]

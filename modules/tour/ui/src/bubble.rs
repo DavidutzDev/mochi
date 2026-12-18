@@ -3,8 +3,8 @@
 //! clicks.
 
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
-    Window, div,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div,
 };
 use mochi_ui_kit::{
     AnyMochiView, DaemonExt as _, MochiView, Registry, Slot, Value, ViewInit, payload,

@@ -248,7 +248,10 @@ impl ControlCenter {
             daemon.command(
                 MODULE,
                 "arrange-pages",
-                [self.draft.pages.join(","), self.draft.hidden_pages.join(",")],
+                [
+                    self.draft.pages.join(","),
+                    self.draft.hidden_pages.join(","),
+                ],
             );
         }
         self.editing = false;
@@ -307,9 +310,8 @@ impl ControlCenter {
         let state = |module: &str, cx: &App| cx.daemon().state(module).cloned().unwrap_or_default();
 
         let home = model.current.is_none();
-        self.cards.retain(|key, _| {
-            home && model.cards.iter().any(|entry| entry.key() == *key)
-        });
+        self.cards
+            .retain(|key, _| home && model.cards.iter().any(|entry| entry.key() == *key));
         if home {
             for entry in &model.cards {
                 let given = state(&entry.module, cx);
@@ -486,7 +488,10 @@ fn drag_listener(this: Entity<ControlCenter>, cards: Vec<PlacedCard>) -> impl In
 }
 
 /// Records where a tab's place is, for dropping another on it.
-fn tab_place(key: String, bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>) -> impl IntoElement {
+fn tab_place(
+    key: String,
+    bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+) -> impl IntoElement {
     canvas(
         move |place, _, _| {
             bounds.borrow_mut().insert(key, place);
@@ -576,7 +581,12 @@ impl Render for ControlCenter {
             .map_or(1080., |display| f32::from(display.bounds().size.height));
         // design: ControlCenter.qml keeps the body 240 pixels tall at least,
         // 480 by default, and 220 pixels short of the screen
-        let tallest = self.payload.height.unwrap_or(480.).min(screen - 220.).max(240.);
+        let tallest = self
+            .payload
+            .height
+            .unwrap_or(480.)
+            .min(screen - 220.)
+            .max(240.);
 
         // The cards, each in the first place on the grid where its columns
         // and rows are free.
@@ -598,7 +608,11 @@ impl Render for ControlCenter {
                         .get(&entry.key())
                         .and_then(|hosted| hosted.measure.height())
                         .unwrap_or(0.);
-                    if inset * 2. + heading + view > tile { 2 } else { 1 }
+                    if inset * 2. + heading + view > tile {
+                        2
+                    } else {
+                        1
+                    }
                 });
                 (entry.span(COLUMNS), rows)
             })
@@ -614,7 +628,10 @@ impl Render for ControlCenter {
                 PlacedCard {
                     key: entry.key(),
                     bounds: Bounds::new(
-                        point(px(*col as f32 * (column + gap)), px(*row as f32 * (tile + gap))),
+                        point(
+                            px(*col as f32 * (column + gap)),
+                            px(*row as f32 * (tile + gap)),
+                        ),
                         gpui::size(px(w), px(h)),
                     ),
                 }
@@ -641,7 +658,11 @@ impl Render for ControlCenter {
                 .iter()
                 .find(|tab| {
                     tab.module == entry.module
-                        && entry.options.page.as_ref().is_none_or(|page| tab.id == *page)
+                        && entry
+                            .options
+                            .page
+                            .as_ref()
+                            .is_none_or(|page| tab.id == *page)
                 })
                 .map(Entry::key);
             let hovered = self.hovered_card.as_ref() == Some(&card.key);
@@ -816,11 +837,7 @@ impl ControlCenter {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .when_else(
-                    lifted,
-                    |el| el.cursor_grabbing(),
-                    |el| el.cursor_grab(),
-                )
+                .when_else(lifted, |el| el.cursor_grabbing(), |el| el.cursor_grab())
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -858,8 +875,18 @@ impl ControlCenter {
             .overflow_hidden()
             .rounded(t.radius_surface)
             .bg(t.surface)
-            .when(editing, |el| el.border_1().border_color(t.accent))
             .child(content)
+            // Over the content, as a QML border is: it moves nothing.
+            .when(editing, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(t.radius_surface)
+                        .border_1()
+                        .border_color(t.accent),
+                )
+            })
             .children(mover)
             .children(remove);
 
@@ -882,23 +909,29 @@ impl ControlCenter {
             }))
             .when_some(opens.filter(|_| !editing), |el, opens| {
                 // A click on the card that misses its controls opens its page.
-                el.cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                // The press is the card's: the island behind it gets no click.
+                el.occlude().cursor_pointer().on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        // The click is the card's, not the island's.
+                        cx.stop_propagation();
                         this.set_page(opens.clone());
                         cx.notify();
-                    }))
+                    },
+                ))
             })
             .child(
                 // Grown while dragged, around the same middle.
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(frame)
-                    .transition("lift", lift, t.fast, ease::linear, move |el, l| {
+                div().absolute().inset_0().child(frame).transition(
+                    "lift",
+                    lift,
+                    t.fast,
+                    ease::linear,
+                    move |el, l| {
                         let dx = px(w * CARD_LIFT / 2. * l);
                         let dy = px(h * CARD_LIFT / 2. * l);
                         el.left(-dx).right(-dx).top(-dy).bottom(-dy)
-                    }),
+                    },
+                ),
             )
             .into_any_element()
     }
@@ -997,12 +1030,12 @@ impl ControlCenter {
             .items_center()
             .gap(t.space_tiny)
             .when(home && !editing, |el| {
-                el.child(
-                    icon_button("edit", "edit").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                el.child(icon_button("edit", "edit").on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
                         this.start_editing(cx);
                         cx.notify();
-                    })),
-                )
+                    },
+                )))
             })
             .when(editing, |el| {
                 el.child(
@@ -1016,9 +1049,12 @@ impl ControlCenter {
                 )
             })
             .when(settings && !editing, |el| {
-                el.child(icon_button("settings", "settings").on_click(move |_, _, cx| {
-                    cx.daemon().command("settings", "open", current_module.clone());
-                }))
+                el.child(
+                    icon_button("settings", "settings").on_click(move |_, _, cx| {
+                        cx.daemon()
+                            .command("settings", "open", current_module.clone());
+                    }),
+                )
             });
 
         let tabs = model
@@ -1031,7 +1067,13 @@ impl ControlCenter {
             .flex()
             .items_center()
             .justify_center()
-            .child(div().flex().items_center().gap(t.space_small).children(tabs));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space_small)
+                    .children(tabs),
+            );
 
         div()
             .relative()
@@ -1071,10 +1113,12 @@ impl ControlCenter {
                 underline: None,
                 strikethrough: None,
             };
-            let line =
-                window
-                    .text_system()
-                    .shape_line(entry.title.clone().into(), t.text_body, &[run], None);
+            let line = window.text_system().shape_line(
+                entry.title.clone().into(),
+                t.text_body,
+                &[run],
+                None,
+            );
             f32::from(line.width)
         } else {
             0.
@@ -1098,7 +1142,11 @@ impl ControlCenter {
             .flex()
             .items_center()
             .gap(t.space_small)
-            .child(symbol(entry.icon.clone().unwrap_or_default()).size(TAB_ICON).color(icon_color))
+            .child(
+                symbol(entry.icon.clone().unwrap_or_default())
+                    .size(TAB_ICON)
+                    .color(icon_color),
+            )
             .when(selected, |el| {
                 el.child(
                     t.text(entry.title.clone())
@@ -1181,51 +1229,49 @@ impl ControlCenter {
             .relative()
             .flex_none()
             .child(tab_place(key.clone(), self.tab_bounds.clone()))
-            .child(
-                div()
-                    .relative()
-                    .left(px(shift))
-                    .child(pill)
-                    .children(minus),
-            )
+            .child(div().relative().left(px(shift)).child(pill).children(minus))
             .when(enabled, |el| {
-                el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    let next = hovered.then(|| hover_key.clone());
-                    if this.hovered_tab != next {
-                        this.hovered_tab = next;
-                        cx.notify();
-                    }
-                }))
-                .when_else(
-                    editing,
-                    |el| {
-                        if pressed {
-                            el.cursor_grabbing()
-                        } else {
-                            el.cursor_grab()
+                // The press is the tab's: the island behind it gets no click.
+                el.occlude()
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        let next = hovered.then(|| hover_key.clone());
+                        if this.hovered_tab != next {
+                            this.hovered_tab = next;
+                            cx.notify();
                         }
-                    },
-                    |el| el.cursor_pointer(),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        this.tab_drag = Some(TabDrag {
-                            key: press_key.clone(),
-                            movable,
-                            from: f32::from(event.position.x),
-                            shift: 0.,
-                        });
+                    }))
+                    .when_else(
+                        editing,
+                        |el| {
+                            if pressed {
+                                el.cursor_grabbing()
+                            } else {
+                                el.cursor_grab()
+                            }
+                        },
+                        |el| el.cursor_pointer(),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.tab_drag = Some(TabDrag {
+                                key: press_key.clone(),
+                                movable,
+                                from: f32::from(event.position.x),
+                                shift: 0.,
+                            });
+                            cx.notify();
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        // The click is the tab's, not the island's.
+                        cx.stop_propagation();
+                        if this.editing {
+                            return;
+                        }
+                        this.set_page(click_key.clone());
                         cx.notify();
-                    }),
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if this.editing {
-                        return;
-                    }
-                    this.set_page(click_key.clone());
-                    cx.notify();
-                }))
+                    }))
             })
             .into_any_element()
     }

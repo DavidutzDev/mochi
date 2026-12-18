@@ -155,19 +155,29 @@ impl Scene {
             .flex()
             .items_center()
             .gap(t.padding)
+            // The badge is centered on the texts and takes no height: the card is
+            // as tall as its texts.
             .child(
                 div()
                     .flex_none()
-                    .size(px(badge))
-                    .rounded(px(badge / 2.))
-                    .bg(if off { t.raised } else { t.accent })
+                    .w(px(badge))
+                    .h(px(0.))
                     .flex()
                     .items_center()
-                    .justify_center()
                     .child(
-                        symbol(icon)
-                            .size(f32::from(t.text_headline))
-                            .color(if off { t.muted } else { t.on_accent }),
+                        div()
+                            .flex_none()
+                            .size(px(badge))
+                            .rounded(px(badge / 2.))
+                            .bg(if off { t.raised } else { t.accent })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(symbol(icon).size(f32::from(t.text_headline)).color(if off {
+                                t.muted
+                            } else {
+                                t.on_accent
+                            })),
                     ),
             )
             .child(
@@ -355,6 +365,9 @@ mod tests {
         let merged = with_properties(&json!({"a": 1}), &json!({"a": 2, "b": 3}));
         assert_eq!(merged, json!({"a": 1, "b": 3}));
         assert_eq!(with_properties(&Value::Null, &Value::Null), json!({}));
-        assert_eq!(with_properties(&json!({"a": 1}), &Value::Null), json!({"a": 1}));
+        assert_eq!(
+            with_properties(&json!({"a": 1}), &Value::Null),
+            json!({"a": 1})
+        );
     }
 }

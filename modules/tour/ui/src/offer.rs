@@ -91,7 +91,8 @@ impl Render for Offer {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    // A Row: the badge at the top, the texts centered beside it.
+                    .items_start()
                     .gap(t.space_medium)
                     .child(
                         div()
@@ -112,8 +113,10 @@ impl Render for Offer {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .min_h(px(badge))
                             .flex()
                             .flex_col()
+                            .justify_center()
                             // design: Offer.qml's 2 pixels between the lines
                             .gap(px(2.))
                             .child(
