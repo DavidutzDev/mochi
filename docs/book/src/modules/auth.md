@@ -63,7 +63,7 @@ The prompts protect against programs that aren't yours. A program you run, with 
 - It can run `mochi-askpass` itself and gets the password you type. The prompt names it, from the file it runs, and the red line warns when something looks off. Read the name before typing: sudo asks as root, and ssh and ssh-add ask for a key's passphrase.
 - A program can hide its open files from Mochi (`PR_SET_DUMPABLE`), as ssh-agent does. One like that could read the pipe the answer goes on without Mochi seeing it. It has to run as you already. A prompt you didn't start is the sign to look for.
 - It can ask for a keyring password over the session bus, as gnome-keyring does, and gets what you type. gcr-prompter has the same gap. Mochi's keyring prompts don't say who asks yet.
-- The password passes through mochid and Quickshell. Mochi's Rust code clears its own copies once they're used, but socket buffers and Quickshell's JavaScript keep theirs until that memory is reused. Only a program running as you can read them there.
+- The password passes through mochid and mochi-ui. Mochi clears its own copies once they're used, but socket buffers keep theirs until that memory is reused. Only a program running as you can read them there.
 - Plugins' views run inside the shell, beside the island's own, so a plugin can answer a prompt as the island does. Install plugins you trust.
 - `mochi-askpass` counts as Mochi's only beside the mochid that runs. After an update, until mochid restarts, every prompt warns that the program asked directly. home-manager restarts it on switch.
 

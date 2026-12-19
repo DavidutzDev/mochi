@@ -59,7 +59,7 @@ A Rust plugin can also draw its views natively, with GPUI and the kit Mochi's ow
 
 An activity or bubble names a view by its file name without `.json`, or by the name its native crate registers, and a view gets the activity's payload. A view reads its plugin's state with `state('<id>')` (in Rust, `cx.daemon().state("<id>")`) and runs its actions with a `command` action (`cx.daemon().command("<id>", "<action>", [args])`).
 
-Views written in QML for Quickshell, in `qml/`, don't draw in `mochi-ui`. `mochi plugins list` says so for each such plugin. Port each file to a `.json` view in `views/`, like the examples did.
+Views written in QML, in `qml/`, from before `mochi-ui`, don't draw any more. `mochi plugins list` says so for each such plugin, and its backend keeps running. Port each file to a `.json` view in `views/`, like the examples did: `examples/plugins/meteo` and `examples/python/hello` have only `.json` views, and `examples/plugins/pomodoro` has a native crate too.
 
 A control center card or page gets the plugin's published state as its payload. The control center draws the card's frame and title, so the view only draws what goes inside, filling the width it's given. A `.json` card steps aside through the file's `hidden` key, a native one through `MochiView::hidden`.
 

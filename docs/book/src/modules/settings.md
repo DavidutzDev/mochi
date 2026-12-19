@@ -18,7 +18,7 @@ A panel with every option: the theme, the island, the bubbles, which modules run
 
 ## About
 
-The About page, at the bottom of the sidebar, says which Mochi runs and where: the version and build, the revision for a build from the source tree, Quickshell's version, the distribution, kernel, architecture, processor and memory, the desktop and compositor with its screens, the modules and plugins that run, and the memory and uptime of mochid and of the processes it started. "Copy details" puts all of it on the clipboard as text, to paste into a bug report; "Report a bug" opens a new issue on GitHub. A value in red says something is wrong, like a plugin that failed or a Quickshell version Mochi doesn't support.
+The About page, at the bottom of the sidebar, says which Mochi runs and where: the version and build, the revision for a build from the source tree, the version of mochi-ui, the distribution, kernel, architecture, processor and memory, the desktop and compositor with its screens, the modules and plugins that run, and the memory and uptime of mochid and of the processes it started. "Copy details" puts all of it on the clipboard as text, to paste into a bug report; "Report a bug" opens a new issue on GitHub. A value in red says something is wrong, like a plugin that failed or a mochi-ui from another release.
 
 ## Where changes go
 

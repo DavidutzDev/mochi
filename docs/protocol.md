@@ -1,10 +1,10 @@
 # Mochi protocol
 
-`mochid` talks to the Quickshell UI and to the `mochi` CLI over one Unix socket. The Rust definitions live in `crates/mochi-protocol`, and this page describes the conversation they implement.
+`mochid` talks to the UI, `mochi-ui`, and to the `mochi` CLI over one Unix socket. The Rust definitions live in `crates/mochi-protocol`, and this page describes the conversation they implement.
 
 ## Transport
 
-- The socket is `$XDG_RUNTIME_DIR/mochi/mochi.sock`. The daemon passes the path to Quickshell in `MOCHI_SOCKET`.
+- The socket is `$XDG_RUNTIME_DIR/mochi/mochi.sock`. The daemon passes the path to `mochi-ui` in `MOCHI_SOCKET`.
 - Each message is one JSON object followed by `\n`. Lines longer than 1 MiB are rejected.
 - Every object has a `type` field naming the message in snake_case.
 - The current API version is `1`.
@@ -17,7 +17,7 @@ The first message on every connection is the client's `hello`:
 {"type":"hello","api":1,"role":"ui"}
 ```
 
-`role` is `ui` for Quickshell and `ctl` for the CLI and other control clients. The daemon answers with its own `hello`:
+`role` is `ui` for `mochi-ui` and `ctl` for the CLI and other control clients. The daemon answers with its own `hello`:
 
 ```json
 {"type":"hello","api":1,"version":"0.4.8"}
@@ -52,7 +52,7 @@ A click on a bubble is a `bubble_click`, also never answered. The daemon passes 
 {"type":"bubble_click","bubble":12}
 ```
 
-A click on an area's "+N" pill is an `overflow_click`, never answered either. The daemon shows the area's hidden bubbles in the island as an activity of its own, from the module `mochi`, with the view `HiddenBubbles` and the payload `{"area", "bubbles"}`, where `bubbles` are the hidden ones in the shape `bubbles` uses. The UI loads the views of module `mochi` from `root:/island/<view>.qml`. No plugin may take the id `mochi`.
+A click on an area's "+N" pill is an `overflow_click`, never answered either. The daemon shows the area's hidden bubbles in the island as an activity of its own, from the module `mochi`, with the view `HiddenBubbles` and the payload `{"area", "bubbles"}`, where `bubbles` are the hidden ones in the shape `bubbles` uses. The views of module `mochi` are the UI's own. No plugin may take the id `mochi`.
 
 ```json
 {"type":"overflow_click","area":"right"}
@@ -115,7 +115,7 @@ Command arguments are always strings, as typed on the command line. The daemon c
 | `status` | `status`: `version`, `api`, `ui_connected`, `modules`, `compositor` (`backend`, `outputs`, `workspaces`), `plugins` (each `id`, `state` and an optional `message`; left out without plugins) | control |
 | `actions` | `modules`: list of `{module, actions}` | control |
 | `error` | `code`, `message` | everyone |
-| `reload_views` | | UI: a module was turned on and the shell directory has its views. The UI reloads them in place, keeping its windows, then connects and says `hello` again. One that doesn't within a few seconds gets a fresh Quickshell. |
+| `reload_views` | | UI: a module was turned on and the shell directory has its views. The UI keeps its windows, reads the plugins' view files anew the next time it builds a view, then connects and says `hello` again. One that doesn't within a few seconds is restarted. |
 
 ### Activity
 
@@ -138,11 +138,11 @@ Each monitor has an island of its own. `present` carries what one island shows, 
 }
 ```
 
-The UI loads `root:/modules/<module>/<view>.qml` and passes `payload` to it. `activity` is `null` only when no module has anything to show, not even the idle pill.
+The UI builds the module's view named `view`, a plugin's `.json` file in the shell directory or one compiled into `mochi-ui`, and passes `payload` to it. `activity` is `null` only when no module has anything to show, not even the idle pill.
 
 `modal` is only present when `true`. A modal activity takes the keyboard while it's shown, for views you type into like the launcher, and the UI dismisses it on a click outside the island or Escape. The daemon also marks an activity modal while the user has it expanded with a click.
 
-`overlay` is only present when the module set one, and implies `modal`. It names a second view, `root:/modules/<module>/<overlay>.qml`, which the UI draws full-screen on every monitor, under the island, while the activity shows. The overlay gets the same `payload` and a `screen` property with its monitor. If it has a `ready` property, the island waits for it to turn `true` before showing the activity, so an overlay can freeze the screen before the island changes. Overlays are for picking something on screen, like the capture module's region.
+`overlay` is only present when the module set one, and implies `modal`. It names a second view of the module, which the UI draws full-screen on every monitor, under the island, while the activity shows. The overlay gets the same `payload` and its monitor. The island waits until the overlay says it is ready before showing the activity, so an overlay can freeze the screen before the island changes. Overlays are for picking something on screen, like the capture module's region.
 
 `output` in an activity is only present when it's meant for one monitor, from `[island] panels`, `notices` or the module itself. It's the same as the `present`'s.
 
@@ -183,7 +183,7 @@ Consecutive bubbles in the same area with the same `group` share one pill. A bub
 }
 ```
 
-`target` is the module meant to use it, and `kind` is one of the kinds that module takes. The target's view loads `root:/modules/<module>/<view>.qml` and passes it the offering module's latest `state` as `payload`. `icon` and `options` are only present when set. A contribution to a module that isn't enabled is simply unused.
+`target` is the module meant to use it, and `kind` is one of the kinds that module takes. The target's view builds the offering module's view named `view` and passes it the offering module's latest `state` as `payload`. `icon` and `options` are only present when set. A contribution to a module that isn't enabled is simply unused.
 
 The shell itself takes contributions as `mochi`, which is always there. Its one kind is `preload`: a view the UI compiles a few seconds after it starts, one at a time and off the UI thread, so the first time it shows, like the settings panel, it only has to build it. With `{"offered": ["card", "page"]}` in `options`, the views other modules offer the preloading module as those kinds compile too.
 

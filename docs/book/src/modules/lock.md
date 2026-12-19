@@ -20,7 +20,7 @@ The layout is kept in `lock-widgets.toml`, next to `widgets.toml`, in the same f
 
 ## How it draws
 
-`mochi-lock` holds the lock and the keyboard. The lock screen itself is Quickshell, like the rest of Mochi, but it draws on a small display of `mochi-lock`'s own, not on your compositor: `mochi-lock` copies what it draws onto the lock's surfaces. That display has no keyboard, so the lock screen's views never see a key: they show as many dots as `mochi-lock` says, and nothing else about the password reaches them. They can't unlock, and the commands they may ask for are play, pause and skip, which `mochi-lock` and mochid both check. Only Quickshell's own process may connect to that display, and it runs without the variables that would lead it to your compositor or its IPC.
+`mochi-lock` holds the lock and the keyboard. The lock screen itself is `mochi-ui --lock-face`, the same program as the rest of Mochi, but it draws on a small display of `mochi-lock`'s own, not on your compositor: `mochi-lock` copies what it draws onto the lock's surfaces. That display has no keyboard, so the lock screen's views never see a key: they show as many dots as `mochi-lock` says, and nothing else about the password reaches them. They can't unlock, and the commands they may ask for are play, pause and skip, which `mochi-lock` and mochid both check. Only the `mochi-ui` process it starts may connect to that display, and it runs without the variables that would lead it to your compositor or its IPC.
 
 Until the lock screen draws, or when it stops drawing a change within a moment and a half, or crashes, `mochi-lock` draws a plain face of its own: the time, the date and the field. It starts the lock screen again after a crash. Either way the password works the same.
 

@@ -62,7 +62,7 @@ The asset is a tar archive, compressed or not, holding the plugin as it should b
 
 | Key | Default | |
 |---|---|---|
-| `dir` | `"views"` | Where its `.json` views are, relative to the plugin's directory. A plugin from before `mochi-ui` with only a `qml/` directory keeps that, and `mochi plugins list` says its views need porting. |
+| `dir` | `"views"` | Where its `.json` views are, relative to the plugin's directory. A plugin with only a `qml/` directory, from before `mochi-ui`, keeps that; its views don't draw, and `mochi plugins list` says they need porting. |
 | `overrides` | `[]` | Builtin views it replaces, as `"<module>/<view>"`. The plugin's `<dir>/overrides/<module>/<view>.json` takes the place of the module's view while both are enabled, or its native crate's view when `native` lists the name. |
 | `crate` | | The directory of its [native view](native-views.md) crate, like `"ui"`. `mochi plugins install` compiles it into the user's `mochi-ui`. |
 | `native` | `[]` | What that crate registers: its own views, like `"Card"`, and the overrides it draws, like `"idle/Pill"`. Needs `crate`. A native view of its own should have a `.json` file too, which shows where the crate isn't built in. |

@@ -1,6 +1,6 @@
 # Plugins
 
-Plugins add modules to Mochi. A plugin can do anything a builtin module does: show activities on the island and bubbles next to it, offer cards and pages to the control center, answer `mochi ipc` actions, publish state for its views, read other modules' state, and replace builtin views. A plugin is views in QML, usually with a backend: a program `mochid` starts and talks to. [Writing plugins](writing-plugins.md) shows how to make one: Mochi's [SDK](sdk.md) writes backends in Rust, and [any language](custom-sdks.md) works.
+Plugins add modules to Mochi. A plugin can do anything a builtin module does: show activities on the island and bubbles next to it, offer cards and pages to the control center, answer `mochi ipc` actions, publish state for its views, read other modules' state, and replace builtin views. A plugin is views, as `.json` files or Rust, usually with a backend: a program `mochid` starts and talks to. [Writing plugins](writing-plugins.md) shows how to make one: Mochi's [SDK](sdk.md) writes backends in Rust, and [any language](custom-sdks.md) works.
 
 Plugins are trusted code, like the apps you install. Their views can run commands and their backends run as you, so install plugins you trust.
 
