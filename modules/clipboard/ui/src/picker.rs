@@ -387,7 +387,7 @@ impl Render for Picker {
         let now = self.payload.now;
         let typed = !self.input.read(cx).text().is_empty();
         let has_pins = self.results.first().is_some_and(|entry| entry.pinned);
-        let indent = t.padding + px(4.);
+        let indent = t.padding + px(4.); // design: Picker.qml indents rows 4 past the padding
 
         let search = div()
             .flex_none()

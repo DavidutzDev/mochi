@@ -469,7 +469,7 @@ impl Render for Launcher {
                 .flex_none()
                 .w_full()
                 .h(px(m.row_height))
-                .pl(t.padding + px(4.))
+                .pl(t.padding + px(4.)) // design: Launcher.qml indents rows 4 past the padding
                 .flex()
                 .items_center()
                 .font_family(t.font_family.clone())
@@ -496,7 +496,7 @@ impl Render for Launcher {
                             .flex_none()
                             .w_full()
                             .h(px(HEADING))
-                            .pl(t.padding + px(4.))
+                            .pl(t.padding + px(4.)) // design: Launcher.qml indents headings 4 past the padding
                             .pb(t.space_tiny)
                             .flex()
                             .items_end()

@@ -43,7 +43,7 @@ impl Render for Paused {
                     .absolute()
                     .right_0()
                     .bottom_0()
-                    .size(px(12.))
+                    .size(px(12.)) // design: the 12 pixel badge
                     .rounded_full()
                     .bg(t.accent)
                     .flex()

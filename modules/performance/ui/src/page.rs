@@ -166,7 +166,7 @@ fn meter(t: &Theme, meter: Meter) -> impl IntoElement {
     let reading = match &meter.speeds {
         None => div()
             .child(
-                div().absolute().left(inset).top(px(32.)).child(
+                div().absolute().left(inset).top(px(32.)).child( // design: Page.qml sets the value at y 32
                     rolling_text(id("value"), meter.value.clone())
                         .color(tint(t.foreground))
                         .size(f32::from(t.text_title))

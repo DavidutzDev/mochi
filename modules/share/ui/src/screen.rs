@@ -226,7 +226,7 @@ impl Render for Screen {
                     .bg(if self.lit {
                         rgb(0x010101)
                     } else {
-                        rgb(0x000000)
+                        rgb(0x000000) // design: black, as in Screen.qml
                     }),
             )
             .when_some(placed.zip(image), |el, (at, image)| {

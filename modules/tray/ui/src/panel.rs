@@ -420,7 +420,7 @@ impl Panel {
                 row.child(
                     div()
                         .absolute()
-                        .left(px(10.))
+                        .left(px(10.)) // design: Panel.qml puts the mark at x 10
                         .top(px((ROW_HEIGHT - 14.) / 2.))
                         .child(
                             symbol(if entry.toggle == "radio" { "dot" } else { "check" })
@@ -433,7 +433,7 @@ impl Panel {
                 row.child(
                     div()
                         .absolute()
-                        .left(px(34.))
+                        .left(px(34.)) // design: Panel.qml puts the icon at x 34
                         .top(px((ROW_HEIGHT - 16.) / 2.))
                         .child(app_icon(&entry.icon, 16., cx)),
                 )
@@ -442,7 +442,7 @@ impl Panel {
                 div()
                     .absolute()
                     .left(px(label_left))
-                    .right(t.space_small * 2. + px(12.))
+                    .right(t.space_small * 2. + px(12.)) // design: the 12 pixel chevron, as in Panel.qml
                     .top_0()
                     .bottom_0()
                     .flex()

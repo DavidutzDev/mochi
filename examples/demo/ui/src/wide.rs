@@ -55,7 +55,7 @@ impl Render for Wide {
                     t.radius_control,
                 )
                 .flex_none()
-                .size(px(40.)),
+                .size(px(40.)), // design: Wide.qml's 40 pixel art square
             )
             .child(
                 div()

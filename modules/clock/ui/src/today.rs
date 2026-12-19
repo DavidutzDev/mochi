@@ -168,7 +168,7 @@ impl Today {
             let mut numerals = font(t.display_family.clone());
             numerals.weight = t.weight_title;
             numerals.features = tabular();
-            let reference = digit_metrics(window, &numerals, px(100.));
+            let reference = digit_metrics(window, &numerals, px(100.)); // design: a reference size to measure at, never drawn
             let stacked = stack_layout(
                 stack_width,
                 stack_height,
