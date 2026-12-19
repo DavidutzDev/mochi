@@ -11,7 +11,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use include_dir::Dir;
 use mochi_compositor::Compositor;
 use mochi_protocol::{ActionSpec, ActivityId, BubbleId, Contribution};
 use serde::de::DeserializeOwned;
@@ -33,7 +32,7 @@ pub trait Module: Send + 'static {
     /// and in `modules/<id>/` for its views.
     fn id(&self) -> &'static str;
 
-    /// The module's QML views.
+    /// The views the module names, which mochi-ui draws.
     fn assets(&self) -> Assets;
 
     /// The actions `mochi ipc <module> <action>` can run.
@@ -144,26 +143,27 @@ pub fn settings<T: DeserializeOwned>(table: &toml::Table) -> Result<T, toml::de:
     toml::Value::Table(table.clone()).try_into()
 }
 
-/// A module's QML views: embedded in the binary and also known by their
-/// path in the source tree, which dev mode links to for hot reload; or, for
-/// a plugin, a directory on disk.
+/// The views a module names in its activities, bubbles and contributions.
+///
+/// A builtin module's views are compiled into mochi-ui, so the module lists
+/// their names; a test in mochid checks each list against mochi-ui's
+/// registry. A plugin's views are files in a directory, or native views its
+/// own build of mochi-ui draws.
 ///
 /// ```ignore
-/// static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// const VIEWS: &[&str] = &["Card", "Page"];
 ///
 /// fn assets(&self) -> Assets {
-///     Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+///     Assets::Names(VIEWS)
 /// }
 /// ```
 #[derive(Debug, Clone)]
 pub enum Assets {
-    Embedded {
-        dir: &'static Dir<'static>,
-        source: &'static str,
-    },
+    /// A builtin module's views, by name.
+    Names(&'static [&'static str]),
     /// A plugin's views directory, always linked, never copied, so edits
-    /// hot-reload: `<View>.json` declarative views (or `<View>.qml` from
-    /// before mochi-ui), and the views its native crate draws.
+    /// hot-reload: `<View>.json` declarative views, and the views its native
+    /// crate draws.
     Plugin {
         dir: PathBuf,
         /// The views its native view crate registers, which have no file.
@@ -172,13 +172,6 @@ pub enum Assets {
 }
 
 impl Assets {
-    pub const fn new(embedded: &'static Dir<'static>, source: &'static str) -> Self {
-        Self::Embedded {
-            dir: embedded,
-            source,
-        }
-    }
-
     /// A plugin's views in `dir`, with no native ones.
     pub fn plugin(dir: PathBuf) -> Self {
         Self::Plugin {
@@ -187,16 +180,13 @@ impl Assets {
         }
     }
 
-    /// Whether the view is there: `<view>.qml`, or for a plugin also
+    /// Whether the view is there: one of the names, or for a plugin
     /// `<view>.json` or a native view.
     pub fn has_view(&self, view: &str) -> bool {
-        let file = format!("{view}.qml");
         match self {
-            Self::Embedded { dir, .. } => dir.get_file(&file).is_some(),
+            Self::Names(names) => names.contains(&view),
             Self::Plugin { dir, native } => {
-                native.iter().any(|name| name == view)
-                    || dir.join(&file).is_file()
-                    || dir.join(format!("{view}.json")).is_file()
+                native.iter().any(|name| name == view) || dir.join(format!("{view}.json")).is_file()
             }
         }
     }
@@ -481,16 +471,17 @@ impl ModuleCtx {
         self
     }
 
-    /// Sets the QML tree the daemon writes for Quickshell.
+    /// Sets the shell directory the daemon writes for mochi-ui.
     #[must_use]
     pub fn with_shell_dir(mut self, dir: PathBuf) -> Self {
         self.shell_dir = Some(dir);
         self
     }
 
-    /// The QML tree the daemon writes for Quickshell: `modules/<id>/` for
-    /// each module's views, and `builtin/<id>/` for the originals of the
-    /// ones a plugin overrides. `None` in tests.
+    /// The shell directory the daemon writes for mochi-ui: `fonts/`,
+    /// `modules/<id>/` with a plugin's views or the files that override a
+    /// builtin module's views, and `builtin/<id>/` with a plugin module's
+    /// own views when another plugin overrides some. `None` in tests.
     pub fn shell_dir(&self) -> Option<&Path> {
         self.shell_dir.as_deref()
     }

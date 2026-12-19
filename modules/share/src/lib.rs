@@ -27,7 +27,6 @@ mod windows;
 
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::quality::{self, Resolution};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Args, Assets, BoxFuture, BubbleHome,
@@ -41,7 +40,8 @@ use crate::saved::Saved;
 use crate::switch::{OUTPUT, Session, Source};
 use crate::windows::Window;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Drawing", "Picker", "Region", "Screen", "Sharing"];
 
 #[derive(Debug, Default)]
 pub struct Share;
@@ -93,7 +93,7 @@ impl Module for Share {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {

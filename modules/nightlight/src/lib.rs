@@ -27,7 +27,6 @@ mod tour;
 
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ArgSpec, Assets, BoxFuture, ContributionSpec, Module, ModuleCommand, ModuleCtx,
     ModuleError, ModuleEvent,
@@ -39,7 +38,8 @@ use tokio::sync::mpsc;
 use crate::color::NEUTRAL;
 use crate::schedule::{Now, Sun};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Card"];
 
 /// How often the schedule is checked, which is also the fade's step.
 const TICK: Duration = Duration::from_secs(30);
@@ -157,7 +157,7 @@ impl Module for Nightlight {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

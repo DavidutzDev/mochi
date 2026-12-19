@@ -26,7 +26,6 @@ mod tour;
 use std::process::Stdio;
 
 use futures_util::StreamExt;
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId, BubbleSpec,
     ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent,
@@ -38,7 +37,8 @@ use zbus::Connection;
 
 use crate::system::{Abilities, ManagerProxy, ProfilesProxy};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Awake", "Page"];
 
 #[derive(Debug, Default)]
 pub struct Power;
@@ -135,7 +135,7 @@ impl Module for Power {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

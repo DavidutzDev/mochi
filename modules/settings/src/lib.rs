@@ -17,14 +17,14 @@ mod tour;
 
 use std::path::{Path, PathBuf};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, CallError, ContributionSpec,
     Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority, SettingsOp,
 };
 use serde_json::{Value, json};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Panel"];
 
 /// The most results the launcher lists.
 const RESULTS: usize = 8;
@@ -38,7 +38,7 @@ impl Module for Settings {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn actions(&self) -> Vec<ActionSpec> {

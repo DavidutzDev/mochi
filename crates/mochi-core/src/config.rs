@@ -92,7 +92,7 @@ impl Paths {
         self.runtime_dir.join("session").join(module)
     }
 
-    /// The generated QML tree Quickshell loads.
+    /// The shell directory mochid writes and mochi-ui reads (`--path`).
     pub fn shell_dir(&self) -> PathBuf {
         self.runtime_dir.join("shell")
     }

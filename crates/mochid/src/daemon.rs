@@ -1633,9 +1633,9 @@ impl Daemon {
 /// passed on: a frame or two to update the input region.
 const PASS_ON_DELAY: Duration = Duration::from_millis(80);
 
-/// The core view that lists an area's hidden bubbles, `island/<view>.qml`.
+/// The `mochi` view that lists an area's hidden bubbles.
 const HIDDEN_VIEW: &str = "HiddenBubbles";
-/// `island/DevBubble.qml`, the bubble of `mochid --dev`.
+/// The `mochi` view that is the bubble of `mochid --dev`.
 const DEV_VIEW: &str = "DevBubble";
 const PROFILER_VIEW: &str = "Profiler";
 

@@ -24,7 +24,6 @@ mod tour;
 
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId,
     BubbleSpec, CallError, ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError,
@@ -37,7 +36,8 @@ use zbus::Connection;
 
 use crate::nm::{Credentials, Snapshot};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Bubble", "Card", "Notice", "Page", "Password"];
 
 /// How long a connection may take to come up before it counts as failed.
 const CONNECT_LIMIT: Duration = Duration::from_secs(30);
@@ -72,7 +72,7 @@ impl Module for Network {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

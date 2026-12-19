@@ -33,7 +33,6 @@ mod tour;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId,
     BubbleSpec, ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent,
@@ -49,7 +48,8 @@ use crate::item::{Input, Item, Status, Update};
 use crate::menu::{Entry, Relayout};
 use crate::sni::{Address, Change};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Drawer", "Panel", "Pin"];
 
 #[derive(Debug, Default)]
 pub struct Tray;
@@ -147,7 +147,7 @@ impl Module for Tray {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {

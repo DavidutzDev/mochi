@@ -20,16 +20,27 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivitySpec, Area, ArgSpec, Args, Assets, BoxFuture, BubbleSpec, Module,
     ModuleCtx, ModuleError, ModuleEvent, Priority, SamePriority,
 };
 use serde_json::json;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &[
+    "Big",
+    "Bubble",
+    "BubbleWide",
+    "Card",
+    "CardExpanded",
+    "Controls",
+    "Small",
+    "Volume",
+    "Wide",
+];
 
-const VIEWS: [&str; 4] = ["Small", "Wide", "Card", "Big"];
+/// The views `demo show` takes.
+const SHOWN: [&str; 4] = ["Small", "Wide", "Card", "Big"];
 const AREAS: [&str; 5] = ["left", "center-left", "center", "center-right", "right"];
 const TIMEOUT: Duration = Duration::from_secs(4);
 const VOLUME_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -43,11 +54,11 @@ impl Module for Demo {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn actions(&self) -> Vec<ActionSpec> {
-        let view = || ArgSpec::choice("view", "Which view to show", VIEWS);
+        let view = || ArgSpec::choice("view", "Which view to show", SHOWN);
         let text = || {
             ArgSpec::string("text", "Text for the view")
                 .optional()

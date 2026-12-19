@@ -21,7 +21,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId,
     BubbleSpec, ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent,
@@ -34,7 +33,8 @@ use tokio::sync::mpsc;
 use crate::actions::{Plan, Step};
 use crate::files::Dropped;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Actions", "Hint", "Notice", "Progress"];
 
 /// The hint goes on its own if the drag never says it left.
 const HINT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -110,7 +110,7 @@ impl Module for DropModule {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

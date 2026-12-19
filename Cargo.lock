@@ -2757,25 +2757,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
-name = "include_dir"
-version = "0.7.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "923d117408f1e49d914f1a379a309cffe4f18c05cf4e3d12e613a15fc81bd0dd"
-dependencies = [
- "include_dir_macros",
-]
-
-[[package]]
-name = "include_dir_macros"
-version = "0.7.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7cab85a7ed0bd5f0e76d93846e0147172bed2e2d3f859bcc33a8d9699cad1a75"
-dependencies = [
- "proc-macro2",
- "quote",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3360,7 +3341,6 @@ name = "mochi-core"
 version = "0.4.8"
 dependencies = [
  "image",
- "include_dir",
  "libc",
  "mochi-compositor",
  "mochi-protocol",
@@ -3391,7 +3371,6 @@ dependencies = [
 name = "mochi-module-audio"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "libpulse-binding",
  "mochi-core",
  "schemars",
@@ -3412,7 +3391,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "hkdf 0.12.4",
- "include_dir",
  "libc",
  "mochi-core",
  "num-bigint",
@@ -3431,7 +3409,6 @@ name = "mochi-module-battery"
 version = "0.4.8"
 dependencies = [
  "futures-util",
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3446,7 +3423,6 @@ name = "mochi-module-bluetooth"
 version = "0.4.8"
 dependencies = [
  "futures-util",
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3460,7 +3436,6 @@ dependencies = [
 name = "mochi-module-brightness"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3475,7 +3450,6 @@ name = "mochi-module-capture"
 version = "0.4.8"
 dependencies = [
  "blake3",
- "include_dir",
  "libc",
  "mochi-core",
  "png 0.18.1",
@@ -3494,7 +3468,6 @@ dependencies = [
  "chacha20poly1305",
  "futures-util",
  "getrandom 0.3.4",
- "include_dir",
  "libc",
  "mochi-core",
  "nucleo-matcher",
@@ -3516,7 +3489,6 @@ dependencies = [
 name = "mochi-module-clock"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "libc",
  "mochi-core",
  "schemars",
@@ -3530,7 +3502,6 @@ dependencies = [
 name = "mochi-module-colors"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3543,7 +3514,6 @@ dependencies = [
 name = "mochi-module-control-center"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3556,7 +3526,6 @@ dependencies = [
 name = "mochi-module-demo"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "serde",
  "serde_json",
@@ -3568,7 +3537,6 @@ name = "mochi-module-drop"
 version = "0.4.8"
 dependencies = [
  "image",
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3581,7 +3549,6 @@ dependencies = [
 name = "mochi-module-emoji"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3594,7 +3561,6 @@ dependencies = [
 name = "mochi-module-idle"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3607,7 +3573,6 @@ dependencies = [
 name = "mochi-module-launcher"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "inotify",
  "libc",
  "mochi-core",
@@ -3625,7 +3590,6 @@ version = "0.4.8"
 dependencies = [
  "futures-util",
  "image",
- "include_dir",
  "libc",
  "mochi-core",
  "schemars",
@@ -3641,7 +3605,6 @@ name = "mochi-module-media"
 version = "0.4.8"
 dependencies = [
  "futures-util",
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3656,7 +3619,6 @@ name = "mochi-module-network"
 version = "0.4.8"
 dependencies = [
  "futures-util",
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3670,7 +3632,6 @@ dependencies = [
 name = "mochi-module-nightlight"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "libc",
  "mochi-core",
  "schemars",
@@ -3686,7 +3647,6 @@ dependencies = [
 name = "mochi-module-notes"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "serde",
  "serde_json",
@@ -3700,7 +3660,6 @@ version = "0.4.8"
 dependencies = [
  "enumflags2",
  "futures-util",
- "include_dir",
  "mochi-core",
  "png 0.18.1",
  "schemars",
@@ -3715,7 +3674,6 @@ dependencies = [
 name = "mochi-module-osd"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "libpulse-binding",
  "mochi-core",
  "schemars",
@@ -3729,7 +3687,6 @@ dependencies = [
 name = "mochi-module-performance"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "libc",
  "mochi-core",
  "schemars",
@@ -3744,7 +3701,6 @@ name = "mochi-module-power"
 version = "0.4.8"
 dependencies = [
  "futures-util",
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3758,7 +3714,6 @@ dependencies = [
 name = "mochi-module-privacy"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3772,7 +3727,6 @@ name = "mochi-module-settings"
 version = "0.4.8"
 dependencies = [
  "futures-util",
- "include_dir",
  "libc",
  "mochi-core",
  "mochi-protocol",
@@ -3786,7 +3740,6 @@ dependencies = [
 name = "mochi-module-share"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3799,7 +3752,6 @@ dependencies = [
 name = "mochi-module-timer"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3812,7 +3764,6 @@ dependencies = [
 name = "mochi-module-tour"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3827,7 +3778,6 @@ version = "0.4.8"
 dependencies = [
  "enumflags2",
  "futures-util",
- "include_dir",
  "mochi-core",
  "png 0.18.1",
  "schemars",
@@ -3842,7 +3792,6 @@ dependencies = [
 name = "mochi-module-updater"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "libc",
  "mochi-core",
  "schemars",
@@ -3856,7 +3805,6 @@ dependencies = [
 name = "mochi-module-weather"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3869,7 +3817,6 @@ dependencies = [
 name = "mochi-module-widgets"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -3883,7 +3830,6 @@ dependencies = [
 name = "mochi-module-workspaces"
 version = "0.4.8"
 dependencies = [
- "include_dir",
  "mochi-core",
  "schemars",
  "serde",
@@ -4518,7 +4464,6 @@ dependencies = [
  "backtrace",
  "clap",
  "futures-util",
- "include_dir",
  "libc",
  "mochi-core",
  "mochi-module-audio",
@@ -4557,6 +4502,7 @@ dependencies = [
  "mochi-module-workspaces",
  "mochi-plugins",
  "mochi-protocol",
+ "mochi-ui",
  "pprof",
  "serde",
  "serde_json",

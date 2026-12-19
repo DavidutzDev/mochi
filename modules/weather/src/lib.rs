@@ -30,7 +30,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ArgSpec, Assets, BoxFuture, ContributionSpec, Module, ModuleCommand, ModuleCtx,
     ModuleError, ModuleEvent,
@@ -40,7 +39,8 @@ use serde_json::{Value, json};
 
 use crate::meteo::{Current, Day, Fetch, Forecast, Hour, Place, Units};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Card", "Forecast", "Hours", "Now", "Page", "Widget"];
 
 /// How long after start the first fetch waits, so it doesn't compete with
 /// everything starting, in seconds.
@@ -345,7 +345,7 @@ impl Module for Weather {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn actions(&self) -> Vec<ActionSpec> {
@@ -920,8 +920,8 @@ mod tests {
             }
             for view in views {
                 assert!(
-                    QML.get_file(format!("{view}.qml")).is_some(),
-                    "{} offers {view}, which isn't in qml/",
+                    VIEWS.contains(&view.as_str()),
+                    "{} offers {view}, which isn't in VIEWS",
                     offer.id
                 );
             }

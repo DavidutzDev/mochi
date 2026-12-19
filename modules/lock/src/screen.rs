@@ -4,9 +4,9 @@
 //!
 //! The renderer is `mochi-ui --lock-face`, whose views are compiled in. Its
 //! shell has the fonts, and the view files of the modules whose widgets are
-//! on the lock screen, never a plugin's override of a builtin view. Its
-//! files are copies, never links into a source tree, and it doesn't reload
-//! when they change.
+//! on the lock screen, which only plugins have, never one plugin's override
+//! of another module's view. Its files are copies, never links into a
+//! source tree, and it doesn't reload when they change.
 
 use std::path::{Path, PathBuf};
 
@@ -18,11 +18,12 @@ const FONTS: &str = "fonts";
 pub const ALWAYS: [&str; 2] = ["widgets", "lock"];
 
 /// Writes the renderer's shell into `dir`: the fonts Mochi's packages
-/// bring, and the views of [`ALWAYS`] and of `modules`, the ones whose
-/// widgets are on the lock screen, copied from the daemon's `shell`. A
-/// module's own views come from `builtin/` when a plugin overrides some of
-/// them, never the plugin's; a plugin's widgets are there only when the
-/// widgets module let them on.
+/// bring, and the view files of [`ALWAYS`] and of `modules`, the ones whose
+/// widgets are on the lock screen, copied from the daemon's `shell`. Only
+/// plugins have view files; builtin views are compiled into mochi-ui. A
+/// plugin's own views come from `builtin/` when another plugin overrides
+/// some of them, never the override; a plugin's widgets are there only
+/// when the widgets module let them on.
 pub fn write_shell(dir: &Path, shell: Option<&Path>, modules: &[String]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     // What a lock shell for Quickshell had: shell.qml, the core QML.
@@ -83,11 +84,17 @@ pub fn write_views(dir: &Path, shell: Option<&Path>, modules: &[String]) -> std:
             if copied.contains(&module) {
                 continue;
             }
-            let builtin = shell.join("builtin").join(&module);
+            // A plugin's own views: `builtin/<id>` when another plugin
+            // overrides some, else its linked directory. A real directory
+            // under `modules/` holds only overrides, never copied.
+            let builtin = shell.join(mochi_core::assets::BUILTIN_DIR).join(&module);
+            let linked = shell.join("modules").join(&module);
             let from = if builtin.is_dir() {
                 builtin
+            } else if linked.is_symlink() {
+                linked
             } else {
-                shell.join("modules").join(&module)
+                continue;
             };
             if from.is_dir() {
                 copy_dir(&from, &dir.join("modules").join(&module))?;
@@ -285,6 +292,38 @@ mod tests {
         // Written again, the same.
         write_shell(&dir, None, &[]).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copies_plugin_views_and_never_an_override() {
+        let root = std::env::temp_dir().join(format!("mochi-lock-views-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (shell, dir, own) = (root.join("shell"), root.join("lock"), root.join("own"));
+        std::fs::create_dir_all(shell.join("modules/idle")).unwrap();
+        std::fs::create_dir_all(shell.join("builtin")).unwrap();
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("Card.json"), "{}").unwrap();
+        // idle: a builtin with an override, which is all its directory has.
+        std::fs::write(shell.join("modules/idle/Pill.json"), "{}").unwrap();
+        // plug: a plugin's linked views. other: a plugin someone overrides.
+        std::os::unix::fs::symlink(&own, shell.join("modules/plug")).unwrap();
+        std::os::unix::fs::symlink(&own, shell.join("builtin/other")).unwrap();
+        std::fs::create_dir_all(shell.join("modules/other")).unwrap();
+        std::fs::write(shell.join("modules/other/Card.json"), "{\"mine\": 1}").unwrap();
+
+        let wanted = ["idle", "plug", "other"].map(str::to_owned);
+        write_shell(&dir, Some(&shell), &wanted).unwrap();
+        assert!(!dir.join("modules/idle").exists());
+        assert_eq!(
+            std::fs::read(dir.join("modules/plug/Card.json")).unwrap(),
+            b"{}"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("modules/other/Card.json")).unwrap(),
+            b"{}"
+        );
+        assert!(!dir.join("modules/plug").is_symlink());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -66,8 +66,8 @@ tracing-subscriber.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
-# To list the embedded views, for the test that compiles them.
-include_dir.workspace = true
+# Its registry, for the test that checks the views modules name.
+mochi-ui.workspace = true
 
 [lints]
 workspace = true

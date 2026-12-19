@@ -41,7 +41,7 @@ done
 fn plugin(dir: &Path, id: &str, extra: &str) {
     let root = dir.join("plugins").join(id);
     fs::create_dir_all(root.join("bin")).unwrap();
-    fs::create_dir_all(root.join("qml/overrides/idle")).unwrap();
+    fs::create_dir_all(root.join("views/overrides/idle")).unwrap();
     fs::write(
         root.join("mochi-plugin.toml"),
         format!(
@@ -75,10 +75,14 @@ title = "Echo"
     let backend = root.join("bin/backend");
     fs::write(&backend, BACKEND).unwrap();
     fs::set_permissions(&backend, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(root.join("qml/Shout.qml"), "import QtQuick\nItem {}\n").unwrap();
     fs::write(
-        root.join("qml/overrides/idle/Pill.qml"),
-        "import QtQuick\nItem {}\n",
+        root.join("views/Shout.json"),
+        "{\"type\": \"text\", \"text\": \"Shout\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("views/overrides/idle/Pill.json"),
+        "{\"type\": \"text\", \"text\": \"Pill\"}\n",
     )
     .unwrap();
 }
@@ -197,10 +201,12 @@ fn plugins_run_like_modules() {
     });
 
     // The override sits in the idle module's directory.
-    let pill = daemon.dir.join("run/mochi/shell/modules/idle/Pill.qml");
+    let pill = daemon.dir.join("run/mochi/shell/modules/idle/Pill.json");
     assert_eq!(
         fs::read_link(&pill).unwrap(),
-        daemon.dir.join("plugins/echo/qml/overrides/idle/Pill.qml")
+        daemon
+            .dir
+            .join("plugins/echo/views/overrides/idle/Pill.json")
     );
 
     // `mochi ipc echo` lists the manifest's actions.

@@ -26,7 +26,6 @@ mod tour;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Args, Assets, BoxFuture, CallError,
     ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -39,7 +38,8 @@ use crate::color::{Color, Format};
 use crate::history::History;
 use mochi_core::compositor::capture::{self as screen, Frame};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Card", "Overlay", "Page", "Palette", "Picked", "Picking"];
 
 /// How long the control center, the launcher or the last color's card takes to
 /// go before the screen freezes, when the picker opens over one of them.
@@ -79,7 +79,7 @@ impl Module for Colors {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {
@@ -789,10 +789,7 @@ mod tests {
             (palette.kind.as_str(), palette.id.as_str()),
             ("widget", "palette")
         );
-        let view = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("qml")
-            .join(format!("{}.qml", palette.view));
-        assert!(view.is_file(), "{}", view.display());
+        assert!(VIEWS.contains(&palette.view.as_str()), "{}", palette.view);
     }
 
     #[test]

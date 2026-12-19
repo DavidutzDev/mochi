@@ -74,8 +74,8 @@ pub struct Override {
 /// How a plugin replaces a view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum How {
-    /// A file in its views' `overrides/<module>/`, linked over the
-    /// module's own: `<view>.json`, or `<view>.qml` for Quickshell.
+    /// `<view>.json` in its views' `overrides/<module>/`, linked into the
+    /// shell's `modules/<module>/`, where mochi-ui looks before its own.
     File(PathBuf),
     /// Its native crate's `override_view`, in a `mochi-ui` built with it.
     Native,
@@ -170,15 +170,7 @@ impl PluginModule {
                 let how = if self.manifest.native_override(&module, &view) {
                     How::Native
                 } else {
-                    // A declarative file, or QML from before mochi-ui.
-                    let dir = base.join(&module);
-                    let json = dir.join(format!("{view}.json"));
-                    let qml = dir.join(format!("{view}.qml"));
-                    How::File(if !json.is_file() && qml.is_file() {
-                        qml
-                    } else {
-                        json
-                    })
+                    How::File(base.join(&module).join(format!("{view}.json")))
                 };
                 Override { module, view, how }
             })

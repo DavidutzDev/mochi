@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 image.workspace = true
-include_dir.workspace = true
 libc.workspace = true
 mochi-compositor.workspace = true
 mochi-protocol.workspace = true

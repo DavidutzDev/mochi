@@ -25,7 +25,6 @@ mod tour;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivitySpec, ArgSpec, Assets, BoxFuture, ContributionSpec, Module, ModuleCommand,
     ModuleCtx, ModuleError, ModuleEvent, Priority, SamePriority,
@@ -37,7 +36,8 @@ use zbus::Connection;
 
 use crate::backlight::Backlight;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Card", "Osd"];
 
 const OSD_TIMEOUT: Duration = Duration::from_millis(1500);
 /// How often the backlights are read for changes made elsewhere.
@@ -87,7 +87,7 @@ impl Module for Brightness {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

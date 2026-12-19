@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Assets, BoxFuture, ContributionSpec, Module, ModuleCtx,
     ModuleError, ModuleEvent, Priority,
@@ -34,7 +33,8 @@ use serde_json::{Value, json};
 use tokio::io::AsyncBufReadExt;
 use tokio::sync::mpsc;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Field", "Notice"];
 
 #[derive(Debug, Default)]
 pub struct Lock;
@@ -143,7 +143,7 @@ impl Module for Lock {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {
@@ -425,7 +425,7 @@ struct Locker {
     states: std::collections::BTreeMap<String, Value>,
     /// Lines to the running lock's stdin.
     input: Option<mpsc::UnboundedSender<String>>,
-    /// The daemon's QML tree, which the renderer's views are copied from.
+    /// The daemon's shell directory, which plugins' view files are copied from.
     daemon_shell: Option<PathBuf>,
     /// The modules whose state is watched for the lock screen's widgets.
     watched: std::collections::BTreeSet<String>,

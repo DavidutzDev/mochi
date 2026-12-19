@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 futures-util.workspace = true
-include_dir.workspace = true
 mochi-core.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -1,7 +1,6 @@
 //! Runs the UI, `mochi-ui`, as a child process and restarts it when it
-//! exits. `mochid --ui` (or its old name, `--quickshell`) runs another
-//! program with the same command line instead, like Quickshell 0.3 with the
-//! QML shell, until that goes.
+//! exits. `mochid --ui` runs another program with the same command line
+//! instead, like a wrapper around mochi-ui.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -19,14 +18,6 @@ use tokio::sync::mpsc::UnboundedSender;
 /// The UI's executable, next to mochid's own or on the `PATH`.
 pub const UI_PROGRAM: &str = "mochi-ui";
 
-/// The Quickshell version pinned in flake.lock, for `--ui quickshell`. Bump
-/// both together.
-pub const QUICKSHELL_VERSION: &str = "0.3.1";
-
-/// Quickshell is before 1.0, so a minor release may break its QML API. Any
-/// patch release of the pinned minor version is accepted.
-const QUICKSHELL_SERIES: (u32, u32) = (0, 3);
-
 /// Giving up after this many exits inside `CRASH_WINDOW`.
 const MAX_CRASHES: usize = 5;
 const CRASH_WINDOW: Duration = Duration::from_secs(30);
@@ -39,8 +30,8 @@ pub struct UiCommand {
     /// [`chosen`](Self::chosen).
     pub program: OsString,
     /// Whether `program` is the one `mochid --ui` named. Then it runs even
-    /// with a host, which it gets as `MOCHI_UI_HOST`: a wrapper like
-    /// `tools/ui/as-quickshell.sh` execs that itself.
+    /// with a host, which it gets as `MOCHI_UI_HOST`, for a wrapper to run
+    /// itself.
     pub chosen: bool,
     pub shell_dir: PathBuf,
     pub socket: PathBuf,
@@ -128,8 +119,7 @@ impl Supervisor {
 
     /// Stops the UI and starts a fresh one at once, which reads the shell
     /// directory again and runs the plugins' host if that changed. mochi-ui
-    /// keeps a view it built while it shows, and Quickshell only finds a
-    /// directory's QML types when it starts.
+    /// keeps a view it built while it shows.
     pub fn reload(&self) {
         self.reloading.store(true, Ordering::SeqCst);
         self.signal(libc::SIGTERM);
@@ -156,7 +146,7 @@ impl Supervisor {
 }
 
 /// Returns an error unless `program --version` reports `mochi-ui` of this
-/// version, or Quickshell in `QUICKSHELL_SERIES`.
+/// version.
 pub fn check_version(program: &OsString) -> io::Result<()> {
     let output = Command::new(program)
         .arg("--version")
@@ -179,16 +169,8 @@ pub fn check_version(program: &OsString) -> io::Result<()> {
         UI_PROGRAM => Err(io::Error::other(format!(
             "{program} is mochi-ui {found}, mochid is {VERSION}: install both from the same release"
         ))),
-        "quickshell" if compatible(found) => Ok(()),
-        "quickshell" => {
-            let (major, minor) = QUICKSHELL_SERIES;
-            Err(io::Error::other(format!(
-                "quickshell {found} is installed, mochi's QML needs {major}.{minor}.x \
-                 and is tested against {QUICKSHELL_VERSION}"
-            )))
-        }
         _ => Err(io::Error::other(format!(
-            "{program} --version says neither mochi-ui nor quickshell: {}",
+            "{program} --version doesn't say mochi-ui: {}",
             text.lines().next().unwrap_or("nothing")
         ))),
     }
@@ -197,13 +179,6 @@ pub fn check_version(program: &OsString) -> io::Result<()> {
 /// The version `mochi-ui` must report: the daemon's, as the workspace has
 /// one version.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Whether a version such as `0.3.0` or `0.3.1-git` is in `QUICKSHELL_SERIES`.
-fn compatible(version: &str) -> bool {
-    let mut parts = version.split('.');
-    let mut number = || parts.next().and_then(|part| part.parse::<u32>().ok());
-    matches!((number(), number()), (Some(major), Some(minor)) if (major, minor) == QUICKSHELL_SERIES)
-}
 
 fn supervise(
     command: &UiCommand,
@@ -302,8 +277,8 @@ fn start(command: &UiCommand, program: &OsString) -> io::Result<Child> {
     process.spawn()
 }
 
-/// Sends the UI's log lines to tracing, keeping their level: mochi-ui and
-/// Quickshell both start a line with it.
+/// Sends the UI's log lines to tracing, keeping their level, which
+/// mochi-ui starts a line with.
 fn forward_logs(stream: Option<impl Read + Send + 'static>) {
     let Some(stream) = stream else { return };
     thread::spawn(move || {
@@ -341,23 +316,6 @@ mod tests {
         assert_eq!(command(true, Some("/state/mochi-ui")).current(), "mochi-ui");
     }
 
-    #[test]
-    fn accepts_any_patch_of_the_pinned_minor_version() {
-        assert!(compatible(QUICKSHELL_VERSION));
-        assert!(compatible("0.3.0"));
-        assert!(compatible("0.3.7-git"));
-    }
-
-    #[test]
-    fn rejects_other_minor_versions_and_garbage() {
-        assert!(!compatible("0.2.1"));
-        assert!(!compatible("0.4.0"));
-        assert!(!compatible("1.3.0"));
-        assert!(!compatible("0"));
-        assert!(!compatible("unknown"));
-        assert!(!compatible(""));
-    }
-
     /// A program that prints `version` for `--version`.
     fn fake(name: &str, version: &str) -> OsString {
         use std::os::unix::fs::PermissionsExt;
@@ -370,11 +328,10 @@ mod tests {
     }
 
     #[test]
-    fn takes_mochi_ui_of_this_version_or_quickshell_0_3() {
+    fn takes_mochi_ui_of_this_version_only() {
         assert!(check_version(&fake("same", &format!("mochi-ui {VERSION}"))).is_ok());
         assert!(check_version(&fake("old", "mochi-ui 0.0.1")).is_err());
-        assert!(check_version(&fake("stand-in", "quickshell 0.3.1 (mochi-ui stand-in)")).is_ok());
-        assert!(check_version(&fake("qs", "Quickshell 0.2.0")).is_err());
+        assert!(check_version(&fake("qs", "quickshell 0.3.1")).is_err());
         assert!(check_version(&fake("other", "something 1.0")).is_err());
         assert!(check_version(&"/nonexistent/mochi-ui".into()).is_err());
     }

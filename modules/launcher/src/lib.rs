@@ -40,7 +40,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, CallError, Contribution,
     ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -57,7 +56,8 @@ use crate::launch::Method;
 use crate::providers::{Engine, Item, Kind, Provider, ProviderSettings, Verb};
 use mochi_core::desktop::{self, App, Locale};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Launcher"];
 
 /// How long typing must pause before scripts are asked. Modules are asked
 /// at once: answering is cheap for them.
@@ -128,7 +128,7 @@ impl Module for Launcher {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {

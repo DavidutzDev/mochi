@@ -32,7 +32,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::compositor::Window;
 use mochi_core::quality::{self, Resolution};
 use mochi_core::{
@@ -50,7 +49,16 @@ use crate::crop::Rect;
 use crate::record::{Options, Recording, Target};
 use crate::takes::Takes;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &[
+    "Controls",
+    "Overlay",
+    "Page",
+    "Picker",
+    "Preview",
+    "Recording",
+    "RecordingWide",
+];
 
 const MODES: [&str; 4] = ["region", "window", "screen", "all"];
 const RESOLUTIONS: [&str; 5] = ["native", "480p", "720p", "1080p", "1440p"];
@@ -207,7 +215,7 @@ impl Module for Capture {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {

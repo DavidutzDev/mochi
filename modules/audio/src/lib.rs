@@ -29,7 +29,6 @@ mod tour;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, ContributionSpec, Module,
     ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -41,7 +40,8 @@ use tokio::sync::mpsc;
 use crate::meter::Peaks;
 use crate::pulse::{Command, Handle, Report, Snapshot, Target};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Card", "Page", "Panel"];
 
 /// The loudest a slider goes; past it, sound distorts.
 const LOUDEST: u32 = 300;
@@ -85,7 +85,7 @@ impl Module for Audio {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

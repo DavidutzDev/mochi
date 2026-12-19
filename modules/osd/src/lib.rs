@@ -27,7 +27,6 @@ mod tour;
 
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActivitySpec, Assets, BoxFuture, ContributionSpec, Module, ModuleCtx, ModuleError, ModuleEvent,
     Priority, SamePriority,
@@ -38,7 +37,8 @@ use tokio::sync::mpsc;
 
 use crate::notice::{Change, Notice, Tracker};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Device", "Layout", "Lock", "Microphone", "Volume"];
 
 /// Every OSD uses this key, so a new one replaces the one on screen.
 const KEY: &str = "osd";
@@ -92,7 +92,7 @@ impl Module for Osd {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {
