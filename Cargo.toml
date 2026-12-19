@@ -181,6 +181,38 @@ opt-level = 3
 [profile.dev.package.tiny-skia-path]
 opt-level = 3
 
+# mochi-ui runs all session, and every page of its code it has run counts
+# toward its memory. This profile gives it half the code of `release` (20 MB
+# of .text instead of 39 MB): one codegen unit with fat LTO, `opt-level =
+# "s"`, and no unwinding tables. Nothing in mochi-ui catches a panic, and
+# mochid restarts it when it exits. The crates that draw each frame keep
+# `opt-level = 3`, so the tour's island morphs take 6% fewer instructions
+# than with `release`. docs/gpui-port/reports/MEM-BINARY.md has the numbers.
+# Build it in a cargo run of its own, so features only the backend wants
+# (zbus on tokio) don't reach it:
+#   cargo build --profile release-ui -p mochi-ui
+# The packages do that. The backend and the tests keep `release`.
+[profile.release-ui]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+[profile.release-ui.package.gpui]
+opt-level = 3
+[profile.release-ui.package.gpui_renderer_wgpu]
+opt-level = 3
+[profile.release-ui.package.wgpu]
+opt-level = 3
+[profile.release-ui.package.wgpu-core]
+opt-level = 3
+[profile.release-ui.package.wgpu-hal]
+opt-level = 3
+[profile.release-ui.package.taffy]
+opt-level = 3
+[profile.release-ui.package.mochi-ui-kit]
+opt-level = 3
+
 # vendor/PATCHES.md lists every change to these copies. GPUI 0.3.0 uses two
 # library features still unstable in Rust 1.99:
 # `str::trim_prefix` in gpui-macros and gpui_platform_linux, and
