@@ -1,13 +1,14 @@
 # Patches to the vendored GPUI crates
 
 `vendor/` holds copies of the crates.io releases of `gpui` 0.3.0,
-`gpui-macros` 0.3.0 and `gpui_platform_linux` 0.3.0. The root `Cargo.toml`
-points `[patch.crates-io]` at them. A build outside this workspace that pulls
-`mochi-ui` (the plugin UI host, a plugin author's crate) has to repeat those
-`[patch]` entries.
+`gpui-macros` 0.3.0, `gpui_platform_linux` 0.3.0 and `gpui_renderer_wgpu`
+0.3.0. The root `Cargo.toml` points `[patch.crates-io]` at them. A build
+outside this workspace that pulls `mochi-ui` (the plugin UI host, a plugin
+author's crate) has to repeat those `[patch]` entries.
 
-Every change is small and adds methods only: no existing behavior changes
-unless a new method is called. Search for `Mochi` in `vendor/` to find them.
+Every change is small. All but patch 9 add methods only: no existing behavior
+changes unless a new method is called. Search for `Mochi` in `vendor/` to find
+them.
 
 ## Rust 1.99 toolchain
 
@@ -56,6 +57,23 @@ Drop these patches once the toolchain has both.
    emboldened Regular from 700). Checked with
    `crates/mochi-ui/examples/font_weights.rs` next to the same lines in
    Quickshell (`docs/gpui-port/reports/KIT.md`).
+
+## Memory: Vulkan before GL
+
+9. **`gpui_renderer_wgpu`: one backend at a time.** This is the one patch that
+   changes existing behavior. Upstream creates one wgpu instance with Vulkan
+   and GL. The GL backend opens EGL as soon as the instance exists, and
+   libglvnd then loads every EGL vendor: NVIDIA's, and Mesa's, which pulls in
+   libgallium and libLLVM. That happened even when Vulkan drew every frame.
+   `WgpuContext::instance_with_backends` is `instance` with a given set of
+   backends. `wgpu_renderer.rs` gains `create_context`, which tries a
+   Vulkan-only instance first and creates a GL-only instance only when no
+   Vulkan adapter can draw to the window. `WgpuRenderer::new` (the first
+   window) and `recover` (after a lost device) use it. Later windows reuse the
+   first window's instance, as before. Adapter order, the configuration test
+   and `GPUI_DEVICE_ID` are unchanged. The GL path is the same as upstream's:
+   the lock face falls back to GL on llvmpipe when lavapipe is missing, as
+   the W0-H spike found. Measured in `docs/gpui-port/reports/MEM-RENDER.md`.
 
 ## How they were tested
 
