@@ -35,8 +35,16 @@ const BUILTIN_DIR: &str = "builtin";
 /// Where the fonts go.
 const FONTS_DIR: &str = "fonts";
 
-/// The fonts `Theme` loads: the text font and the icon font.
-pub const FONT_FILES: [&str; 2] = ["InterVariable.ttf", "MaterialSymbolsRounded.ttf"];
+/// The fonts the UI loads: the text font and the icon font, and the static
+/// faces mochi-ui needs because it draws a variable font at its default
+/// instance only: Inter's weights and the filled icons. The same list as
+/// `mochi_ui_kit::symbol::FONT_FILES`.
+pub const FONT_FILES: [&str; 4] = [
+    "InterVariable.ttf",
+    "MaterialSymbolsRounded.ttf",
+    "MaterialSymbolsRoundedFilled.ttf",
+    "Inter.ttc",
+];
 
 /// Where packages put the fonts when `MOCHI_FONTS` doesn't say.
 const SYSTEM_FONTS: &str = "/usr/share/mochi/fonts";

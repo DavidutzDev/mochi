@@ -434,18 +434,26 @@ fn fallback() -> &'static Theme {
 /// startup, before any window opens.
 pub fn init(shell_dir: Option<&Path>, cx: &mut App) {
     let mut fonts = shell_dir.map(|dir| load_fonts(dir, cx)).unwrap_or_default();
-    // The static faces the shell folder lacks, from `MOCHI_FONTS` or the
-    // packages' share folder: Inter's weights (gpui draws a variable font at
-    // its default instance only) and the filled icons. This also tells
-    // `Symbol` which icon fonts there are.
-    crate::symbol::load_fonts(cx, None);
+    // Mochi's own fonts, from the shell folder first, then `MOCHI_FONTS` or
+    // the packages' share folder: Inter's weights (gpui draws a variable
+    // font at its default instance only) and the filled icons too. The lock
+    // face has only the shell folder: mochi-lock clears the environment.
+    // This also tells `Symbol` which icon fonts there are.
+    crate::symbol::load_fonts(cx, shell_dir);
     let names = cx.text_system().all_font_names();
     if names.iter().any(|name| name == "Inter") {
         fonts.inter = Some("Inter".into());
+    } else if fonts.inter.is_none() && names.iter().any(|name| name == "Inter Variable") {
+        fonts.inter = Some("Inter Variable".into());
     }
     if fonts.symbols.is_none() && names.iter().any(|name| name == crate::symbol::FAMILY) {
         fonts.symbols = Some(crate::symbol::FAMILY.into());
     }
+    log::info!(
+        "fonts: text {:?}, symbols {:?}",
+        fonts.inter.as_deref(),
+        fonts.symbols.as_deref()
+    );
     // Qt draws text with grayscale antialiasing on Wayland. gpui already
     // does on transparent windows; this makes opaque ones match.
     cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
@@ -553,8 +561,10 @@ pub fn set_tokens(tokens: Option<&protocol::Theme>, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// `<shell_dir>/fonts/*.ttf` and `*.otf`, added to the text system. mochid
-/// links the fonts Mochi's packages bring there (`crates/mochi-core/src/assets.rs`).
+/// `<shell_dir>/fonts/*.ttf` and `*.otf`, added to the text system, but for
+/// Mochi's own [`FONT_FILES`](crate::symbol::FONT_FILES), which
+/// `symbol::load_fonts` loads once. mochid links the fonts Mochi's packages
+/// bring there (`crates/mochi-core/src/assets.rs`).
 fn load_fonts(shell_dir: &Path, cx: &mut App) -> ShellFonts {
     let dir = shell_dir.join("fonts");
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -563,6 +573,12 @@ fn load_fonts(shell_dir: &Path, cx: &mut App) -> ShellFonts {
     };
     let mut files: Vec<_> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| crate::symbol::FONT_FILES.contains(&name))
+        })
         .filter(|path| {
             path.extension()
                 .and_then(|ext| ext.to_str())
@@ -613,11 +629,6 @@ fn load_fonts(shell_dir: &Path, cx: &mut App) -> ShellFonts {
         }
         log::debug!("loaded the font {} ({added:?})", path.display());
     }
-    log::info!(
-        "fonts: text {:?}, symbols {:?}",
-        fonts.inter.as_deref(),
-        fonts.symbols.as_deref()
-    );
     fonts
 }
 
