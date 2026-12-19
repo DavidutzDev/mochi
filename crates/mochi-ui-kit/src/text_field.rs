@@ -55,6 +55,7 @@ actions!(
         Enter,
         Submit,
         Escape,
+        InsertTab,
     ]
 );
 
@@ -101,6 +102,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-enter", Submit, context),
         KeyBinding::new("ctrl-shift-enter", Submit, context),
         KeyBinding::new("escape", Escape, context),
+        KeyBinding::new("tab", InsertTab, context),
     ]);
 }
 
@@ -623,6 +625,17 @@ impl TextField {
         cx.emit(TextEvent::Submit);
     }
 
+    /// Tab types a tab in an editable area, as a QML `TextEdit` with
+    /// `tabStopDistance` did. A single-line field lets it go on, so it
+    /// still moves the focus.
+    fn insert_tab(&mut self, _: &InsertTab, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.multiline || !self.editable() {
+            cx.propagate();
+            return;
+        }
+        self.insert(None, "\t", cx);
+    }
+
     fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(TextEvent::Escape);
     }
@@ -752,6 +765,7 @@ impl Render for TextField {
             .on_action(cx.listener(Self::enter))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::escape))
+            .on_action(cx.listener(Self::insert_tab))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_down))
             .child(TextElement { input: cx.entity() })
