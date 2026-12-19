@@ -30,6 +30,10 @@ pub const COMPONENTS: &[&str] = &[
     // U16: helper components the panel builds.
     "ColorPopover",
     "Option",
+    // U17: built by the panel's page view, as Panel.qml's Loaders do.
+    "About",
+    "Bento",
+    "Bubbles",
 ];
 
 pub fn register(reg: &mut Registry) {
