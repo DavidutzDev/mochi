@@ -3,7 +3,8 @@
 
 use mochi_ui_kit::Registry;
 
-/// A view crate's module id and its helper components, for `--coverage`.
+/// A view crate's module id and its helper components, the files that
+/// draw parts of views and aren't views the daemon names.
 #[derive(Debug, Clone, Copy)]
 pub struct ViewCrate {
     pub module: &'static str,

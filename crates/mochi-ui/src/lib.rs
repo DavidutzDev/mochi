@@ -1,9 +1,9 @@
 //! Mochi's interface, drawn with GPUI: the shell windows, the `mochi` module's
 //! own views and the command line. `mochi_ui::run` is also the entry point of
-//! a custom build with native plugin views (PLAN.md section 3).
+//! a custom build with native plugin views.
 //!
-//! mochid starts it as it started Quickshell: `--path <shell_dir>
-//! --no-color`, with `MOCHI_SOCKET` and `MOCHI_WATCH` in the environment.
+//! mochid starts it with `--path <shell_dir> --no-color`, and `MOCHI_SOCKET`
+//! and `MOCHI_WATCH` in the environment.
 //! mochi-lock starts it with `--lock-face` on its private display.
 
 use std::ffi::OsString;
@@ -39,17 +39,17 @@ pub mod views;
     about = "Mochi's interface, drawn with GPUI"
 )]
 struct Args {
-    /// The shell directory mochid writes: fonts, declarative views and plugin
-    /// views. Quickshell's flag of the same name.
+    /// The shell directory mochid writes: fonts, and plugins' declarative
+    /// views and overrides.
     #[arg(long, value_name = "DIR")]
     path: Option<PathBuf>,
 
-    /// Accepted for Quickshell's command line; the log never has color.
+    /// Accepted because mochid passes it; the log never has color.
     #[arg(long)]
     no_color: bool,
 
-    /// Print, by module, the QML views and whether a GPUI view is registered
-    /// for each, then exit. With a module id, only that module.
+    /// Print how many views this build draws, by module, then exit. With a
+    /// module id, list that module's views.
     #[arg(long, value_name = "MODULE", num_args = 0..=1, default_missing_value = "")]
     coverage: Option<String>,
 
@@ -196,7 +196,7 @@ fn log_daemon(cx: &mut gpui::App) {
 /// that host other views (control center, tour) can reach them.
 pub use mochi_ui_kit::registry::{Views, build_view};
 
-/// Log to stderr, level first, as mochid's supervisor reads Quickshell's log:
+/// Log to stderr, level first, as mochid's supervisor reads the UI's log:
 /// `WARN ...`, `ERROR ...`. `RUST_LOG` filters; the default is `info`. gpui's
 /// own `log` records go through the same subscriber.
 fn init_logging() {

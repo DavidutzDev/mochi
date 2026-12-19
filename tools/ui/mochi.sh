@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# tools/ui/mochi.sh NAME qml    run target/debug/mochid with Quickshell in session NAME
-# tools/ui/mochi.sh NAME gpui   ... with mochi-ui, mochid's default: the one
-#                               next to it, or the plugins' host
+# tools/ui/mochi.sh NAME gpui   run target/debug/mochid in session NAME, with
+#                               mochi-ui next to it, or the plugins' host
 # tools/ui/mochi.sh NAME stop   stop the mochid this script started
 #
 # mochid runs with --no-dev, isolated in the session's scratch directories.
@@ -22,12 +21,8 @@ if [ "$mode" = stop ]; then
     exit 0
 fi
 case $mode in
-    qml) ui=(--ui "$(command -v quickshell)") ;;
-    gpui)
-        [ -x "$ROOT/target/debug/mochi-ui" ] || die "build mochi-ui first"
-        ui=()
-        ;;
-    *) die "usage: mochi.sh NAME qml|gpui|stop [mochid args...]" ;;
+    gpui) [ -x "$ROOT/target/debug/mochi-ui" ] || die "build mochi-ui first" ;;
+    *) die "usage: mochi.sh NAME gpui|stop [mochid args...]" ;;
 esac
 [ -x "$ROOT/target/debug/mochid" ] || die "build mochid first"
 
@@ -38,12 +33,11 @@ env -i \
     PATH="$PATH" HOME="$HOME" LANG="${LANG:-C.UTF-8}" \
     LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" MOCHI_FONTS="${MOCHI_FONTS:-}" \
     RUST_LOG="${RUST_LOG:-info}" ${MOCHI_UI_TRACE:+MOCHI_UI_TRACE="$MOCHI_UI_TRACE"} \
-    MOCHI_UI="$ROOT/target/debug/mochi-ui" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" SWAYSOCK="$SWAYSOCK" \
     XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
     XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
     DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-    setsid "$ROOT/target/debug/mochid" --no-dev "${ui[@]}" "$@" \
+    setsid "$ROOT/target/debug/mochid" --no-dev "$@" \
     >"$dir/mochid.log" 2>&1 </dev/null &
 pid=$!
 echo "$pid" >"$dir/mochid.pid"

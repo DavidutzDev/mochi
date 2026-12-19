@@ -1,7 +1,6 @@
-//! Every drawn control of the kit on one layer-shell window, laid out like
-//! `gallery.qml` beside it, for comparing the two renderers on headless
-//! Sway: `crates/mochi-ui-kit/examples/gallery.sh` runs both and takes the
-//! screenshots.
+//! Every drawn control of the kit on one layer-shell window, for checking
+//! them on headless Sway: `crates/mochi-ui-kit/examples/gallery.sh` runs it
+//! and takes the screenshot.
 //!
 //! `cargo run -p mochi-ui-kit --example gallery [OUTPUT]` opens it on the
 //! output named OUTPUT (default HEADLESS-1).

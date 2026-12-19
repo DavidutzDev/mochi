@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/ui/fake.sh NAME start                 a stand-in daemon for session NAME
-# tools/ui/fake.sh NAME ui qml|gpui           (re)start that renderer on it
+# tools/ui/fake.sh NAME ui gpui               (re)start mochi-ui on it
 # tools/ui/fake.sh NAME show [--modal] MODULE VIEW [PAYLOAD_JSON] [OUTPUT]
 #                                             present a view on OUTPUT (HEADLESS-1);
 #                                             --modal gives it the keyboard, like
@@ -11,8 +11,8 @@
 # tools/ui/fake.sh NAME stop                  stop the renderer and the daemon
 #
 # For views no module shows in a headless session, such as a Caps Lock
-# notice. Stop the session's mochid first (tools/ui/mochi.sh NAME stop): both
-# renderers draw on the same outputs. The renderer reads the shell folder
+# notice. Stop the session's mochid first (tools/ui/mochi.sh NAME stop): its
+# mochi-ui draws on the same outputs. The renderer reads the shell folder
 # mochid wrote, so run mochid once in the session before. The renderer's
 # log is /tmp/mg-NAME/fake/ui.log, and what it sends is in daemon.log.
 set -euo pipefail
@@ -58,12 +58,11 @@ case $cmd in
         shell=$XDG_RUNTIME_DIR/mochi/shell
         [ -d "$shell" ] || die "no shell folder in $shell: run mochid once in the session"
         case $mode in
-            qml) program=(quickshell) ;;
             gpui)
                 [ -x "$ROOT/target/debug/mochi-ui" ] || die "build mochi-ui first"
                 program=("$ROOT/target/debug/mochi-ui")
                 ;;
-            *) die "usage: fake.sh NAME ui qml|gpui" ;;
+            *) die "usage: fake.sh NAME ui gpui" ;;
         esac
         stop_pidfile "$fake/ui.pid" --no-color
         env -i \

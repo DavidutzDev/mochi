@@ -3,7 +3,7 @@
 #
 # Screenshot session NAME's OUTPUT (default HEADLESS-1) with grim. A relative
 # FILE goes under /tmp/mg-shots/, and .png is added when missing:
-#   tools/ui/shot.sh w0g idle/pill-qml   ->  /tmp/mg-shots/idle/pill-qml.png
+#   tools/ui/shot.sh w0g idle/pill       ->  /tmp/mg-shots/idle/pill.png
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 need_dev_shell "$@"
