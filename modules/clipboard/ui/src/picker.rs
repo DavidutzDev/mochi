@@ -9,7 +9,6 @@
 //! The entry helpers (`Entry`, `ago`, `headline`, `heading`, `subtitle`)
 //! are shared with `Page.qml`'s port.
 
-use std::path::PathBuf;
 use std::time::Instant;
 
 use gpui::prelude::FluentBuilder as _;
@@ -24,6 +23,7 @@ use mochi_ui_kit::edge_light::edge_light;
 use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::scroll::scroll_area;
 use mochi_ui_kit::symbol::symbol;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
 use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload};
 use serde::Deserialize;
@@ -140,7 +140,8 @@ pub(crate) fn leading(entry: &Entry, cx: &App) -> AnyElement {
     let base = div().size_full();
     if entry.is_image() {
         base.child(
-            img(PathBuf::from(entry.file()))
+            // design: Picker.qml's and Page.qml's 40 pixel leading square
+            img(thumbnail(entry.file(), 40., 40.))
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .with_loading(square)
@@ -210,6 +211,8 @@ const ROW_HEIGHT: f32 = 56.;
 const HEADING_HEIGHT: f32 = 26.;
 const WIDTH: f32 = 880.;
 const LIST_WIDTH: f32 = 440.;
+/// The most the side pane can be across: what the list leaves.
+const PANE_WIDTH: f32 = WIDTH - LIST_WIDTH;
 
 pub(crate) struct Picker {
     payload: Payload,
@@ -522,10 +525,12 @@ impl Render for Picker {
 
             let current = self.current().cloned();
             let pane_content: AnyElement = match current {
-                Some(entry) if entry.is_image() => img(PathBuf::from(entry.file()))
-                    .size_full()
-                    .object_fit(ObjectFit::Contain)
-                    .into_any_element(),
+                Some(entry) if entry.is_image() => {
+                    img(thumbnail(entry.file(), PANE_WIDTH, height).contain())
+                        .size_full()
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element()
+                }
                 Some(_) => scroll_area("pane")
                     .track(&self.pane)
                     .size_full()
