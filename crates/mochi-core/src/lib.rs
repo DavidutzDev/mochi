@@ -1,6 +1,6 @@
 //! The daemon's building blocks: the module API, the arbiter that decides
 //! what the island shows, action argument parsing, configuration, the QML
-//! asset writer, the Quickshell supervisor, the desktop entries of
+//! asset writer, the UI supervisor, the desktop entries of
 //! installed apps, sounds, and time zones for clocks.
 //!
 //! The UI's core QML lives in this crate's `qml/` directory; see [`QML`].

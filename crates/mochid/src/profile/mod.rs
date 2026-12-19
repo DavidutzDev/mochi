@@ -96,8 +96,10 @@ impl<F: Future + Unpin> Future for Timed<F> {
 #[serde(rename_all = "snake_case")]
 pub enum Group {
     Mochid,
+    /// The UI, mochi-ui (or Quickshell with `--ui`). Still `quickshell` in
+    /// the profile's JSON, which the dev panel reads.
     Quickshell,
-    /// What mochid or Quickshell started, like nvidia-smi or curl.
+    /// What mochid or the UI started, like nvidia-smi or curl.
     Helpers,
 }
 
@@ -107,7 +109,7 @@ impl Group {
     fn of(pid: u32, comm: &str, root: u32) -> Self {
         if pid == root {
             Group::Mochid
-        } else if comm.contains("quickshell") {
+        } else if comm.contains("mochi-ui") || comm.contains("quickshell") {
             Group::Quickshell
         } else {
             Group::Helpers

@@ -17,17 +17,25 @@ use mochi_protocol::{API, Activity, Bubble, ClientMessage, DaemonMessage, Role};
 const BINARY: &str = env!("CARGO_BIN_EXE_mochid");
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Stands in for Quickshell: answers `--version` like the pinned release,
+/// Stands in for mochi-ui: answers `--version` with mochid's version,
 /// records each start, then waits until killed. It never connects, so tests
 /// can play the UI themselves.
-const FAKE_QUICKSHELL: &str = r#"#!/bin/sh
+const FAKE_UI: &str = r#"#!/bin/sh
 if [ "$1" = "--version" ]; then
-    echo "Quickshell 0.3.1 (revision test, distributed by tests)"
+    echo "mochi-ui VERSION"
     exit 0
 fi
 echo "$$ $MOCHI_SOCKET" >> "$(dirname "$0")/starts"
 exec sleep 3600
 "#;
+
+/// The mochi-ui cargo built next to this mochid, for tests with the real UI.
+pub fn stock_ui() -> String {
+    Path::new(BINARY)
+        .with_file_name("mochi-ui")
+        .to_string_lossy()
+        .into_owned()
+}
 
 pub struct Daemon {
     pub dir: PathBuf,
@@ -36,14 +44,14 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts `mochid` with a fake Quickshell and waits for its socket.
+    /// Starts `mochid` with a fake UI and waits for its socket.
     pub fn start(name: &str, modules: &str) -> Self {
         Self::start_with(name, modules, None)
     }
 
-    /// Like `start`, with a real Quickshell when `quickshell` is given.
-    pub fn start_with(name: &str, modules: &str, quickshell: Option<&str>) -> Self {
-        Self::start_prepared(name, modules, quickshell, |_, _| {})
+    /// Like `start`, with a real UI program when `ui` is given.
+    pub fn start_with(name: &str, modules: &str, ui: Option<&str>) -> Self {
+        Self::start_prepared(name, modules, ui, |_, _| {})
     }
 
     /// Like `start_with`, with `prepare` setting up the scratch directory
@@ -51,19 +59,20 @@ impl Daemon {
     pub fn start_prepared(
         name: &str,
         modules: &str,
-        quickshell: Option<&str>,
+        ui: Option<&str>,
         prepare: impl FnOnce(&Path, &mut Command),
     ) -> Self {
         let dir = std::env::temp_dir().join(format!("mochid-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("run")).unwrap();
 
-        let quickshell_is_real = quickshell.is_some();
-        let quickshell = match quickshell {
+        let ui_is_real = ui.is_some();
+        let ui = match ui {
             Some(program) => PathBuf::from(program),
             None => {
-                let fake = dir.join("quickshell");
-                fs::write(&fake, FAKE_QUICKSHELL).unwrap();
+                let fake = dir.join("mochi-ui");
+                let script = FAKE_UI.replace("VERSION", env!("CARGO_PKG_VERSION"));
+                fs::write(&fake, script).unwrap();
                 fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
                 fake
             }
@@ -74,8 +83,8 @@ impl Daemon {
         command
             // As an installed shell runs, also in a debug build.
             .arg("--no-dev")
-            .arg("--quickshell")
-            .arg(&quickshell)
+            .arg("--ui")
+            .arg(&ui)
             // Private runtime, config, data and state dirs, so a daemon
             // already running in the session and the user's files don't
             // matter, and the tests never write to them.
@@ -87,9 +96,9 @@ impl Daemon {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);
-        if quickshell_is_real {
+        if ui_is_real {
             // The private XDG_RUNTIME_DIR hides the compositor's socket, so
-            // point Quickshell at it directly.
+            // point the UI at it directly.
             let runtime = std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR is set");
             let display = std::env::var_os("WAYLAND_DISPLAY").expect("a Wayland session");
             command.env("WAYLAND_DISPLAY", Path::new(&runtime).join(display));
@@ -111,8 +120,8 @@ impl Daemon {
         Client::connect(&self.socket, role)
     }
 
-    /// The pid and `MOCHI_SOCKET` of every fake Quickshell started so far.
-    pub fn quickshell_starts(&self) -> Vec<(u32, String)> {
+    /// The pid and `MOCHI_SOCKET` of every fake UI started so far.
+    pub fn ui_starts(&self) -> Vec<(u32, String)> {
         fs::read_to_string(self.dir.join("starts"))
             .unwrap_or_default()
             .lines()

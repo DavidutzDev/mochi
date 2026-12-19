@@ -16,8 +16,8 @@ use mochi_protocol::Role;
 fn second(first: &Daemon, name: &str, dev: bool) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_mochid"));
     command
-        .args(["--modules", "idle", "--quickshell"])
-        .arg(first.dir.join("quickshell"))
+        .args(["--modules", "idle", "--ui"])
+        .arg(first.dir.join("mochi-ui"))
         .arg("--runtime-dir")
         .arg(first.dir.join(name))
         .env("XDG_RUNTIME_DIR", first.dir.join("run"))
@@ -68,7 +68,7 @@ fn a_dev_daemon_takes_over_until_it_stops() {
     assert!(first.running(), "the first daemon exited\n{}", first.log());
     let first_shells = |first: &Daemon| {
         first
-            .quickshell_starts()
+            .ui_starts()
             .iter()
             .filter(|(_, socket)| *socket == first.socket.display().to_string())
             .count()

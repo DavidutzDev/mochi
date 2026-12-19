@@ -389,14 +389,14 @@ impl ModuleCommand {
         self.caller
     }
 
-    /// Notes that the shell sent it: the Quickshell mochid started.
+    /// Notes that the shell sent it: the UI mochid started.
     #[must_use]
     pub fn from_shell(mut self, shell: bool) -> Self {
         self.shell = shell;
         self
     }
 
-    /// Whether the shell sent it: the Quickshell mochid started, so what
+    /// Whether the shell sent it: the UI mochid started, so what
     /// the user did on the island, not another program of theirs running
     /// `mochi ipc`. Saying hello as the UI isn't enough.
     pub fn is_from_shell(&self) -> bool {

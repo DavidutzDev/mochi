@@ -33,7 +33,7 @@ use crate::settings::{self, Store};
 /// The module that shows the settings panel, which hears about changes.
 const SETTINGS: &str = "settings";
 
-/// How long a new Quickshell process gets to say hello.
+/// How long a new UI process gets to say hello.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long modules get to finish when the daemon stops.
 const SHUTDOWN: Duration = Duration::from_secs(2);
@@ -86,7 +86,7 @@ pub struct Inputs {
 struct Client {
     sender: UnboundedSender<DaemonMessage>,
     role: Option<Role>,
-    /// For a UI that isn't the Quickshell mochid started, the process that
+    /// For a UI that isn't the UI mochid started, the process that
     /// said hello: the island answers no password prompt from it.
     foreign: Option<Option<u32>>,
 }
@@ -124,7 +124,7 @@ pub struct Daemon {
     runner: Runner,
     /// Attached once the shell is written; `None` only during startup.
     supervisor: Option<Supervisor>,
-    /// The modules whose views the running Quickshell has.
+    /// The modules whose views the running UI has.
     shell: Vec<&'static str>,
     /// The builtin views plugins replace, by module: file name and the
     /// plugin's file.
@@ -311,8 +311,8 @@ impl Daemon {
             .map(|module| module.as_ref())
             .collect();
         self.runner.write_shell(&views, &overrides)?;
-        // A module new to the shell needs a fresh Quickshell to find its
-        // views' types, and so do new overrides and a plugin's new files.
+        // A module new to the shell needs the UI to read its
+        // views again, and so do new overrides and a plugin's new files.
         // At startup none runs yet.
         let added = wanted.iter().any(|id| !self.shell.contains(id));
         let reload = added || updated || overrides != self.overrides;
@@ -569,7 +569,7 @@ impl Daemon {
                 .handshake_deadline
                 .is_some_and(|deadline| deadline <= now)
             {
-                tracing::warn!("quickshell never said hello, restarting it");
+                tracing::warn!("the UI never said hello, restarting it");
                 self.handshake_deadline = None;
                 if let Some(supervisor) = &self.supervisor {
                     supervisor.restart();
@@ -924,7 +924,7 @@ impl Daemon {
                 connection = id,
                 ?pid,
                 ?shell,
-                "a UI connected that isn't the Quickshell mochid started: the island can't answer password prompts from it"
+                "a UI connected that isn't the UI mochid started: the island can't answer password prompts from it"
             );
         }
         self.reply(
@@ -1575,7 +1575,7 @@ impl Daemon {
 
     /// Has the UI read the shell directory again. A running one reloads in
     /// place, keeping its windows, and says hello again; one that doesn't
-    /// within the handshake's time, or none at all, gets a fresh Quickshell.
+    /// within the handshake's time, or none at all, gets a fresh one.
     fn reload_ui(&mut self) {
         if self.ui_connected() {
             tracing::info!("reloading the UI for new views");
@@ -1587,7 +1587,7 @@ impl Daemon {
     }
 
     /// Why the island can't answer password prompts, if a UI connection
-    /// isn't the Quickshell mochid started.
+    /// isn't the UI mochid started.
     fn foreign_ui(&self) -> Option<String> {
         let foreign = self.clients.values().find_map(|client| client.foreign)?;
         let who = foreign.map_or_else(
@@ -1595,7 +1595,7 @@ impl Daemon {
             |pid| format!("process {pid}"),
         );
         Some(format!(
-            "{who} connected as the UI, but isn't the Quickshell mochid started"
+            "{who} connected as the UI, but isn't the UI mochid started"
         ))
     }
 

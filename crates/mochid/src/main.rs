@@ -1,5 +1,5 @@
 //! The Mochi daemon. It owns all state, runs the modules, decides what the
-//! island shows, and keeps the Quickshell UI running.
+//! island shows, and keeps the UI, mochi-ui, running.
 
 mod appearance;
 mod bento;
@@ -35,8 +35,8 @@ use crate::settings::Store;
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Args {
-    /// Dev mode, the default of a debug build like `cargo run`: link the QML
-    /// to the source tree instead of copying it, so edits hot-reload, and
+    /// Dev mode, the default of a debug build like `cargo run`: link the view
+    /// files to the source tree instead of copying them, so edits reload, and
     /// take over from the shell already running, which starts again when
     /// this one stops. A bubble shows the revision. Release builds, like the
     /// packages, never run it.
@@ -61,9 +61,11 @@ struct Args {
     #[arg(long, value_name = "DIR")]
     runtime_dir: Option<PathBuf>,
 
-    /// The Quickshell executable.
-    #[arg(long, value_name = "PATH", default_value = "quickshell")]
-    quickshell: OsString,
+    /// Run this UI program instead of the mochi-ui next to mochid (or on
+    /// the PATH). It gets mochi-ui's command line, and `--version` must
+    /// say mochi-ui of this version, or Quickshell 0.3 for the QML shell.
+    #[arg(long, value_name = "PATH", alias = "quickshell")]
+    ui: Option<OsString>,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -326,7 +328,9 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
         }
     };
 
-    supervisor::check_version(&args.quickshell)?;
+    let chosen = args.ui.is_some();
+    let program = args.ui.unwrap_or_else(supervisor::default_program);
+    supervisor::check_version(&program)?;
 
     let (connection_sender, connections) = mpsc::unbounded_channel();
     let (request_sender, requests) = mpsc::unbounded_channel();
@@ -361,7 +365,8 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
     ipc::accept_all(listener, connection_sender);
     daemon.attach(Supervisor::spawn(
         UiCommand {
-            program: args.quickshell,
+            program,
+            chosen,
             shell_dir,
             socket: socket.clone(),
             watch: dev,

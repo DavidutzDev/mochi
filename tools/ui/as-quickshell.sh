@@ -1,6 +1,7 @@
 #!/bin/sh
-# Stands in for Quickshell so an unchanged mochid runs mochi-ui:
+# Stood in for Quickshell so mochid from before the cutover ran mochi-ui:
 #   mochid --quickshell tools/ui/as-quickshell.sh
+# mochid now starts mochi-ui itself; this stays for older checkouts.
 # mochid checks `--version` for Quickshell 0.3.x, then starts the program with
 # `--path <shell_dir> --no-color`. exec keeps the PID mochid started, so it
 # doesn't take mochi-ui for a foreign UI.

@@ -1,4 +1,4 @@
-//! End-to-end tests of `mochid` without a screen: a fake Quickshell keeps the
+//! End-to-end tests of `mochid` without a screen: a fake mochi-ui keeps the
 //! supervisor busy, and the tests connect as the UI and the CLI themselves.
 
 mod common;
@@ -403,39 +403,39 @@ fn status_and_actions_describe_the_daemon() {
 }
 
 #[test]
-fn quickshell_gets_the_socket_and_is_restarted_without_a_hello() {
+fn the_ui_gets_the_socket_and_is_restarted_without_a_hello() {
     let daemon = Daemon::start("handshake", "idle");
     daemon.wait_for(
-        || !daemon.quickshell_starts().is_empty(),
-        "quickshell to start",
+        || !daemon.ui_starts().is_empty(),
+        "the UI to start",
     );
 
-    let starts = daemon.quickshell_starts();
+    let starts = daemon.ui_starts();
     assert_eq!(starts[0].1, daemon.socket.display().to_string());
 
     // The fake never says hello, so after the 5s handshake timeout the daemon
     // kills it and starts another.
     thread::sleep(Duration::from_secs(5) + Duration::from_millis(800));
-    let starts = daemon.quickshell_starts();
+    let starts = daemon.ui_starts();
     assert!(starts.len() >= 2, "{starts:?}\n{}", daemon.log());
     assert!(
         !process_exists(starts[0].0),
-        "the first quickshell still runs"
+        "the first UI still runs"
     );
 }
 
 #[test]
-fn sigterm_stops_quickshell_and_removes_the_socket() {
+fn sigterm_stops_the_ui_and_removes_the_socket() {
     let mut daemon = Daemon::start("shutdown", "idle");
     daemon.wait_for(
-        || !daemon.quickshell_starts().is_empty(),
-        "quickshell to start",
+        || !daemon.ui_starts().is_empty(),
+        "the UI to start",
     );
-    let (pid, _) = daemon.quickshell_starts()[0].clone();
+    let (pid, _) = daemon.ui_starts()[0].clone();
 
     assert!(daemon.terminate().success(), "{}", daemon.log());
     assert!(!daemon.socket.exists());
-    daemon.wait_for(|| !process_exists(pid), "quickshell to exit");
+    daemon.wait_for(|| !process_exists(pid), "the UI to exit");
 }
 
 #[test]
@@ -475,10 +475,9 @@ fn a_module_turned_on_reloads_the_views_in_place() {
     let mut ui = daemon.client(Role::Ui);
     let mut ctl = daemon.client(Role::Ctl);
     ui.wait_for_view("idle", "Pill");
-    daemon.wait_for(|| daemon.quickshell_starts().len() == 1, "quickshell");
+    daemon.wait_for(|| daemon.ui_starts().len() == 1, "the UI");
 
-    // A new module: the UI reloads its views itself, and Quickshell keeps
-    // running.
+    // A new module: the UI reloads its views itself, and keeps running.
     std::fs::write(&config, "modules = [\"idle\", \"demo\"]\n").unwrap();
     ctl.send(&ClientMessage::Reload);
     assert_eq!(ctl.recv(), DaemonMessage::Ok);
@@ -491,9 +490,9 @@ fn a_module_turned_on_reloads_the_views_in_place() {
     let mut ui = daemon.client(Role::Ui);
     ui.wait_for_view("idle", "Pill");
     thread::sleep(Duration::from_secs(6));
-    assert_eq!(daemon.quickshell_starts().len(), 1, "{}", daemon.log());
+    assert_eq!(daemon.ui_starts().len(), 1, "{}", daemon.log());
 
-    // A UI that never comes back from the reload gets a fresh Quickshell.
+    // A UI that never comes back from the reload gets a fresh one.
     std::fs::write(&config, "modules = [\"idle\", \"demo\", \"osd\"]\n").unwrap();
     ctl.send(&ClientMessage::Reload);
     assert_eq!(ctl.recv(), DaemonMessage::Ok);
@@ -503,8 +502,8 @@ fn a_module_turned_on_reloads_the_views_in_place() {
         }
     }
     daemon.wait_long(
-        || daemon.quickshell_starts().len() == 2,
-        "a fresh quickshell",
+        || daemon.ui_starts().len() == 2,
+        "a fresh UI",
         Duration::from_secs(10),
     );
 }

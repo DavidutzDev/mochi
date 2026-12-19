@@ -2,9 +2,9 @@
 //! own views and the command line. `mochi_ui::run` is also the entry point of
 //! a custom build with native plugin views (PLAN.md section 3).
 //!
-//! The command line is Quickshell's, so `mochid --quickshell` can start it
-//! unchanged: `--path <shell_dir> --no-color`, with `MOCHI_SOCKET` and
-//! `MOCHI_WATCH` in the environment.
+//! mochid starts it as it started Quickshell: `--path <shell_dir>
+//! --no-color`, with `MOCHI_SOCKET` and `MOCHI_WATCH` in the environment.
+//! mochi-lock starts it with `--lock-face` on its private display.
 
 use std::ffi::OsString;
 use std::path::PathBuf;

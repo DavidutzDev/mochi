@@ -109,7 +109,7 @@ enum Command {
         args: Vec<String>,
     },
     /// Check what Mochi needs around it: the daemon, the config,
-    /// Quickshell, the fonts, the compositor's protocols, the portals and
+    /// mochi-ui, the fonts, the compositor's protocols, the portals and
     /// the programs modules and plugins run. Says what to install or
     /// change, and fails when something is broken.
     ///
@@ -121,7 +121,7 @@ enum Command {
     },
     /// Record what Mochi costs for a while, and write a report.
     ///
-    /// mochid reads the CPU, memory and wake-ups of itself, Quickshell and
+    /// mochid reads the CPU, memory and wake-ups of itself, mochi-ui and
     /// the programs they start, the frames each window of the shell draws,
     /// and samples its own stacks for a flame graph. The report is one HTML
     /// file in `~/.local/state/mochi/profiles`, to open in a browser or send

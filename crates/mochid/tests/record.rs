@@ -1,4 +1,4 @@
-//! Runs `mochid` with the real Quickshell in the current Wayland session,
+//! Runs `mochid` with the real mochi-ui in the current Wayland session,
 //! walks the island through the arbiter's rules and records it.
 //!
 //! It draws on your screen, so it only runs on request, from the dev shell:
@@ -30,9 +30,9 @@ const RECORD_SIZE: (i64, i64) = (640, 640);
 #[test]
 #[ignore = "draws on the screen and records it; run with --ignored"]
 fn record_the_island() {
-    let daemon = Daemon::start_with("record", "idle,demo", Some("quickshell"));
+    let daemon = Daemon::start_with("record", "idle,demo", Some(&common::stock_ui()));
     let mut ctl = daemon.client(Role::Ctl);
-    daemon.wait_for(|| ui_connected(&mut ctl), "Quickshell to connect");
+    daemon.wait_for(|| ui_connected(&mut ctl), "mochi-ui to connect");
 
     // A second UI connection sees every `present` the real one gets, and can
     // send clicks without moving the pointer.

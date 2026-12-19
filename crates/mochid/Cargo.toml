@@ -1,6 +1,6 @@
 [package]
 name = "mochid"
-description = "The Mochi daemon: owns state and supervises the Quickshell UI"
+description = "The Mochi daemon: owns state and supervises the UI, mochi-ui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

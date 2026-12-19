@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/ui/mochi.sh NAME qml    run target/debug/mochid with Quickshell in session NAME
-# tools/ui/mochi.sh NAME gpui   ... with mochi-ui, through as-quickshell.sh
+# tools/ui/mochi.sh NAME gpui   ... with mochi-ui, mochid's default: the one
+#                               next to it, or the plugins' host
 # tools/ui/mochi.sh NAME stop   stop the mochid this script started
 #
 # mochid runs with --no-dev, isolated in the session's scratch directories.
@@ -21,10 +22,10 @@ if [ "$mode" = stop ]; then
     exit 0
 fi
 case $mode in
-    qml) ui=(--quickshell "$(command -v quickshell)") ;;
+    qml) ui=(--ui "$(command -v quickshell)") ;;
     gpui)
         [ -x "$ROOT/target/debug/mochi-ui" ] || die "build mochi-ui first"
-        ui=(--quickshell "$UI_TOOLS/as-quickshell.sh")
+        ui=()
         ;;
     *) die "usage: mochi.sh NAME qml|gpui|stop [mochid args...]" ;;
 esac

@@ -121,7 +121,7 @@ pub async fn run(config_file: &Path) -> anyhow::Result<bool> {
         .push(format!("Mochi {}", env!("CARGO_PKG_VERSION")));
     daemon(&mut report);
     let config = config(&mut report, config_file);
-    quickshell(&mut report);
+    ui(&mut report);
     fonts(&mut report);
     compositor(&mut report);
     portals(&mut report).await;
@@ -170,13 +170,13 @@ fn daemon(report: &mut Report) {
             if let Some(why) = status.foreign_ui {
                 report.warn(
                     format!("The island can't answer password prompts: {why}"),
-                    "Let mochid start Quickshell; a program given to `--quickshell` has to exec it.",
+                    "Let mochid start mochi-ui; a program given to `--ui` has to exec it.",
                 );
             }
         }
         Ok(status) => report.fail(
             format!("mochid {} runs, but the UI isn't connected", status.version),
-            "Quickshell isn't up: `journalctl --user -u mochid` says why.",
+            "mochi-ui isn't up: `journalctl --user -u mochid` says why.",
         ),
         Err(_) => report.warn(
             "mochid isn't running",
@@ -230,14 +230,16 @@ fn config(report: &mut Report, config_file: &Path) -> Option<mochi_core::Config>
     }
 }
 
-fn quickshell(report: &mut Report) {
-    report.section("Quickshell");
-    let program: OsString = "quickshell".into();
+/// The mochi-ui mochid starts without `--ui`, and the software Vulkan
+/// driver the lock screen draws with.
+fn ui(report: &mut Report) {
+    report.section("Interface");
+    let program: OsString = mochi_core::supervisor::default_program();
     match mochi_core::supervisor::check_version(&program) {
-        Ok(()) => report.ok(format!("quickshell {}", version(&program))),
+        Ok(()) => report.ok(format!("mochi-ui {}", version(&program))),
         Err(error) => report.fail(
             error.to_string(),
-            "Install Quickshell 0.3: the Nix and Arch packages bring it.",
+            "Install mochi-ui with mochid: Mochi's packages put it next to mochid.",
         ),
     }
 }

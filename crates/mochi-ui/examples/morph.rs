@@ -2,7 +2,7 @@
 //! morph between them can be recorded and timed against Quickshell before the
 //! demo views are ported. Run it in place of mochi-ui:
 //!
-//!   MOCHI_UI=target/debug/examples/morph mochid --quickshell tools/ui/as-quickshell.sh
+//!   mochid --ui target/debug/examples/morph
 
 use std::process::ExitCode;
 
