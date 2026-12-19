@@ -3,7 +3,7 @@
 #
 #   packaging/release/archive.sh <bin-dir> <out-dir>
 #
-# <bin-dir> holds `mochi`, `mochid` and `mochi-lock`. The archive, mochi-<arch>-linux.tar.gz,
+# <bin-dir> holds `mochi`, `mochid`, `mochi-lock` and `mochi-ui`. The archive, mochi-<arch>-linux.tar.gz,
 # unpacks to mochi-<version>/ with the binaries, the fonts the shell loads,
 # the systemd unit, the mochi:// link handler, shell completions, the
 # licenses and install.sh. Its name has no version, so
@@ -24,6 +24,9 @@ trap 'rm -rf "$stage"' EXIT
 dir="$stage/mochi-$version"
 
 # The fonts, pinned: Inter for text, Material Symbols Rounded for icons.
+# mochi-ui draws a variable font at its default instance only, so it also
+# gets Inter's static weights, Inter.ttc, and the filled icons as a static
+# font made with fontTools, when Python has it.
 inter_url=https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
 inter_sha=9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e
 symbols_commit=bd8cb85bd4bad964fe6918f79665bb40c3a8efef
@@ -43,7 +46,7 @@ mkdir -p "$dir/bin" "$dir/share/mochi/fonts" "$dir/share/applications" \
     "$dir/share/bash-completion/completions" "$dir/share/fish/vendor_completions.d" \
     "$dir/share/zsh/site-functions"
 
-install -m755 "$bin/mochi" "$bin/mochid" "$bin/mochi-lock" "$dir/bin/"
+install -m755 "$bin/mochi" "$bin/mochid" "$bin/mochi-lock" "$bin/mochi-ui" "$dir/bin/"
 install -Dm644 "$root/packaging/pam/mochi" "$dir/share/mochi/pam.d/mochi"
 install -m644 "$root/systemd/mochid.service" "$dir/lib/systemd/user/"
 install -m644 "$root/share/applications/mochi-links.desktop" "$dir/share/applications/"
@@ -52,10 +55,16 @@ install -m644 "$root/LICENSE" "$root/README.md" "$root/CHANGELOG.md" "$dir/"
 echo "$version" >"$dir/VERSION"
 
 fetch "$stage/inter.zip" "$inter_url" "$inter_sha"
-unzip -q -o -j "$stage/inter.zip" InterVariable.ttf LICENSE.txt -d "$stage"
-install -m644 "$stage/InterVariable.ttf" "$dir/share/mochi/fonts/"
+unzip -q -o -j "$stage/inter.zip" InterVariable.ttf Inter.ttc LICENSE.txt -d "$stage"
+install -m644 "$stage/InterVariable.ttf" "$stage/Inter.ttc" "$dir/share/mochi/fonts/"
 install -m644 "$stage/LICENSE.txt" "$dir/share/licenses/mochi/Inter-OFL.txt"
 fetch "$dir/share/mochi/fonts/MaterialSymbolsRounded.ttf" "$symbols_url" "$symbols_sha"
+if python3 -c 'import fontTools' 2>/dev/null; then
+    python3 "$root/packaging/nix/fonts-filled.py" "$dir/share/mochi/fonts/MaterialSymbolsRounded.ttf" \
+        "$dir/share/mochi/fonts/MaterialSymbolsRoundedFilled.ttf"
+else
+    echo "archive.sh: no fontTools for python3, so no filled icons: mochi-ui draws them outlined" >&2
+fi
 fetch "$dir/share/licenses/mochi/MaterialSymbols-Apache-2.0.txt" "$symbols_license"
 
 "$bin/mochi" completions bash >"$dir/share/bash-completion/completions/mochi"

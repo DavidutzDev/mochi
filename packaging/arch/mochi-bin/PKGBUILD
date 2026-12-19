@@ -10,9 +10,11 @@ pkgdesc='A desktop shell built around a central island (prebuilt)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/DavidutzDev/mochi'
 license=('MIT')
-# mochid refuses to start with a Quickshell outside 0.3.x; see
-# QUICKSHELL_SERIES in crates/mochi-core/src/supervisor.rs.
-depends=('glibc' 'libgcc' 'libpulse' 'pam' 'libxkbcommon' 'quickshell' 'gpu-screen-recorder' 'sh')
+# mochi-ui draws through Vulkan, and loads Wayland's client library and
+# fontconfig at run time. The lock screen draws on the CPU with lavapipe,
+# vulkan-swrast.
+depends=('glibc' 'libgcc' 'libpulse' 'pam' 'libxkbcommon' 'gpu-screen-recorder' 'sh'
+         'wayland' 'vulkan-icd-loader' 'vulkan-swrast' 'fontconfig' 'freetype2')
 backup=('etc/pam.d/mochi')
 optdepends=(
   'wl-clipboard: copy screenshots'
@@ -32,11 +34,12 @@ sha256sums_aarch64=('18402a62d34909c5299cc3af26b1a2febd4caefce2a897047303a0c9144
 
 package() {
   cd "mochi-$pkgver"
-  install -Dm755 bin/mochid bin/mochi bin/mochi-lock -t "$pkgdir/usr/bin/"
+  install -Dm755 bin/mochid bin/mochi bin/mochi-lock bin/mochi-ui -t "$pkgdir/usr/bin/"
   install -Dm644 share/mochi/pam.d/mochi -t "$pkgdir/etc/pam.d/"
   install -Dm644 lib/systemd/user/mochid.service -t "$pkgdir/usr/lib/systemd/user/"
   install -Dm644 share/applications/mochi-links.desktop -t "$pkgdir/usr/share/applications/"
-  # The fonts the shell loads: Inter and the icons, from the release.
+  # The fonts the shell loads: Inter, its static weights and the icons,
+  # outlined and filled, from the release.
   install -Dm644 share/mochi/fonts/* -t "$pkgdir/usr/share/mochi/fonts/"
   install -Dm644 LICENSE share/licenses/mochi/* -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 share/bash-completion/completions/mochi -t "$pkgdir/usr/share/bash-completion/completions/"

@@ -8,16 +8,21 @@ pkgdesc='A desktop shell built around a central island (latest commit)'
 arch=('x86_64')
 url='https://github.com/DavidutzDev/mochi'
 license=('MIT')
-# mochid refuses to start with a Quickshell outside 0.3.x; see
-# QUICKSHELL_SERIES in crates/mochi-core/src/supervisor.rs.
-depends=('glibc' 'libgcc' 'libpulse' 'pam' 'libxkbcommon' 'quickshell' 'gpu-screen-recorder' 'sh' 'inter-font')
+# mochi-ui draws through Vulkan, and loads Wayland's client library and
+# fontconfig at run time. The lock screen draws on the CPU with lavapipe,
+# vulkan-swrast.
+depends=('glibc' 'libgcc' 'libpulse' 'pam' 'libxkbcommon' 'gpu-screen-recorder' 'sh' 'inter-font'
+         'wayland' 'vulkan-icd-loader' 'vulkan-swrast' 'fontconfig' 'freetype2')
 backup=('etc/pam.d/mochi')
-makedepends=('cargo' 'git')
+makedepends=('cargo' 'git' 'python-fonttools')
 # makepkg builds C with GCC's LTO by default, which leaves zstd's objects
 # as GCC bitcode the Rust linker can't read.
 # package() strips the binaries itself: mochid keeps its function names,
 # for `mochi profile`'s flame graph.
 options=('!lto' '!strip')
+# The tests compile the QML views, which `mochid --ui quickshell` still
+# draws until they go.
+checkdepends=('quickshell')
 optdepends=(
   'wl-clipboard: copy screenshots'
   'satty: edit screenshots'
@@ -48,6 +53,10 @@ build() {
   export CARGO_TARGET_DIR=target
   # The demo module is for working on Mochi; the tests below drive it.
   cargo build --frozen --release --no-default-features
+  # mochi-ui draws a variable font at its default instance only, so the
+  # filled icons get a static font of their own.
+  python packaging/nix/fonts-filled.py "$srcdir/MaterialSymbolsRounded.ttf" \
+    target/MaterialSymbolsRoundedFilled.ttf
 }
 
 check() {
@@ -59,15 +68,19 @@ check() {
 
 package() {
   cd "$_pkgname"
-  install -Dm755 target/release/mochid target/release/mochi target/release/mochi-lock -t "$pkgdir/usr/bin/"
-  strip --strip-all "$pkgdir/usr/bin/mochi" "$pkgdir/usr/bin/mochi-lock"
+  install -Dm755 target/release/mochid target/release/mochi target/release/mochi-lock \
+    target/release/mochi-ui -t "$pkgdir/usr/bin/"
+  strip --strip-all "$pkgdir/usr/bin/mochi" "$pkgdir/usr/bin/mochi-lock" "$pkgdir/usr/bin/mochi-ui"
   strip --strip-debug "$pkgdir/usr/bin/mochid"
   install -Dm644 packaging/pam/mochi -t "$pkgdir/etc/pam.d/"
   install -Dm644 systemd/mochid.service -t "$pkgdir/usr/lib/systemd/user/"
   install -Dm644 share/applications/mochi-links.desktop -t "$pkgdir/usr/share/applications/"
-  # The fonts the shell loads: Inter from inter-font, and the icons.
-  install -Dm644 "$srcdir/MaterialSymbolsRounded.ttf" -t "$pkgdir/usr/share/mochi/fonts/"
+  # The fonts the shell loads: Inter from inter-font, its static weights
+  # too, and the icons, outlined and filled.
+  install -Dm644 "$srcdir/MaterialSymbolsRounded.ttf" target/MaterialSymbolsRoundedFilled.ttf \
+    -t "$pkgdir/usr/share/mochi/fonts/"
   ln -s /usr/share/fonts/inter/InterVariable.ttf "$pkgdir/usr/share/mochi/fonts/InterVariable.ttf"
+  ln -s /usr/share/fonts/inter/Inter.ttc "$pkgdir/usr/share/mochi/fonts/Inter.ttc"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   target/release/mochi completions bash | install -Dm644 /dev/stdin "$pkgdir/usr/share/bash-completion/completions/mochi"
   target/release/mochi completions fish | install -Dm644 /dev/stdin "$pkgdir/usr/share/fish/vendor_completions.d/mochi.fish"

@@ -139,7 +139,8 @@ if [ -n "$source" ]; then
     say "Building Mochi $ref from source…"
     git clone --quiet --depth 1 --branch "$ref" "$repo" "$work/src" ||
         fail "can't clone $repo at $ref"
-    (cd "$work/src" && cargo build --release --locked --no-default-features -p mochid -p mochi) ||
+    (cd "$work/src" && cargo build --release --locked --no-default-features \
+        -p mochid -p mochi -p mochi-lock -p mochi-ui) ||
         fail "the build failed"
     archive=$(sh "$work/src/packaging/release/archive.sh" "$work/src/target/release" "$work/dist" | tail -1)
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$work/src/Cargo.toml" | head -1)
