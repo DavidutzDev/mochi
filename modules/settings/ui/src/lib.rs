@@ -20,7 +20,12 @@ pub const MODULE: &str = "settings";
 
 /// QML files that are helper components, not views the daemon names.
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &[
+    // U17: built by the panel's page view, as Panel.qml's Loaders do.
+    "About",
+    "Bento",
+    "Bubbles",
+];
 
 pub fn register(reg: &mut Registry) {
     about::register(reg);
