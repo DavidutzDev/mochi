@@ -581,8 +581,7 @@ fn unconnected() -> &'static Daemon {
 }
 
 /// Connect to the daemon at `socket` (`$MOCHI_SOCKET`) and keep the
-/// [`Daemon`] global current. Without a socket the UI stays unconnected, as
-/// Quickshell's does.
+/// [`Daemon`] global current. Without a socket the UI stays unconnected.
 pub fn connect(socket: Option<&Path>, cx: &mut App) {
     let mut daemon = Daemon::default();
     daemon.signals.session = Some(cx.new(|_| Signal));

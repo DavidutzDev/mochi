@@ -1,7 +1,7 @@
 //! The screens' pixels, exactly: every output copied once through
 //! `wlr-screencopy-unstable-v1` into a shared memory file, on a Wayland
 //! connection of its own. The colors module's picker reads a pixel from
-//! them, since what Quickshell draws is scaled to logical pixels and never
+//! them, since what mochi-ui draws is scaled to logical pixels and never
 //! holds the screen's own bytes under fractional scaling; the lock screen
 //! blurs them into its background.
 
@@ -23,7 +23,7 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 /// One output's pixels, as the compositor drew them.
 #[derive(Debug)]
 pub struct Frame {
-    /// The connector, like `DP-3`: what Quickshell calls the screen.
+    /// The connector, like `DP-3`: what mochi-ui calls the screen.
     pub output: String,
     /// The buffer's size. A rotated output's buffer is on its side.
     width: u32,
