@@ -13,6 +13,7 @@
 //! size (20 to 48); here it is always 24, which makes strokes a little
 //! thicker under 24 px and thinner over it.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -80,8 +81,8 @@ pub fn load_fonts(cx: &mut App, shell_dir: Option<&FsPath>) -> Vec<PathBuf> {
         let Some(path) = dirs.iter().map(|dir| dir.join(name)).find(|p| p.is_file()) else {
             continue;
         };
-        match std::fs::read(&path) {
-            Ok(bytes) => match cx.text_system().add_fonts(vec![bytes.into()]) {
+        match map_font(&path) {
+            Ok(bytes) => match cx.text_system().add_fonts(vec![bytes]) {
                 Ok(()) => loaded.push(path),
                 Err(error) => log::warn!("could not load {}: {error}", path.display()),
             },
@@ -98,6 +99,25 @@ pub fn load_fonts(cx: &mut App, shell_dir: Option<&FsPath>) -> Vec<PathBuf> {
     }
     cx.set_global(fonts);
     loaded
+}
+
+/// A font file's bytes, mapped rather than read: the pages stay the file's,
+/// shared with every process that maps it, and only those text touches are
+/// resident. Read into memory when it can't be mapped. GPUI keeps every font
+/// for the life of the process, so the mapping is never unmapped.
+fn map_font(path: &FsPath) -> std::io::Result<Cow<'static, [u8]>> {
+    let file = std::fs::File::open(path)?;
+    // SAFETY: these are package files, which package managers replace by
+    // renaming a new file over them, never by rewriting them in place. A
+    // file truncated while mapped would fault, as fontdb's own mapped system
+    // fonts would.
+    match unsafe { memmap2::Mmap::map(&file) } {
+        Ok(map) => {
+            let map: &'static memmap2::Mmap = Box::leak(Box::new(map));
+            Ok(Cow::Borrowed(&map[..]))
+        }
+        Err(_) => std::fs::read(path).map(Cow::Owned),
+    }
 }
 
 /// Mochi's names in Material Symbols.

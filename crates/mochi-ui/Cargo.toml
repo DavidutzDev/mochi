@@ -21,6 +21,7 @@ clap.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+gpui_platform_linux.workspace = true
 image.workspace = true
 log.workspace = true
 mochi-protocol.workspace = true

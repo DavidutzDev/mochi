@@ -29,6 +29,7 @@ mod island_window;
 mod lock_face;
 mod mochi_views;
 mod overlay;
+mod process;
 mod screen_window;
 mod shell;
 pub mod views;
@@ -108,6 +109,8 @@ pub fn run_with(
 ) -> ExitCode {
     // SAFETY: `run` is what `main` calls first; no other thread exists yet.
     unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
+    // SAFETY: the same.
+    unsafe { process::limit() };
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         // --help and --version land here too, with exit code 0.
@@ -180,8 +183,9 @@ fn print_schema() {
     );
 }
 
-/// Log what the daemon says: the session at info, the island and bubbles at
-/// debug (`RUST_LOG=debug`).
+/// Log what the daemon says: its hello at info; the session, the island and
+/// bubbles at debug (`RUST_LOG=debug`), since the session changes with almost
+/// every message.
 fn log_daemon(cx: &mut gpui::App) {
     use mochi_ui_kit::daemon::{Daemon, DaemonEvent, DaemonExt as _};
     Daemon::subscribe(cx, |event, _| {
@@ -190,7 +194,7 @@ fn log_daemon(cx: &mut gpui::App) {
         }
     })
     .detach();
-    Daemon::observe_session(cx, |cx| log::info!("daemon: {}", cx.daemon().summary())).detach();
+    Daemon::observe_session(cx, |cx| log::debug!("daemon: {}", cx.daemon().summary())).detach();
     Daemon::observe_activity("", cx, |cx| {
         log::debug!("daemon: {}", cx.daemon().summary())
     })

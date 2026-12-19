@@ -5,7 +5,12 @@ use calloop::{
 };
 use gpui_util::ResultExt;
 
-use std::{mem::MaybeUninit, thread, time::Duration};
+use std::{
+    mem::MaybeUninit,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::Duration,
+};
 
 use gpui::{
     PlatformDispatcher, Priority, PriorityQueueReceiver, PriorityQueueSender, RunnableVariant,
@@ -27,11 +32,30 @@ pub(crate) struct LinuxDispatcher {
 
 const MIN_THREADS: usize = 2;
 
+/// Mochi: the most background threads a dispatcher starts; 0, the default,
+/// is one per core. See vendor/PATCHES.md.
+static MAX_BACKGROUND_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Mochi: platforms made after this call start at most `count` background
+/// threads (never fewer than 2) instead of one per core. 0 goes back to one
+/// per core.
+pub fn set_max_background_threads(count: usize) {
+    MAX_BACKGROUND_THREADS.store(count, Ordering::Relaxed);
+}
+
+fn background_thread_count() -> usize {
+    let cores = std::thread::available_parallelism().map_or(MIN_THREADS, |i| i.get());
+    let count = match MAX_BACKGROUND_THREADS.load(Ordering::Relaxed) {
+        0 => cores,
+        max => cores.min(max),
+    };
+    count.max(MIN_THREADS)
+}
+
 impl LinuxDispatcher {
     pub fn new(main_sender: PriorityQueueCalloopSender<RunnableVariant>) -> Self {
         let (background_sender, background_receiver) = PriorityQueueReceiver::new();
-        let thread_count =
-            std::thread::available_parallelism().map_or(MIN_THREADS, |i| i.get().max(MIN_THREADS));
+        let thread_count = background_thread_count();
 
         let mut background_threads = (0..thread_count)
             .map(|i| {

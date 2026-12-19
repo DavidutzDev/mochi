@@ -75,6 +75,16 @@ Drop these patches once the toolchain has both.
    the lock face falls back to GL on llvmpipe when lavapipe is missing, as
    the W0-H spike found. Measured in `docs/gpui-port/reports/MEM-RENDER.md`.
 
+## Fewer threads
+
+10. **`gpui_platform_linux::set_max_background_threads(usize)`.**
+    `linux/dispatcher.rs` starts one background thread per core. A count set
+    before the platform is made caps that (never under the existing minimum
+    of 2); 0, the default, keeps one per core. mochi-ui sets 4
+    (`crates/mochi-ui/src/process.rs`). Checked by the thread names of a
+    running mochi-ui: `Worker-0` to `Worker-3`
+    (`docs/gpui-port/reports/MEM-THREADS.md`).
+
 ## How they were tested
 
 `crates/mochi-ui/examples/vendor_patches.rs` on headless Sway 1.12 with two
