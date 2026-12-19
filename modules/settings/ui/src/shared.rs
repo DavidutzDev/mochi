@@ -201,13 +201,6 @@ pub(crate) struct Sent {
     pub text: String,
 }
 
-/// `settings set <path> <json>`, as every row sends a value.
-#[allow(dead_code)] // for Option.qml (U16)
-pub(crate) fn set(path: &str, value: &Value, cx: &App) {
-    cx.daemon()
-        .command("settings", "set", [path.to_owned(), value.to_string()]);
-}
-
 // The panel's menus.
 
 /// Which menu the panel draws: QML's `popupKind`.

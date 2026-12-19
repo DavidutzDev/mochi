@@ -536,7 +536,7 @@ fn entry(color: Color, settings: &Settings) -> Value {
         .collect();
     json!({
         "color": color.id(),
-        "swatch": color.qml(),
+        "swatch": color.swatch(),
         "text": color.format(settings.format, settings.uppercase),
         "formats": formats,
     })
