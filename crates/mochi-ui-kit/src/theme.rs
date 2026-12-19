@@ -129,6 +129,10 @@ pub struct Theme {
     pub font_family: SharedString,
     /// The clocks.
     pub display_family: SharedString,
+    /// Code and commands: the installed family fontconfig's `monospace`
+    /// names, which is what QML's `font.family: "monospace"` drew (gpui
+    /// doesn't resolve generic names). Found once, by [`init`].
+    pub mono_family: SharedString,
     /// Whether the Material Symbols font loaded. Without it, symbols are drawn.
     pub has_symbols: bool,
     /// The symbol font's family, empty without it.
@@ -263,6 +267,7 @@ impl Theme {
 
             font_family,
             display_family,
+            mono_family: MONOSPACE.into(),
             has_symbols: fonts.symbols.is_some(),
             symbol_family: fonts.symbols.clone().unwrap_or_default(),
             text_caption: size(text.caption),
@@ -448,7 +453,47 @@ pub fn init(shell_dir: Option<&Path>, cx: &mut App) {
         cx.text_system()
             .set_font_weight_map(inter.clone(), Some(qt_weight));
     }
-    cx.set_global(Theme::new(None, fonts));
+    let mono_family = mono_family(cx);
+    log::info!("monospace: {mono_family}");
+    cx.set_global(Theme {
+        mono_family,
+        ..Theme::new(None, fonts)
+    });
+}
+
+/// The generic name, which gpui only draws when a font is called that.
+const MONOSPACE: &str = "monospace";
+
+/// The family fontconfig gives for `monospace` (`fc-match`), when gpui has
+/// it; else the first of a few usual ones that is installed; else any
+/// family with "Mono" in its name.
+fn mono_family(cx: &mut App) -> SharedString {
+    const USUAL: [&str; 6] = [
+        "DejaVu Sans Mono",
+        "Noto Sans Mono",
+        "Liberation Mono",
+        "JetBrains Mono",
+        "Source Code Pro",
+        "Cascadia Mono",
+    ];
+    let matched = std::process::Command::new("fc-match")
+        .args(["--format", "%{family[0]}", MONOSPACE])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|family| family.trim().to_owned())
+        .filter(|family| !family.is_empty());
+    matched
+        .iter()
+        .map(String::as_str)
+        .chain(USUAL)
+        .find(|family| Fonts::has(family, cx))
+        .map(|family| SharedString::from(family.to_owned()))
+        .or_else(|| Fonts::search("mono", cx).into_iter().next())
+        .unwrap_or_else(|| MONOSPACE.into())
 }
 
 /// Blend text the way Qt does on Wayland: linear coverage, no gamma
@@ -498,7 +543,11 @@ pub fn qt_weight(weight: FontWeight) -> FontWeight {
 /// animations follow reduced motion.
 pub fn set_tokens(tokens: Option<&protocol::Theme>, cx: &mut App) {
     let fonts = cx.theme().fonts.clone();
-    let theme = Theme::new(tokens, fonts);
+    let mono_family = cx.theme().mono_family.clone();
+    let theme = Theme {
+        mono_family,
+        ..Theme::new(tokens, fonts)
+    };
     cx.set_reduce_motion(theme.reduced_motion);
     cx.set_global(theme);
     cx.refresh_windows();
