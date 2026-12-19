@@ -2,17 +2,12 @@
 //! with one `Component` per tab: the current one is built when it's picked
 //! and dropped when another is, and gets the clock module's state (and
 //! Today the weather module's) as it changes.
-//!
-//! Calendar, Focus and Stopwatch belong to unit U10b. Until their views
-//! land, [`Tabs`] shows a "not ported" marker for them in debug builds, as
-//! the registry does for a missing view; see [`Tabs::build`] for where they
-//! go.
 
 use gpui::{
-    AnyView, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    AnyView, AppContext as _, Context, Entity, IntoElement, Render, SharedString, Styled as _,
+    Subscription, Window, div,
 };
-use mochi_ui_kit::{ActiveTheme as _, Value, payload};
+use mochi_ui_kit::{Value, payload};
 
 use crate::state::{Clock, Weather};
 use crate::today::{Today, TodayEvent};
@@ -34,8 +29,9 @@ pub(crate) struct Inputs {
 enum Built {
     Today(Entity<Today>),
     World(Entity<World>),
-    /// A tab another unit ports.
-    Other(AnyView),
+    Calendar(Entity<crate::calendar::Calendar>),
+    Focus(Entity<crate::focus::Focus>),
+    Stopwatch(Entity<crate::stopwatch::Stopwatch>),
 }
 
 /// A view that hosts the tabs.
@@ -103,8 +99,17 @@ impl Tabs {
                 world.update(cx, |world, cx| world.update(&inputs.state, window, cx));
                 world.clone().into()
             }
-            Some(Built::Other(view)) => view.clone(),
-            None => cx.new(|_| Pending("Today".into())).into(),
+            Some(Built::Calendar(calendar)) => {
+                calendar.update(cx, |calendar, cx| calendar.update(&inputs.state, cx));
+                calendar.clone().into()
+            }
+            Some(Built::Stopwatch(stopwatch)) => {
+                stopwatch.update(cx, |stopwatch, cx| stopwatch.update(&inputs.state, cx));
+                stopwatch.clone().into()
+            }
+            Some(Built::Focus(focus)) => focus.clone().into(),
+            // Built just above.
+            None => cx.new(|_| Blank).into(),
         }
     }
 
@@ -119,12 +124,18 @@ impl Tabs {
         self._events = None;
         match tab {
             "world" => Built::World(cx.new(|cx| World::new(&inputs.state, window, cx))),
-            // U10b's tabs. Each gets the clock module's state; Calendar
-            // also `adding` (`self.adding`), and Focus nothing. Replace the
-            // marker with the view's entity, like World's above.
-            "calendar" => Built::Other(cx.new(|_| Pending("Calendar".into())).into()),
-            "timer" => Built::Other(cx.new(|_| Pending("Focus".into())).into()),
-            "stopwatch" => Built::Other(cx.new(|_| Pending("Stopwatch".into())).into()),
+            // Each gets the clock module's state; Calendar also `adding`,
+            // and Focus nothing.
+            "calendar" => {
+                let adding = self.adding;
+                Built::Calendar(
+                    cx.new(|cx| crate::calendar::Calendar::new(&inputs.state, adding, window, cx)),
+                )
+            }
+            "timer" => Built::Focus(cx.new(|cx| crate::focus::Focus::new(window, cx))),
+            "stopwatch" => {
+                Built::Stopwatch(cx.new(|cx| crate::stopwatch::Stopwatch::new(&inputs.state, cx)))
+            }
             _ => {
                 let today = cx.new(|cx| {
                     Today::new(clock.clone(), inputs.weather.clone(), inputs.weather_on, cx)
@@ -146,28 +157,12 @@ impl Tabs {
     }
 }
 
-/// A tab not ported yet: its name in debug builds, as the registry's
-/// placeholder; nothing in release builds.
-struct Pending(SharedString);
+/// Nothing: what would show before a tab is built, which never outlasts
+/// the line that builds it.
+struct Blank;
 
-impl Render for Pending {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme();
-        let root = div().size_full();
-        if cfg!(debug_assertions) {
-            root.flex().items_center().justify_center().child(
-                // design: a debug-only marker, like the registry's
-                div()
-                    .px(px(8.))
-                    .py(px(4.))
-                    .bg(gpui::rgba(0x80202aee))
-                    .text_color(gpui::white())
-                    .text_size(px(12.))
-                    .font_family(t.font_family.clone())
-                    .child(format!("not ported: clock/{}", self.0)),
-            )
-        } else {
-            root
-        }
+impl Render for Blank {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full()
     }
 }
