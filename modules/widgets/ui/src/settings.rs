@@ -58,7 +58,13 @@ pub(crate) fn js_text(value: &Value) -> String {
         Value::String(text) => text.clone(),
         Value::Array(items) => items
             .iter()
-            .map(|item| if item.is_null() { String::new() } else { js_text(item) })
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_text(item)
+                }
+            })
             .collect::<Vec<_>>()
             .join(","),
         Value::Object(_) => "[object Object]".into(),
@@ -123,7 +129,11 @@ pub(crate) fn zone_query(text: &str, focused: bool, zones: &[Zone]) -> String {
     let whole = zones
         .iter()
         .any(|zone| zone.value.to_lowercase() == typed.to_lowercase());
-    if focused && !whole { typed } else { String::new() }
+    if focused && !whole {
+        typed
+    } else {
+        String::new()
+    }
 }
 
 /// Stand-in for `Place.onScreen` (U18's `place.rs`): the anchor and offsets
@@ -146,7 +156,11 @@ pub(crate) fn on_screen(widget: &Placed, cell: f64, width: f64, height: f64) -> 
 
 /// Where the card goes beside a frame: right of it when it fits, else left
 /// and on screen; down to the frame's top, kept 12 pixels inside.
-pub(crate) fn card_origin(frame: Bounds<Pixels>, card: (f32, f32), desktop: (f32, f32)) -> (f32, f32) {
+pub(crate) fn card_origin(
+    frame: Bounds<Pixels>,
+    card: (f32, f32),
+    desktop: (f32, f32),
+) -> (f32, f32) {
     let gap = 12.; // design: Settings.qml's distance from the widget and the edges
     let (width, height) = card;
     let right = f32::from(frame.origin.x) + f32::from(frame.size.width) + gap;
@@ -156,7 +170,9 @@ pub(crate) fn card_origin(frame: Bounds<Pixels>, card: (f32, f32), desktop: (f32
     } else {
         left.max(0.)
     };
-    let y = f32::from(frame.origin.y).min(desktop.1 - height - gap).max(gap);
+    let y = f32::from(frame.origin.y)
+        .min(desktop.1 - height - gap)
+        .max(gap);
     (x, y)
 }
 
@@ -316,7 +332,13 @@ impl Settings {
         cx.daemon().command(
             MODULE,
             "move",
-            [id.clone(), output.to_owned(), anchor, x.to_string(), y.to_string()],
+            [
+                id.clone(),
+                output.to_owned(),
+                anchor,
+                x.to_string(),
+                y.to_string(),
+            ],
         );
         cx.daemon()
             .command(MODULE, "edit", ["on".to_owned(), output.to_owned(), id]);
@@ -357,7 +379,11 @@ impl Settings {
                 let input = self.make_input(&field.name, zoned, window, cx);
                 self.inputs.push(input);
             }
-            let Some(input) = self.inputs.iter_mut().find(|input| input.name == field.name) else {
+            let Some(input) = self
+                .inputs
+                .iter_mut()
+                .find(|input| input.name == field.name)
+            else {
                 continue;
             };
             if let Some(picker) = &input.zones {
@@ -430,7 +456,13 @@ impl Settings {
         self.inputs.iter().find(|input| input.name == name)
     }
 
-    fn on_field(&mut self, name: &str, event: TextEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_field(
+        &mut self,
+        name: &str,
+        event: TextEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(input) = self.input(name) else {
             return;
         };
@@ -447,7 +479,9 @@ impl Settings {
             // Enter takes the zone marked, or saves.
             TextEvent::Submit => {
                 let taken = picker.is_some_and(|picker| {
-                    picker.update(cx, |picker, cx| !picker.rows().is_empty() && picker.accept(cx))
+                    picker.update(cx, |picker, cx| {
+                        !picker.rows().is_empty() && picker.accept(cx)
+                    })
                 });
                 if !taken {
                     self.commit(name, cx);
@@ -545,7 +579,9 @@ impl Settings {
             .variants
             .iter()
             .find(|variant| Some(&variant.id) == widget.variant.as_ref());
-        let description = variant.map(|variant| variant.description.clone()).unwrap_or_default();
+        let description = variant
+            .map(|variant| variant.description.clone())
+            .unwrap_or_default();
         let chips = spec.variants.iter().map(|look| {
             let chosen = variant.is_some_and(|variant| variant.id == look.id);
             let id = widget.id.clone();
@@ -571,11 +607,24 @@ impl Settings {
             .flex_col()
             .gap(t.space_small)
             .child(div().w_full().flex().child(label("look", &description, t)))
-            .child(div().w_full().flex().flex_wrap().gap(t.space_small).children(chips))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .gap(t.space_small)
+                    .children(chips),
+            )
             .into_any_element()
     }
 
-    fn field(&self, widget: &Placed, setting: &Setting, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn field(
+        &self,
+        widget: &Placed,
+        setting: &Setting,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme().clone();
         let value = value_of(widget, setting).clone();
         let current = js_text(&value);
@@ -585,8 +634,11 @@ impl Settings {
         let bool_kind = setting.kind == "bool";
         let toggle = bool_kind.then(|| {
             let setter = setter.clone();
-            switch(SharedString::from(format!("widget-switch-{}", setting.name)), value == Value::Bool(true))
-                .on_toggle(move |on, _, cx| setter(on.to_string(), cx))
+            switch(
+                SharedString::from(format!("widget-switch-{}", setting.name)),
+                value == Value::Bool(true),
+            )
+            .on_toggle(move |on, _, cx| setter(on.to_string(), cx))
         });
         let mut column = div()
             .flex_none()
@@ -616,11 +668,15 @@ impl Settings {
                 .map(|choice| SegmentOption::new(choice.clone(), choice.clone()))
                 .collect();
             column = column.child(
-                segmented(SharedString::from(format!("widget-choice-{}", setting.name)), options, current.clone())
-                    .keyboard(true)
-                    .w_full()
-                    .h(px(34.)) // design: Settings.qml's segment height
-                    .on_pick(move |value, _, cx| setter(value.to_owned(), cx)),
+                segmented(
+                    SharedString::from(format!("widget-choice-{}", setting.name)),
+                    options,
+                    current.clone(),
+                )
+                .keyboard(true)
+                .w_full()
+                .h(px(34.)) // design: Settings.qml's segment height
+                .on_pick(move |value, _, cx| setter(value.to_owned(), cx)),
             );
         } else if choice {
             // More than a row of segments holds: chips that wrap, the
@@ -643,7 +699,14 @@ impl Settings {
                     },
                 )
             });
-            column = column.child(div().w_full().flex().flex_wrap().gap(t.space_tiny).children(chips));
+            column = column.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .gap(t.space_tiny)
+                    .children(chips),
+            );
         }
         if let Some(input) = self.input(&setting.name) {
             let focused = input.field.read(cx).is_focused(window);
@@ -668,7 +731,13 @@ impl Settings {
         column.into_any_element()
     }
 
-    fn monitors(&self, widget: &Placed, screens: Vec<Screen>, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn monitors(
+        &self,
+        widget: &Placed,
+        screens: Vec<Screen>,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let options = screens
             .iter()
             .map(|screen| SegmentOption::new(screen.name.to_string(), screen.name.to_string()))
@@ -680,12 +749,11 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(t.space_small)
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .child(label("monitor", "The screen it's on; pick another to send it there", t)),
-            )
+            .child(div().w_full().flex().child(label(
+                "monitor",
+                "The screen it's on; pick another to send it there",
+                t,
+            )))
             .child(
                 segmented("widget-monitor", options, widget.output.clone())
                     .w_full()
@@ -705,7 +773,8 @@ impl Render for Settings {
         self.sync_inputs(window, cx);
         let t = cx.theme().clone();
         let editing = self.layout.editing_on(&self.host.output);
-        let (Some(frame), Some(widget), true) = (self.frame, self.widget().cloned(), editing) else {
+        let (Some(frame), Some(widget), true) = (self.frame, self.widget().cloned(), editing)
+        else {
             return div().into_any_element();
         };
         let spec = self.spec(&widget).cloned().unwrap_or_default();
@@ -714,7 +783,10 @@ impl Render for Settings {
             .iter()
             .find(|variant| Some(&variant.id) == widget.variant.as_ref())
             .cloned();
-        let fields: Vec<Setting> = fields(&spec, variant.as_ref()).into_iter().cloned().collect();
+        let fields: Vec<Setting> = fields(&spec, variant.as_ref())
+            .into_iter()
+            .cloned()
+            .collect();
         let screens = Self::screens(cx);
         let width = 300.; // design: Settings.qml's width
         let mut column = div()
@@ -842,9 +914,15 @@ mod tests {
         let names = |fields: Vec<&Setting>| -> Vec<String> {
             fields.into_iter().map(|field| field.name.clone()).collect()
         };
-        assert_eq!(names(fields(&spec, None)), ["hours", "seconds", "zones", "scale"]);
+        assert_eq!(
+            names(fields(&spec, None)),
+            ["hours", "seconds", "zones", "scale"]
+        );
         assert_eq!(names(fields(&spec, Some(&spec.variants[0]))).len(), 4);
-        assert_eq!(names(fields(&spec, Some(&spec.variants[1]))), ["seconds", "zones", "scale"]);
+        assert_eq!(
+            names(fields(&spec, Some(&spec.variants[1]))),
+            ["seconds", "zones", "scale"]
+        );
     }
 
     #[test]
@@ -860,9 +938,15 @@ mod tests {
 
     #[test]
     fn zones_go_after_the_last_comma() {
-        assert_eq!(pick_zone("Europe/Paris, tok", "Asia/Tokyo"), "Europe/Paris, Asia/Tokyo");
+        assert_eq!(
+            pick_zone("Europe/Paris, tok", "Asia/Tokyo"),
+            "Europe/Paris, Asia/Tokyo"
+        );
         assert_eq!(pick_zone("", "Asia/Tokyo"), "Asia/Tokyo");
-        assert_eq!(pick_zone("Europe/Paris,", "Asia/Tokyo"), "Europe/Paris, Asia/Tokyo");
+        assert_eq!(
+            pick_zone("Europe/Paris,", "Asia/Tokyo"),
+            "Europe/Paris, Asia/Tokyo"
+        );
         let zones = vec![Zone::new("Asia/Tokyo", "Tokyo", "Japan")];
         assert_eq!(zone_query("Europe/Paris, tok", true, &zones), "tok");
         assert_eq!(zone_query("Europe/Paris, tok", false, &zones), "");
@@ -873,7 +957,10 @@ mod tests {
     #[test]
     fn on_screen_matches_place_js() {
         // A 160 px widget at bottom-right -2, -1 fits a 1280x720 screen as is.
-        assert_eq!(on_screen(&widget(), 16., 1280., 720.), ("bottom-right".into(), -2, -1));
+        assert_eq!(
+            on_screen(&widget(), 16., 1280., 720.),
+            ("bottom-right".into(), -2, -1)
+        );
         // Far off to the left on a 1280 wide screen: room is 1120, lowest is
         // ceil(-1120 / 16) = -70.
         let mut far = widget();
@@ -894,6 +981,9 @@ mod tests {
         assert_eq!(card_origin(frame, (300., 400.), (1600., 900.)), (312., 12.));
         // No room on the right: on the left, kept on screen.
         let frame = Bounds::new(point(px(1400.), px(800.)), size(px(160.), px(80.)));
-        assert_eq!(card_origin(frame, (300., 400.), (1600., 900.)), (1088., 488.));
+        assert_eq!(
+            card_origin(frame, (300., 400.), (1600., 900.)),
+            (1088., 488.)
+        );
     }
 }

@@ -426,7 +426,11 @@ pub(crate) fn categories(looks: &[Look]) -> Vec<String> {
 
 /// The search's words, lower case.
 pub(crate) fn words(query: &str) -> Vec<String> {
-    query.to_lowercase().split_whitespace().map(str::to_owned).collect()
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether `text` has every word.
@@ -515,7 +519,11 @@ pub(crate) fn placed_subtitle(widget: &Placed, here: bool) -> String {
         Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
         None => String::new(),
     };
-    let screen = if here { "this screen" } else { widget.output.as_str() };
+    let screen = if here {
+        "this screen"
+    } else {
+        widget.output.as_str()
+    };
     let place = format!("{corner}, {screen}");
     if widget.running() {
         place
@@ -526,7 +534,11 @@ pub(crate) fn placed_subtitle(widget: &Placed, here: bool) -> String {
 
 /// A saved layout's subtitle: its count, and where it shows.
 pub(crate) fn saved_subtitle(saved: &Saved, current: bool) -> String {
-    let noun = if saved.count == 1 { "widget" } else { "widgets" };
+    let noun = if saved.count == 1 {
+        "widget"
+    } else {
+        "widgets"
+    };
     let count = format!("{} {noun}", saved.count);
     if !saved.places.is_empty() {
         format!("{count}, shown on {}", saved.places.join(", "))
@@ -692,19 +704,23 @@ impl Drawer {
                 _ => {}
             }
         });
-        let named = cx.subscribe_in(&name, window, |this, field, event, window, cx| match event {
-            TextEvent::Changed => {
-                let text = field.read(cx).text().to_owned();
-                let clean = layout_name(&text);
-                if clean != text {
-                    field.update(cx, |field, cx| field.set_text(clean, cx));
+        let named = cx.subscribe_in(
+            &name,
+            window,
+            |this, field, event, window, cx| match event {
+                TextEvent::Changed => {
+                    let text = field.read(cx).text().to_owned();
+                    let clean = layout_name(&text);
+                    if clean != text {
+                        field.update(cx, |field, cx| field.set_text(clean, cx));
+                    }
+                    cx.notify();
                 }
-                cx.notify();
-            }
-            TextEvent::Submit => this.save_layout(cx),
-            TextEvent::Escape => this.close(window, cx),
-            _ => {}
-        });
+                TextEvent::Submit => this.save_layout(cx),
+                TextEvent::Escape => this.close(window, cx),
+                _ => {}
+            },
+        );
         let mut drawer = Self {
             host,
             layout: Layout::default(),
@@ -852,7 +868,12 @@ impl Drawer {
         )
     }
 
-    fn pointer_moved(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn pointer_moved(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(press) = &mut self.press else {
             return;
         };
@@ -983,7 +1004,11 @@ pub(crate) fn preview(look: &Look, cell: f32, room: Size<Pixels>, t: &Theme) -> 
                         .border_1()
                         .border_color(t.border)
                 })
-                .child(symbol(icon).size(f32::from(width.min(height)) * 0.4).color(t.muted)),
+                .child(
+                    symbol(icon)
+                        .size(f32::from(width.min(height)) * 0.4)
+                        .color(t.muted),
+                ),
         )
 }
 
@@ -1085,12 +1110,9 @@ impl Drawer {
                     .flex_col()
                     .gap(t.space_tiny)
                     .child(
-                        panel_header(
-                            "drawer-title",
-                            if lock { "Lock screen" } else { "Widgets" },
-                        )
-                        .icon("dashboard_customize")
-                        .child(close),
+                        panel_header("drawer-title", if lock { "Lock screen" } else { "Widgets" })
+                            .icon("dashboard_customize")
+                            .child(close),
                     )
                     .child(
                         t.text(caption)
@@ -1134,10 +1156,7 @@ impl Drawer {
         let lock = self.lock_screen();
         let cell = self.layout.cell();
         let card_width = (inner - f32::from(t.space_small)) / 2.;
-        let room = size(
-            px(card_width) - t.space_small * 2.,
-            t.tile_height,
-        );
+        let room = size(px(card_width) - t.space_small * 2., t.tile_height);
         let groups: Vec<AnyElement> = shown
             .into_iter()
             .map(|(name, members)| {
@@ -1298,7 +1317,12 @@ impl Drawer {
             .into_any_element()
     }
 
-    fn placed_row(&self, widget: &Placed, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn placed_row(
+        &self,
+        widget: &Placed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let here = widget.output == self.host.output.as_ref();
         let running = widget.running();
         let id = widget.id.clone();
@@ -1311,8 +1335,11 @@ impl Drawer {
             if here {
                 (host.select)(id.clone().into(), window, cx);
             } else {
-                cx.daemon()
-                    .command(MODULE, "edit", ["on".to_owned(), output.clone(), id.clone()]);
+                cx.daemon().command(
+                    MODULE,
+                    "edit",
+                    ["on".to_owned(), output.clone(), id.clone()],
+                );
             }
         });
         let open = settings.clone();
@@ -1328,21 +1355,29 @@ impl Drawer {
         if running {
             let edit = settings.clone();
             row = row.trailing(
-                action_button(SharedString::from(format!("drawer-edit-{}", widget.id)), window, cx)
-                    .icon("edit")
-                    .tone(Tone::Ghost)
-                    .on_click(move |_, window, cx| edit(window, cx)),
+                action_button(
+                    SharedString::from(format!("drawer-edit-{}", widget.id)),
+                    window,
+                    cx,
+                )
+                .icon("edit")
+                .tone(Tone::Ghost)
+                .on_click(move |_, window, cx| edit(window, cx)),
             );
         }
         if !widget.required {
             let id = widget.id.clone();
             row = row.trailing(
-                action_button(SharedString::from(format!("drawer-remove-{}", widget.id)), window, cx)
-                    .icon("trash")
-                    .tone(Tone::Ghost)
-                    .on_click(move |_, _, cx| {
-                        cx.daemon().command(MODULE, "remove", [id.clone()]);
-                    }),
+                action_button(
+                    SharedString::from(format!("drawer-remove-{}", widget.id)),
+                    window,
+                    cx,
+                )
+                .icon("trash")
+                .tone(Tone::Ghost)
+                .on_click(move |_, _, cx| {
+                    cx.daemon().command(MODULE, "remove", [id.clone()]);
+                }),
             );
         }
         row.into_any_element()
@@ -1371,7 +1406,12 @@ impl Drawer {
             .flex()
             .items_center()
             .child(self.name.clone());
-        let place = self.layout.here.place.clone().filter(|place| !place.is_empty());
+        let place = self
+            .layout
+            .here
+            .place
+            .clone()
+            .filter(|place| !place.is_empty());
         let stop = place.as_ref().map(|place| {
             action_button("drawer-stop", window, cx)
                 .h(t.control_height)
@@ -1379,7 +1419,8 @@ impl Drawer {
                 .icon("close")
                 .tone(Tone::Ghost)
                 .on_click(|_, _, cx| {
-                    cx.daemon().command(MODULE, "hide-layout", Vec::<String>::new());
+                    cx.daemon()
+                        .command(MODULE, "hide-layout", Vec::<String>::new());
                 })
         });
         let error = self
@@ -1431,7 +1472,9 @@ impl Drawer {
                     .text_size(t.text_caption)
                     .text_color(t.muted),
             )
-            .when_some(stop, |el, stop| el.child(div().flex_none().flex().child(stop)))
+            .when_some(stop, |el, stop| {
+                el.child(div().flex_none().flex().child(stop))
+            })
             .when_some(error, |el, error| {
                 el.child(
                     t.text(error)
@@ -1512,7 +1555,11 @@ impl Drawer {
                 .trailing(
                     action_button(key("apply"), window, cx)
                         .text("Apply to")
-                        .icon(if applying { "expand_less" } else { "expand_more" })
+                        .icon(if applying {
+                            "expand_less"
+                        } else {
+                            "expand_more"
+                        })
                         .on_click(toggle_apply(cx)),
                 )
                 .trailing(
@@ -1609,7 +1656,10 @@ impl Drawer {
                     .gap(t.space_tiny)
                     .child(
                         switch_row(
-                            SharedString::from(format!("drawer-screen-{}-{}", saved.name, screen.name)),
+                            SharedString::from(format!(
+                                "drawer-screen-{}-{}",
+                                saved.name, screen.name
+                            )),
                             title,
                             shown,
                         )
@@ -1770,7 +1820,10 @@ impl Render for Drawer {
             .rounded(t.radius_surface)
             // Opaque: the widgets under it would show through the island's
             // see-through background, with no blur behind the panel.
-            .bg(Hsla { a: 1., ..t.background })
+            .bg(Hsla {
+                a: 1.,
+                ..t.background
+            })
             .border_1()
             .border_color(t.border)
             .overflow_hidden()
@@ -1795,7 +1848,15 @@ impl Render for Drawer {
                     .flex_col()
                     .gap(t.space_medium)
                     .child(header)
-                    .child(div().flex_1().min_h_0().w_full().flex().flex_col().child(body))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(body),
+                    )
                     .child(footer),
             )
             .transition(
@@ -1939,8 +2000,14 @@ mod tests {
         assert_eq!(layout.widgets.len(), 2);
         assert_eq!(layout.widgets[0].x, -2.);
         assert!(!layout.widgets[1].running());
-        assert_eq!(layout.catalog[0].variants[1].settings.as_deref(), Some(&["seconds".to_owned()][..]));
-        assert_eq!(layout.layouts[0].rules[0].output.as_deref(), Some("HEADLESS-2"));
+        assert_eq!(
+            layout.catalog[0].variants[1].settings.as_deref(),
+            Some(&["seconds".to_owned()][..])
+        );
+        assert_eq!(
+            layout.layouts[0].rules[0].output.as_deref(),
+            Some("HEADLESS-2")
+        );
         assert_eq!(layout.screens[0].workspaces, ["1", "2"]);
         assert_eq!(layout.here.workspace.as_deref(), Some("1"));
     }
@@ -2006,7 +2073,10 @@ mod tests {
     #[test]
     fn subtitles_read_as_in_qml() {
         let layout = layout();
-        assert_eq!(placed_subtitle(&layout.widgets[0], true), "Top right, this screen");
+        assert_eq!(
+            placed_subtitle(&layout.widgets[0], true),
+            "Top right, this screen"
+        );
         assert_eq!(
             placed_subtitle(&layout.widgets[1], false),
             "Center, HEADLESS-2, waiting for the media module"
@@ -2017,7 +2087,10 @@ mod tests {
             saved_subtitle(&layout.layouts[0], false),
             "1 widget, shown on HEADLESS-2"
         );
-        assert_eq!(saved_subtitle(&layout.layouts[1], true), "3 widgets, on the desktop");
+        assert_eq!(
+            saved_subtitle(&layout.layouts[1], true),
+            "3 widgets, on the desktop"
+        );
         assert_eq!(saved_subtitle(&layout.layouts[1], false), "3 widgets");
         assert_eq!(
             layouts_note(&Here::default(), "home"),
@@ -2074,24 +2147,40 @@ mod tests {
         //   = { anchor: "top-left", x: 1, y: 1 }
         assert_eq!(
             place(10., 10., 100., 50., 16., 1600., 900.),
-            Spot { anchor: "top-left".into(), x: 1, y: 1 }
+            Spot {
+                anchor: "top-left".into(),
+                x: 1,
+                y: 1
+            }
         );
         // Place.place(1400, 800, 160, 80, 16, 1600, 900)
         //   = { anchor: "bottom-right", x: -2, y: -1 }: Math.round(-2.5) is -2
         assert_eq!(
             place(1400., 800., 160., 80., 16., 1600., 900.),
-            Spot { anchor: "bottom-right".into(), x: -2, y: -1 }
+            Spot {
+                anchor: "bottom-right".into(),
+                x: -2,
+                y: -1
+            }
         );
         // Place.place(720, 400, 160, 96, 16, 1600, 900)
         //   = { anchor: "center", x: 0, y: 0 }
         assert_eq!(
             place(720., 400., 160., 96., 16., 1600., 900.),
-            Spot { anchor: "center".into(), x: 0, y: -0 }
+            Spot {
+                anchor: "center".into(),
+                x: 0,
+                y: -0
+            }
         );
         // Place.place(700, 20, 160, 96, 16, 1600, 900) = { anchor: "top", x: -1, y: 1 }
         assert_eq!(
             place(700., 20., 160., 96., 16., 1600., 900.),
-            Spot { anchor: "top".into(), x: -1, y: 1 }
+            Spot {
+                anchor: "top".into(),
+                x: -1,
+                y: 1
+            }
         );
     }
 }
