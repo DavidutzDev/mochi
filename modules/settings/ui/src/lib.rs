@@ -26,7 +26,9 @@ pub const MODULE: &str = "settings";
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
 pub const COMPONENTS: &[&str] = &[
     // U15
-    "Editor", "Entry", "Skeleton",
+    "Editor",
+    "Entry",
+    "Skeleton",
     // U16: helper components the panel builds.
     "ColorPopover",
     "Option",

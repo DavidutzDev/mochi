@@ -219,8 +219,8 @@ pub(crate) fn values_for(source: &str, known: &dyn Known) -> Vec<Choice> {
     let state = |module: &str| known.state(module);
     match source {
         "duration" => [
-            "1m", "2m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "45m", "1h", "1h 30m",
-            "2h", "3h",
+            "1m", "2m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "45m", "1h", "1h 30m", "2h",
+            "3h",
         ]
         .iter()
         .map(|length| Choice::new(*length, duration_label(length)))
@@ -350,12 +350,17 @@ pub(crate) fn values_for(source: &str, known: &dyn Known) -> Vec<Choice> {
                 .iter()
                 .map(|wifi| {
                     let saved = wifi.get("saved").and_then(Value::as_bool) == Some(true);
-                    Choice::new(text(wifi, "ssid"), text(wifi, "ssid"))
-                        .detail(if saved { "Saved" } else { "In range" })
+                    Choice::new(text(wifi, "ssid"), text(wifi, "ssid")).detail(if saved {
+                        "Saved"
+                    } else {
+                        "In range"
+                    })
                 })
-                .chain(items(network, "vpns").iter().map(|vpn| {
-                    Choice::new(text(vpn, "id"), text(vpn, "id")).detail("VPN")
-                }))
+                .chain(
+                    items(network, "vpns")
+                        .iter()
+                        .map(|vpn| Choice::new(text(vpn, "id"), text(vpn, "id")).detail("VPN")),
+                )
                 .collect()
         }
         "vpn" => items(state("network"), "vpns")
@@ -648,8 +653,7 @@ impl<'a> Model<'a> {
         if !entry.is_object() && !entry.is_null() {
             return false;
         }
-        off.iter()
-            .all(|(name, want)| entry.get(name) == Some(want))
+        off.iter().all(|(name, want)| entry.get(name) == Some(want))
     }
 
     /// `HH:MM` split for the time picker's two menus.
@@ -802,8 +806,11 @@ impl<'a> Model<'a> {
                                 .get("label")
                                 .filter(|v| !v.is_null())
                                 .map(js_string);
-                            Choice::new(stringify(&value), named.unwrap_or_else(|| js_string(&value)))
-                                .detail(js_string(&value))
+                            Choice::new(
+                                stringify(&value),
+                                named.unwrap_or_else(|| js_string(&value)),
+                            )
+                            .detail(js_string(&value))
                         }
                         other => Choice::new(stringify(other), js_string(other)),
                     })
@@ -816,7 +823,9 @@ impl<'a> Model<'a> {
                     .collect();
             }
             "hour" => {
-                return (0..24).map(|hour| Choice::new(pad(hour), pad(hour))).collect();
+                return (0..24)
+                    .map(|hour| Choice::new(pad(hour), pad(hour)))
+                    .collect();
             }
             "minute" => {
                 return (0..12)
@@ -828,16 +837,24 @@ impl<'a> Model<'a> {
         if let Some(index) = menu.strip_prefix("arg:") {
             let arg = index.parse::<usize>().ok().and_then(|i| self.arg_at(i));
             let kind = arg.and_then(|arg| arg.get("kind"));
-            let values: Vec<Choice> =
-                if kind.and_then(|kind| kind.get("type")).and_then(Value::as_str) == Some("choice") {
-                    items(kind, "values")
-                        .iter()
-                        .map(|word| Choice::new(js_string(word), js_string(word)))
-                        .collect()
-                } else {
-                    values_for(&arg.map(|arg| text(arg, "source")).unwrap_or_default(), self.known)
-                };
-            let optional = arg.and_then(|arg| arg.get("optional")).and_then(Value::as_bool)
+            let values: Vec<Choice> = if kind
+                .and_then(|kind| kind.get("type"))
+                .and_then(Value::as_str)
+                == Some("choice")
+            {
+                items(kind, "values")
+                    .iter()
+                    .map(|word| Choice::new(js_string(word), js_string(word)))
+                    .collect()
+            } else {
+                values_for(
+                    &arg.map(|arg| text(arg, "source")).unwrap_or_default(),
+                    self.known,
+                )
+            };
+            let optional = arg
+                .and_then(|arg| arg.get("optional"))
+                .and_then(Value::as_bool)
                 == Some(true);
             if optional {
                 let mut all = vec![Choice::new("", "Leave out").detail("Its default")];
@@ -854,14 +871,23 @@ impl<'a> Model<'a> {
             let value = text(choice, "value");
             let named = text(choice, "label");
             Choice {
-                label: if named.is_empty() { label(&value) } else { named },
-                colors: items(Some(choice), "colors").iter().map(js_string).collect(),
+                label: if named.is_empty() {
+                    label(&value)
+                } else {
+                    named
+                },
+                colors: items(Some(choice), "colors")
+                    .iter()
+                    .map(js_string)
+                    .collect(),
                 value,
                 ..Choice::default()
             }
         });
         if self.optional() {
-            std::iter::once(Choice::new("", "Auto")).chain(options).collect()
+            std::iter::once(Choice::new("", "Auto"))
+                .chain(options)
+                .collect()
         } else {
             options.collect()
         }
@@ -1103,8 +1129,10 @@ impl<'a> Model<'a> {
         let current = self.arg_value(index);
         let arg = self.arg_at(index);
         if current.is_empty() {
-            let optional =
-                arg.and_then(|arg| arg.get("optional")).and_then(Value::as_bool) == Some(true);
+            let optional = arg
+                .and_then(|arg| arg.get("optional"))
+                .and_then(Value::as_bool)
+                == Some(true);
             return if optional { "Default" } else { "Choose…" }.into();
         }
         let source = arg.map(|arg| text(arg, "source")).unwrap_or_default();
@@ -1216,9 +1244,10 @@ mod tests {
     fn the_published_fields_parse() {
         let fixture: Value = serde_json::from_str(IDLE).unwrap_or_default();
         let mut known = Fake::default();
-        known
-            .states
-            .insert("settings".into(), json!({"actions": fixture["actions"].clone()}));
+        known.states.insert(
+            "settings".into(),
+            json!({"actions": fixture["actions"].clone()}),
+        );
         let fields = fixture["fields"].as_array().cloned().unwrap_or_default();
         let controls: Vec<Control> = fields
             .iter()
@@ -1226,7 +1255,13 @@ mod tests {
             .collect();
         assert_eq!(
             controls,
-            [Control::Preset, Control::Command, Control::Command, Control::Number, Control::None]
+            [
+                Control::Preset,
+                Control::Command,
+                Control::Command,
+                Control::Number,
+                Control::None
+            ]
         );
         let format = model(&fields[0], &fields[0]["value"], "suggest", &known);
         assert_eq!(format.preset_label(), "24-hour, like 14:05");
@@ -1309,10 +1344,16 @@ mod tests {
             (json!({"kind": "int"}), Control::Number),
             (json!({"kind": "color"}), Control::Color),
             (json!({"kind": "font"}), Control::Font),
-            (json!({"kind": "list", "source": "command"}), Control::Command),
+            (
+                json!({"kind": "list", "source": "command"}),
+                Control::Command,
+            ),
             (json!({"kind": "list", "source": "app"}), Control::List),
             (json!({"kind": "text", "format": "time"}), Control::Time),
-            (json!({"kind": "text", "suggestions": ["HH:mm"]}), Control::Preset),
+            (
+                json!({"kind": "text", "suggestions": ["HH:mm"]}),
+                Control::Preset,
+            ),
             (json!({"kind": "text", "source": "file"}), Control::File),
             (json!({"kind": "text", "source": "place"}), Control::Pick),
             (json!({"kind": "text"}), Control::Text),
@@ -1337,18 +1378,27 @@ mod tests {
         assert_eq!(modules, ["audio", "control-center"]);
         assert!(m.is_picked("control-center"));
         // The same module keeps the action; another starts over.
-        assert_eq!(m.pick("control-center"), Picked::Send(field["value"].clone()));
+        assert_eq!(
+            m.pick("control-center"),
+            Picked::Send(field["value"].clone())
+        );
         assert_eq!(m.pick("audio"), Picked::Send(json!(["audio"])));
         let m = model(&field, &field["value"], "action", &known);
         assert_eq!(m.choices()[0].detail, "Open or close it");
-        assert_eq!(m.pick("toggle"), Picked::Send(json!(["control-center", "toggle"])));
+        assert_eq!(
+            m.pick("toggle"),
+            Picked::Send(json!(["control-center", "toggle"]))
+        );
 
         let value = json!(["audio", "volume"]);
         let m = model(&field, &value, "arg:0", &known);
         assert_eq!(m.command_args().len(), 2);
         assert_eq!(m.menu_source(), "audio-target");
         assert!(m.custom());
-        assert_eq!(m.choices()[0], Choice::new("", "Leave out").detail("Its default"));
+        assert_eq!(
+            m.choices()[0],
+            Choice::new("", "Leave out").detail("Its default")
+        );
         assert_eq!(m.choices()[1].value, "output");
         assert_eq!(m.arg_label(0), "Default");
         assert_eq!(m.with_arg(1, "50"), json!(["audio", "volume", "", "50"]));
@@ -1357,23 +1407,26 @@ mod tests {
         assert_eq!(m.arg_label(0), "Output");
         assert!(m.is_picked("output"));
         assert_eq!(m.with_arg(1, ""), json!(["audio", "volume", "output"]));
-        assert_eq!(m.pick(""), Picked::Send(json!(["audio", "volume", "", "50"])));
+        assert_eq!(
+            m.pick(""),
+            Picked::Send(json!(["audio", "volume", "", "50"]))
+        );
     }
 
     #[test]
     fn a_list_gains_and_loses_picks() {
         let known = Fake {
             apps: vec![
-            AppEntry {
-                id: "org.gnome.Nautilus".into(),
-                name: "Files".into(),
-                icon: "org.gnome.Nautilus".into(),
-            },
-            AppEntry {
-                id: "firefox".into(),
-                name: "Firefox".into(),
-                icon: "firefox".into(),
-            },
+                AppEntry {
+                    id: "org.gnome.Nautilus".into(),
+                    name: "Files".into(),
+                    icon: "org.gnome.Nautilus".into(),
+                },
+                AppEntry {
+                    id: "firefox".into(),
+                    name: "Firefox".into(),
+                    icon: "firefox".into(),
+                },
             ],
             ..Fake::default()
         };
@@ -1424,7 +1477,10 @@ mod tests {
         assert_eq!(m.preset_label(), "24-hour, like 14:05");
         assert_eq!(m.pick("\"h:mm\""), Picked::Send(json!("h:mm")));
         let other = json!("H");
-        assert_eq!(model(&field, &other, "suggest", &known).preset_label(), "Your own");
+        assert_eq!(
+            model(&field, &other, "suggest", &known).preset_label(),
+            "Your own"
+        );
         let lock = json!({"kind": "list", "suggestions": [["hyprlock"], ["swaylock", "-f"]]});
         let m = model(&lock, &Value::Null, "suggest", &known);
         assert_eq!(m.choices()[1].label, "swaylock -f");
@@ -1466,7 +1522,10 @@ mod tests {
         assert_eq!(m.snap(0.5), json!(2.13));
         assert!((m.fraction(&json!(1.0)) - 0.2).abs() < 1e-6);
         let zero = json!({"kind": "int", "min": 0, "max": 10, "value": 0});
-        assert_eq!(model(&zero, &zero["value"], "value", &known).stepped(-1.), json!(0));
+        assert_eq!(
+            model(&zero, &zero["value"], "value", &known).stepped(-1.),
+            json!(0)
+        );
         let optional = json!({"kind": "int", "optional": true});
         assert_eq!(
             model(&optional, &Value::Null, "value", &known).typed(" "),
@@ -1477,7 +1536,10 @@ mod tests {
     #[test]
     fn a_map_lists_its_entries_and_known_names() {
         let known = Fake {
-            screens: vec![("DP-1".into(), String::new()), ("MOCHI-1".into(), String::new())],
+            screens: vec![
+                ("DP-1".into(), String::new()),
+                ("MOCHI-1".into(), String::new()),
+            ],
             ..Fake::default()
         };
         let labels = json!({"kind": "map", "path": "config.module.workspaces.labels",
