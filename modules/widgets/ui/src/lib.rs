@@ -24,11 +24,8 @@ pub const MODULE: &str = "widgets";
 /// `mochi-ui --coverage` counts every other QML stem as a view to register.
 pub const COMPONENTS: &[&str] = &[
     // U18
-    "Frame",
-    "Preview",
-    // U19: helpers `Desktop` hosts.
-    "Drawer",
-    "Settings",
+    "Frame", "Preview", // U19: helpers `Desktop` hosts.
+    "Drawer", "Settings",
 ];
 
 pub fn register(reg: &mut Registry) {
