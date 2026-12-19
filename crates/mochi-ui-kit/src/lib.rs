@@ -49,6 +49,9 @@ pub mod declarative;
 // Shared by the shell windows and host views (kit steward).
 pub mod measure;
 
+// Opt-in timing, `MOCHI_UI_PERF=1` (PERF-OPEN).
+pub mod perf;
+
 pub use registry::{AnyMochiView, DeclarativeLoad, Registry};
 pub use view::{MochiView, Regions, Slot, ViewInit, WindowInfo};
 

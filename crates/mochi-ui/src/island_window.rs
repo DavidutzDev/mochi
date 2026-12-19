@@ -954,6 +954,8 @@ impl IslandWindow {
             || self.island_merged.running(now);
         if running {
             window.request_animation_frame();
+        } else {
+            mochi_ui_kit::perf::end_burst(window.window_handle().window_id());
         }
 
         // The drawing, back to front.
@@ -1255,6 +1257,10 @@ pub(crate) fn open(
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
+        mochi_ui_kit::perf::watch_first_frame(
+            window.window_handle().window_id(),
+            format!("the island on {output}"),
+        );
         window.set_input_region(Some(&[]));
         cx.new(|cx| IslandWindow::new(output, window, cx))
     })

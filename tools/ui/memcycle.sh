@@ -21,6 +21,13 @@
 #   SETTLE_S  seconds to wait after a close before measuring (default 3)
 #   STEPS     space-separated subset of the steps below (default: all)
 #   KEEP=1    leave mochid running at the end
+#   SESSION_BUS  a session bus address for mochid, such as a private
+#             dbus-daemon started with a config that has no servicedir, so
+#             the notifications module runs (default: a dead address)
+#   MOCHI_UI_PERF=1  mochi-ui logs its timing (crates/mochi-ui-kit/src/perf.rs)
+#             to the mochid log; more steps: notifications, captures and
+#             clipboard-page (control center pages), toggle (TOGGLES
+#             presses of the control center toggle, TOGGLE_S apart)
 #   SHOTS=1   screenshot SHOT_OUTPUT (default HEADLESS-2, the focused one,
 #             where panels open) while each panel is open in the first
 #             cycle, to /tmp/mg-shots/memcycle-NAME/STEP.png
@@ -75,11 +82,12 @@ env -i \
     PATH="$run_path" HOME="$HOME" LANG="${LANG:-C.UTF-8}" \
     ${run_ld:+LD_LIBRARY_PATH="$run_ld"} ${run_fonts:+MOCHI_FONTS="$run_fonts"} \
     RUST_LOG="${RUST_LOG:-info}" ${MOCHI_UI_TRACE:+MOCHI_UI_TRACE="$MOCHI_UI_TRACE"} \
+    ${MOCHI_UI_PERF:+MOCHI_UI_PERF="$MOCHI_UI_PERF"} \
     XDG_DATA_DIRS="${XDG_DATA_DIRS:-}" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" SWAYSOCK="$SWAYSOCK" \
     XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
     XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
-    DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+    DBUS_SESSION_BUS_ADDRESS="${SESSION_BUS:-$DBUS_SESSION_BUS_ADDRESS}" \
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$dir/nosystembus" \
     setsid "$release/mochid" --no-dev ${UI:+--ui "$UI"} "${modules[@]}" \
     >"$dir/mochid.log" 2>&1 </dev/null &
@@ -155,13 +163,24 @@ open_step() {
         clipboard) ipc clipboard open ;;
         weather) ipc control-center open weather/page ;;
         performance) ipc control-center open performance/page ;;
+        notifications) ipc control-center open notifications/history ;;
+        captures) ipc control-center open capture/history ;;
+        clipboard-page) ipc control-center open clipboard/history ;;
+        # super+c pressed again and again: ends closed.
+        toggle)
+            for _ in $(seq ${TOGGLES:-10}); do
+                ipc control-center toggle
+                sleep "${TOGGLE_S:-0.15}"
+            done
+            ;;
         *) die "unknown step $1" ;;
     esac
 }
 
 close_step() {
     case $1 in
-        control-center | weather | performance) ipc control-center close ;;
+        control-center | weather | performance | notifications | captures | clipboard-page) ipc control-center close ;;
+        toggle) ;;
         settings) ipc settings close ;;
         launcher) ipc launcher close ;;
         emoji) ipc emoji close ;;

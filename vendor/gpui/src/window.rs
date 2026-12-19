@@ -349,6 +349,21 @@ thread_local! {
     static CURRENT_ELEMENT_ARENA: Cell<Option<*const RefCell<Arena>>> = const { Cell::new(None) };
 }
 
+/// Mochi: what [`set_frame_timing_hook`] takes. It gets the window, the time
+/// `Window::draw` took (render, layout, prepaint and paint) and the time the
+/// presentation took (the renderer's upload, encode and submit), for every
+/// frame a window draws.
+pub type FrameTimingHook = fn(WindowId, std::time::Duration, std::time::Duration);
+
+static FRAME_TIMING_HOOK: std::sync::OnceLock<FrameTimingHook> = std::sync::OnceLock::new();
+
+/// Mochi: calls `hook` after every frame any window draws. The first hook set
+/// stays. The hook runs on the foreground thread inside the window's update,
+/// so it must not reach the `App`.
+pub fn set_frame_timing_hook(hook: FrameTimingHook) {
+    let _ = FRAME_TIMING_HOOK.set(hook);
+}
+
 /// Whether a window draw is currently in progress on this thread.
 ///
 /// This holds exactly while an `ElementArenaScope` is active: nested scopes
@@ -2369,10 +2384,19 @@ impl Window {
                                     // atlas tile references after a GPU device recovery.
                                     window.refresh();
                                 }
+                                // Mochi: the frame timing hook, when one is set.
+                                let hook = FRAME_TIMING_HOOK.get();
+                                let draw_start = hook.map(|_| std::time::Instant::now());
                                 let arena_clear_needed = window.draw(cx);
+                                let drawn = hook.map(|_| std::time::Instant::now());
                                 window.advance_scene_animations(cx);
                                 window.present();
                                 arena_clear_needed.clear(cx);
+                                if let (Some(hook), Some(start), Some(drawn)) =
+                                    (hook, draw_start, drawn)
+                                {
+                                    hook(handle.window_id(), drawn - start, drawn.elapsed());
+                                }
                             })
                             .with_context(|| {
                                 format!(

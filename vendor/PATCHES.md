@@ -85,6 +85,14 @@ Drop these patches once the toolchain has both.
     running mochi-ui: `Worker-0` to `Worker-3`
     (`docs/gpui-port/reports/MEM-THREADS.md`).
 
+## Startup and lag (docs/gpui-port/reports/PERF-OPEN.md)
+
+11. **`gpui::set_frame_timing_hook(fn(WindowId, Duration, Duration))`.**
+    `gpui/src/window.rs`. After each frame a window draws, the hook gets the
+    time `Window::draw` took and the time `present` took. Nothing is timed
+    until a hook is set. mochi-ui sets one only with `MOCHI_UI_PERF=1`
+    (`crates/mochi-ui-kit/src/perf.rs`).
+
 ## How they were tested
 
 `crates/mochi-ui/examples/vendor_patches.rs` on headless Sway 1.12 with two

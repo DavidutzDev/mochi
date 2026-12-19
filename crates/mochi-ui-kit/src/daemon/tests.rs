@@ -409,7 +409,7 @@ fn the_link_says_hello_reads_lines_and_reports_the_drop() {
     let lines: Vec<&Incoming> = events
         .iter()
         .filter_map(|event| match event {
-            LinkEvent::Line(line) => Some(line),
+            LinkEvent::Line(line, _) => Some(line),
             _ => None,
         })
         .collect();
