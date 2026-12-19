@@ -4,9 +4,6 @@
 //! [`Picked`] as the pointer moves, and the owner sends it on
 //! (`OptionView::send_soon`).
 
-// The panel (U15) builds these; until its branch merges nothing here does.
-#![allow(dead_code)]
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -127,7 +124,11 @@ impl EventEmitter<Picked> for ColorPopover {}
 
 impl ColorPopover {
     pub fn new(value: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let entry = cx.new(|cx| Entry::new(window, cx));
+        let entry = cx.new(|cx| {
+            let mut entry = Entry::new(window, cx);
+            entry.set_mono(true, cx);
+            entry
+        });
         let subscription = cx.subscribe(&entry, |this, _, event: &EntryEvent, cx| {
             if let EntryEvent::Accepted(text) = event {
                 let typed = text.trim();
@@ -304,24 +305,34 @@ impl Render for ColorPopover {
             .cursor_crosshair()
             .child(self.tracker(&self.square.clone(), Target::Square, cx))
             .child(
-                div().absolute().top_0().left_0().size_full().child(rounded_gradient(
-                    Direction::Horizontal,
-                    &[
-                        stop(0., gpui::white()), // design: the saturation ramp starts at white
-                        stop(1., gpui::transparent_black()),
-                    ],
-                    radius,
-                )),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .child(rounded_gradient(
+                        Direction::Horizontal,
+                        &[
+                            stop(0., gpui::white()), // design: the saturation ramp starts at white
+                            stop(1., gpui::transparent_black()),
+                        ],
+                        radius,
+                    )),
             )
             .child(
-                div().absolute().top_0().left_0().size_full().child(rounded_gradient(
-                    Direction::Vertical,
-                    &[
-                        stop(0., gpui::transparent_black()),
-                        stop(1., gpui::black()), // design: the brightness ramp ends at black
-                    ],
-                    radius,
-                )),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .child(rounded_gradient(
+                        Direction::Vertical,
+                        &[
+                            stop(0., gpui::transparent_black()),
+                            stop(1., gpui::black()), // design: the brightness ramp ends at black
+                        ],
+                        radius,
+                    )),
             )
             .child(
                 mark(SQUARE_MARK)
@@ -467,12 +478,17 @@ mod tests {
 
     #[test]
     fn hex_round_trips() {
-        for color in ["#ff9f0a", "#1c1c1e", "#30d158", "#000000", "#ffffff", "#ff453a"] {
+        for color in [
+            "#ff9f0a", "#1c1c1e", "#30d158", "#000000", "#ffffff", "#ff453a",
+        ] {
             let (hue, saturation, value, alpha) = to_hsv(rgba(color));
             assert_eq!(hex(hue.unwrap_or(0.), saturation, value, alpha), color);
         }
         let (hue, saturation, value, alpha) = to_hsv(rgba("#f5000000"));
-        assert_eq!(hex(hue.unwrap_or(0.), saturation, value, alpha), "#f5000000");
+        assert_eq!(
+            hex(hue.unwrap_or(0.), saturation, value, alpha),
+            "#f5000000"
+        );
         // Qt.hsva(0.5, 1, 1, 0.5) as hex.
         assert_eq!(hex(0.5, 1., 1., 0.5), "#8000ffff");
     }

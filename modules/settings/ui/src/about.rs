@@ -12,10 +12,6 @@
 //!
 //! Building it asks the daemon to read the page, as QML's
 //! `Component.onCompleted` does.
-// Until the merge with U15, nothing in this crate builds these components:
-// the panel's page view does. Drop this then.
-#![allow(dead_code)]
-
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;

@@ -48,7 +48,11 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let area = cx.new(TextField::area);
+        let area = cx.new(|cx| {
+            let mut area = TextField::area(cx);
+            area.set_font_family(cx.theme().mono_family.clone(), cx);
+            area
+        });
         let events = cx.subscribe_in(&area, window, |this, area, event, window, cx| match event {
             TextEvent::Changed => {
                 if !this.filling && area.read(cx).is_focused(window) {

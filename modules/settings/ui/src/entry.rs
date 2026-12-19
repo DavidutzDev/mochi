@@ -28,10 +28,6 @@ pub(crate) struct Entry {
     /// The owner's text, which Escape puts back.
     text: String,
     live: bool,
-    /// Monospace, for colors and paths. Drawn in the theme's family until
-    /// the kit's TextField takes a family (requests/U15.md).
-    #[allow(dead_code)] // for the rows that use it: Option.qml and ColorPopover.qml (U16)
-    mono: bool,
     color: Option<Hsla>,
     _subscriptions: Vec<Subscription>,
 }
@@ -85,14 +81,12 @@ impl Entry {
             field,
             text: String::new(),
             live: false,
-            mono: false,
             color: None,
             _subscriptions: vec![events, blur, refocus],
         }
     }
 
     /// QML's `text`: shown unless it's being typed in.
-    #[allow(dead_code)] // for the rows that use it: Option.qml and ColorPopover.qml (U16)
     pub(crate) fn set_text(
         &mut self,
         text: impl Into<String>,
@@ -123,9 +117,15 @@ impl Entry {
         self.live = live;
     }
 
-    #[allow(dead_code)] // for the rows that use it: Option.qml and ColorPopover.qml (U16)
-    pub(crate) fn set_mono(&mut self, mono: bool) {
-        self.mono = mono;
+    /// QML's `mono`: monospace, for colors and paths.
+    pub(crate) fn set_mono(&mut self, mono: bool, cx: &mut Context<Self>) {
+        let family = if mono {
+            cx.theme().mono_family.clone()
+        } else {
+            cx.theme().font_family.clone()
+        };
+        self.field
+            .update(cx, |field, cx| field.set_font_family(family, cx));
     }
 
     /// The box's fill, `raised` by default.
@@ -150,19 +150,6 @@ impl Entry {
     /// QML's `editing`: the field has the keyboard.
     pub(crate) fn editing(&self, window: &Window, cx: &gpui::App) -> bool {
         self.field.read(cx).is_focused(window)
-    }
-
-    /// Takes the keyboard, like `forceActiveFocus()`.
-    #[allow(dead_code)] // for the rows that use it: Option.qml and ColorPopover.qml (U16)
-    pub(crate) fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
-        let focus = self.field.focus_handle(cx);
-        window.focus(&focus, cx);
-    }
-
-    /// What's typed now.
-    #[allow(dead_code)] // for the rows that use it: Option.qml and ColorPopover.qml (U16)
-    pub(crate) fn typed<'a>(&self, cx: &'a gpui::App) -> &'a str {
-        self.field.read(cx).text()
     }
 }
 

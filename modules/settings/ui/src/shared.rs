@@ -212,7 +212,6 @@ pub(crate) fn set(path: &str, value: &Value, cx: &App) {
 
 /// Which menu the panel draws: QML's `popupKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // for the rows that ask for a menu: Option.qml (U16), Bubbles.qml (U17)
 pub(crate) enum PopupKind {
     /// The owner's `choices()`, with a search when `searchable`.
     Choice,
@@ -226,7 +225,6 @@ pub(crate) enum PopupKind {
 
 impl PopupKind {
     /// From QML's strings: "choice", "zones", "font", "color".
-    #[allow(dead_code)] // for the rows that ask for a menu: Option.qml (U16), Bubbles.qml (U17)
     pub fn parse(kind: &str) -> Option<Self> {
         match kind {
             "choice" => Some(Self::Choice),
@@ -330,12 +328,6 @@ impl std::fmt::Debug for Popup {
             .finish_non_exhaustive()
     }
 }
-
-/// How a row reaches the panel: QML's `onPopup` and `onPopupFrom`.
-pub(crate) type OnPopup = Rc<dyn Fn(Popup, &mut Window, &mut App)>;
-
-/// What an Option row says besides a menu: QML's `onEditToml`.
-pub(crate) type OnEditToml = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[cfg(test)]
 pub(crate) mod tests {

@@ -27,7 +27,7 @@ use gpui::{
     Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     Task, Window, canvas, div, point, px, uniform_list,
 };
-use mochi_ui_kit::button::{CopyFormat, OnText, Tone, button, copy_button};
+use mochi_ui_kit::button::{CopyFormat, Tone, button, copy_button};
 use mochi_ui_kit::daemon::EventKind;
 use mochi_ui_kit::edge_light::edge_light;
 use mochi_ui_kit::list_row::list_row;
@@ -49,10 +49,15 @@ use mochi_ui_kit::{
 use serde::Deserialize;
 
 use crate::MODULE;
+use crate::about::About;
+use crate::bento::Bento;
+use crate::bubbles::Bubbles;
+use crate::color_popover::{ColorPopover, Picked};
 use crate::editor::{Editor, EditorEvent};
 use crate::entry::{Entry, EntryEvent};
+use crate::option::{OptionEvent, OptionView};
 use crate::shared::{
-    BENTO_CONSENT, Field, MenuChoice, OnEditToml, OnPopup, Popup, PopupKind, Section, Settings,
+    BENTO_CONSENT, Field, MenuChoice, Popup, PopupKind, PopupOwner, Section, Settings,
 };
 use crate::skeleton::Skeleton;
 
@@ -351,132 +356,92 @@ fn place_color(at: (f32, f32), size: (f32, f32), room: (f32, f32), t: &Theme) ->
 }
 
 // ---------------------------------------------------------------------------
-// Stand-ins for the other units' components (U16: Option, ColorPopover;
-// U17: Bento, Bubbles, About). Each has the QML file's name and inputs, and
-// goes when the merge brings the real one: the call sites below stay.
+// The rows and pages other files draw: Option and ColorPopover (U16), Bento,
+// About and Bubbles (U17).
 
-mod stand_in {
-    use super::*;
+/// An option row as the menus' owner: what `Panel.qml` read from
+/// `popupOwner`.
+struct OptionOwner(Entity<OptionView>);
 
-    fn placeholder(name: &str, cx: &App) -> AnyElement {
-        let t = cx.theme();
-        t.text(format!("not ported: settings/{name}"))
-            .px(t.space_medium)
-            .text_color(t.muted)
-            .into_any_element()
+impl PopupOwner for OptionOwner {
+    fn choices(&self, cx: &App) -> Vec<MenuChoice> {
+        self.0
+            .read(cx)
+            .choices(cx)
+            .into_iter()
+            .map(|choice| MenuChoice {
+                value: choice.value,
+                label: choice.label,
+                detail: choice.detail,
+                icon: choice.icon,
+                colors: choice.colors,
+            })
+            .collect()
     }
 
-    /// `Option.qml`: one option's title, description and control.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn option(
-        field: &Field,
-        prefix: &str,
-        error: &str,
-        highlighted: bool,
-        _on_popup: OnPopup,
-        _on_edit_toml: OnEditToml,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        let t = cx.theme().clone();
-        if field.group() {
-            return t
-                .text(field.title.clone())
-                .px(t.space_medium)
-                .pt(t.space_small)
-                .text_size(t.text_caption)
-                .text_color(t.muted)
-                .font_weight(t.weight_label)
-                .into_any_element();
-        }
-        let title = if prefix.is_empty() {
-            field.title.clone()
-        } else {
-            format!("{prefix} › {}", field.title)
-        };
-        let value = match &field.value {
-            Value::String(text) => text.clone(),
-            Value::Null => String::new(),
-            other => other.to_string(),
-        };
-        div()
-            .w_full()
-            .min_h(t.row_height)
-            .px(t.space_medium)
-            .py(t.space_small)
-            .rounded(t.radius_field)
-            .when(highlighted, |el| el.bg(t.surface))
-            .flex()
-            .items_center()
-            .gap(t.space_medium)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(t.text(title))
-                    .when(!field.description.is_empty(), |el| {
-                        el.child(
-                            t.text(field.description.clone())
-                                .whitespace_normal()
-                                .text_size(t.text_caption)
-                                .text_color(t.muted),
-                        )
-                    })
-                    .when(!error.is_empty(), |el| {
-                        el.child(
-                            t.text(error.to_owned())
-                                .whitespace_normal()
-                                .text_size(t.text_caption)
-                                .text_color(t.danger),
-                        )
-                    }),
-            )
-            .child(
-                t.text(value)
-                    .flex_none()
-                    .max_w(px(240.)) // design: Option.qml's widest text control
-                    .overflow_hidden()
-                    .text_color(t.muted),
-            )
-            .into_any_element()
+    fn is_picked(&self, value: &str, cx: &App) -> bool {
+        self.0.read(cx).is_picked(value, cx)
     }
 
-    /// `Bento.qml`: Bento's pages.
-    pub(super) fn bento(page: &str, _window: &mut Window, cx: &mut App) -> AnyElement {
-        placeholder(&format!("Bento ({page})"), cx)
+    fn pick(&self, value: &str, _window: &mut Window, cx: &mut App) {
+        self.0.update(cx, |option, cx| option.pick(value, cx));
     }
 
-    /// `About.qml`.
-    pub(super) fn about(_window: &mut Window, cx: &mut App) -> AnyElement {
-        placeholder("About", cx)
+    fn multiple(&self, cx: &App) -> bool {
+        self.0.read(cx).multiple()
     }
 
-    /// `Bubbles.qml`: where each module's bubbles go.
-    pub(super) fn bubbles(_on_popup: OnPopup, _window: &mut Window, cx: &mut App) -> AnyElement {
-        placeholder("Bubbles", cx)
+    fn searchable(&self, cx: &App) -> bool {
+        self.0.read(cx).searchable(cx)
     }
 
-    /// `ColorPopover.qml`: picks a color, says `picked` as it moves.
-    pub(super) fn color_popover(
-        value: &str,
-        _on_picked: OnText,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        let t = cx.theme().clone();
-        div()
-            .w(px(260.)) // design: a stand-in's size
-            .p(t.space_medium)
-            .rounded(t.radius_field)
-            .bg(t.raised)
-            .child(placeholder(&format!("ColorPopover ({value})"), cx))
-            .into_any_element()
+    fn custom(&self, cx: &App) -> bool {
+        self.0.read(cx).custom(cx)
+    }
+
+    fn filtered(&self, cx: &App) -> bool {
+        self.0.read(cx).filtered(cx)
+    }
+
+    fn searched(&self, text: &str, _window: &mut Window, cx: &mut App) {
+        self.0.update(cx, |option, cx| option.searched(text, cx));
+    }
+
+    fn value(&self, cx: &App) -> Value {
+        self.0.read(cx).value().clone()
+    }
+
+    fn send_now(&self, value: Value, _window: &mut Window, cx: &mut App) {
+        self.0.update(cx, |option, cx| option.send_now(value, cx));
+    }
+
+    fn send_soon(&self, value: Value, _window: &mut Window, cx: &mut App) {
+        self.0.update(cx, |option, cx| option.send_soon(value, cx));
     }
 }
 
-use stand_in::{about, bento, bubbles, color_popover, option};
+/// An option as the daemon sent it, for [`OptionView`], which reads the
+/// JSON itself. A path the state lacks reads as a group heading.
+fn raw_field(state: Option<&Value>, path: &str) -> Value {
+    state
+        .and_then(|state| state.get("sections"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|section| section.get("fields").and_then(Value::as_array))
+        .flatten()
+        .find(|field| field.get("path").and_then(Value::as_str) == Some(path))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({ "path": path, "kind": "group" }))
+}
+
+/// The pages Panel.qml's Loaders build while they show.
+#[derive(Default)]
+struct Pages {
+    bento: Option<Entity<Bento>>,
+    about: Option<Entity<About>>,
+    bubbles: Option<Entity<Bubbles>>,
+}
 
 // ---------------------------------------------------------------------------
 // The view.
@@ -535,6 +500,11 @@ pub(crate) struct Panel {
     font_query: String,
     fonts: Rc<Vec<SharedString>>,
     zone_picker: Option<(Entity<ZonePicker>, Subscription)>,
+    /// One row per option shown, by path.
+    options: HashMap<String, (Entity<OptionView>, Subscription)>,
+    /// The color picker, while a color option has it open.
+    color: Option<(Entity<ColorPopover>, Subscription)>,
+    pages: Pages,
     color_size: Measure,
     _subscriptions: Vec<Subscription>,
 }
@@ -697,21 +667,107 @@ impl Panel {
         }
     }
 
+    // The rows.
+
+    /// The row for the option at `path`, made on first use and handed the
+    /// daemon's field, the search prefix, the error and the highlight.
+    #[allow(clippy::too_many_arguments)]
+    fn option_row(
+        &mut self,
+        path: &str,
+        field: Value,
+        prefix: &str,
+        error: &str,
+        highlighted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<OptionView> {
+        let row = match self.options.get(path) {
+            Some((row, _)) => {
+                row.update(cx, |row, cx| row.set_field(field, cx));
+                row.clone()
+            }
+            None => {
+                let row = cx.new(|cx| OptionView::new(field, window, cx));
+                let events =
+                    cx.subscribe_in(&row, window, |this, row, event, window, cx| match event {
+                        OptionEvent::Popup { kind, anchor } => {
+                            this.popup_for(kind, row.clone(), *anchor, window, cx)
+                        }
+                        OptionEvent::PopupFrom {
+                            kind,
+                            owner,
+                            anchor,
+                        } => this.popup_for(kind, owner.clone(), *anchor, window, cx),
+                        OptionEvent::EditToml => this.edit(window, cx),
+                    });
+                self.options.insert(path.to_owned(), (row.clone(), events));
+                row
+            }
+        };
+        row.update(cx, |row, cx| {
+            row.set_prefix(prefix.to_owned(), cx);
+            row.set_error(error.to_owned(), cx);
+            row.set_highlighted(highlighted, cx);
+        });
+        row
+    }
+
+    /// QML's `onPopup` and `onPopupFrom`: a row asks for a menu.
+    fn popup_for(
+        &mut self,
+        kind: &str,
+        owner: Entity<OptionView>,
+        anchor: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(kind) = PopupKind::parse(kind) else {
+            return;
+        };
+        let popup = Popup {
+            kind,
+            owner: Rc::new(OptionOwner(owner)),
+            anchor,
+        };
+        self.open_popup(popup, window, cx);
+    }
+
+    /// Builds Bento, About and Bubbles while their page shows and nothing
+    /// is searched, as `Panel.qml`'s Loaders did, and drops them after.
+    fn sync_pages(
+        &mut self,
+        entry: Option<&Section>,
+        searching: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = entry.map(|entry| entry.id.as_str()).unwrap_or_default();
+        let bento_page = !searching && entry.is_some_and(|entry| entry.group == "bento");
+        match (&self.pages.bento, bento_page) {
+            (Some(bento), true) => bento.update(cx, |bento, cx| bento.set_page(id, cx)),
+            (None, true) => {
+                self.pages.bento = Some(cx.new(|cx| Bento::new(id, window, cx)));
+            }
+            (_, false) => self.pages.bento = None,
+        }
+        if !searching && id == "about" {
+            if self.pages.about.is_none() {
+                self.pages.about = Some(cx.new(About::new));
+            }
+        } else {
+            self.pages.about = None;
+        }
+        if !searching && id == "bubbles" {
+            if self.pages.bubbles.is_none() {
+                self.pages.bubbles = Some(cx.new(Bubbles::new));
+            }
+        } else {
+            self.pages.bubbles = None;
+        }
+    }
+
     // The menus.
-
-    fn on_popup(&self, cx: &Context<Self>) -> OnPopup {
-        let panel = cx.entity().downgrade();
-        Rc::new(move |popup, window, cx| {
-            let _ = panel.update(cx, |this, cx| this.open_popup(popup, window, cx));
-        })
-    }
-
-    fn on_edit_toml(&self, cx: &Context<Self>) -> OnEditToml {
-        let panel = cx.entity().downgrade();
-        Rc::new(move |window, cx| {
-            let _ = panel.update(cx, |this, cx| this.edit(window, cx));
-        })
-    }
 
     fn open_popup(&mut self, popup: Popup, window: &mut Window, cx: &mut Context<Self>) {
         self.close_popup(cx);
@@ -776,7 +832,16 @@ impl Panel {
                 let focus = self.font_search.focus_handle(cx);
                 window.focus(&focus, cx);
             }
-            PopupKind::Color => {}
+            PopupKind::Color => {
+                let value = color_of(&popup.owner.value(cx));
+                let popover = cx.new(|cx| ColorPopover::new(&value, window, cx));
+                let owner = popup.owner.clone();
+                let picked =
+                    cx.subscribe_in(&popover, window, move |_, _, Picked(value), window, cx| {
+                        owner.send_soon(Value::String(value.clone()), window, cx);
+                    });
+                self.color = Some((popover, picked));
+            }
         }
         self.menu_query.clear();
         self.font_query.clear();
@@ -787,6 +852,7 @@ impl Panel {
     fn close_popup(&mut self, cx: &mut Context<Self>) {
         if self.popup.take().is_some() {
             self.zone_picker = None;
+            self.color = None;
             cx.notify();
         }
     }
@@ -949,6 +1015,14 @@ impl Panel {
     }
 }
 
+/// A color option's value for the picker: black when it has none yet.
+fn color_of(value: &Value) -> String {
+    match value {
+        Value::String(value) => value.clone(),
+        _ => "#000000".to_owned(), // design: a value to edit, not a color to draw
+    }
+}
+
 /// The settings' time zones for the picker, `None` while they're read.
 fn zones_of(value: &Value) -> Option<Vec<Zone>> {
     match value {
@@ -1017,6 +1091,9 @@ impl MochiView for Panel {
             font_query: String::new(),
             fonts: Rc::new(Vec::new()),
             zone_picker: None,
+            options: HashMap::new(),
+            color: None,
+            pages: Pages::default(),
             color_size: Measure::default(),
             _subscriptions: vec![search_events, menu_events, font_events],
         };
@@ -1562,14 +1639,15 @@ impl Panel {
         let mut parts: Vec<Vec<AnyElement>> = Vec::new();
         let mut pointed: Option<(usize, usize)> = None;
 
-        if !searching && bento_page {
-            parts.push(vec![bento(id, window, cx)]);
+        self.sync_pages(entry, searching, window, cx);
+        if let Some(bento) = self.pages.bento.clone() {
+            parts.push(vec![div().w_full().child(bento).into_any_element()]);
         }
-        if !searching && about_page {
-            parts.push(vec![about(window, cx)]);
+        if let Some(about) = self.pages.about.clone() {
+            parts.push(vec![div().w_full().child(about).into_any_element()]);
         }
-        if !searching && id == "bubbles" {
-            parts.push(vec![bubbles(self.on_popup(cx), window, cx)]);
+        if let Some(bubbles) = self.pages.bubbles.clone() {
+            parts.push(vec![div().w_full().child(bubbles).into_any_element()]);
         }
         for Offer { key, .. } in above {
             if let Some(hosted) = self.offered.get(key) {
@@ -1653,8 +1731,8 @@ impl Panel {
             ]);
         }
 
-        let on_popup = self.on_popup(cx);
-        let on_edit_toml = self.on_edit_toml(cx);
+        let state = cx.daemon().state(MODULE).cloned();
+        let mut shown = HashSet::new();
         for block in blocks {
             if block.paths.is_empty() {
                 continue;
@@ -1697,11 +1775,8 @@ impl Panel {
                 );
             }
             for path in &block.paths {
-                let field = settings.field(path).cloned().unwrap_or_else(|| Field {
-                    path: path.clone(),
-                    kind: "group".into(),
-                    ..Field::default()
-                });
+                let field = raw_field(state.as_ref(), path);
+                shown.insert(path.clone());
                 let highlighted = !self.option.is_empty() && self.option == *path;
                 if highlighted {
                     pointed = Some((parts.len(), rows.len()));
@@ -1714,13 +1789,12 @@ impl Panel {
                 rows.push(
                     div()
                         .w_full()
-                        .child(option(
-                            &field,
+                        .child(self.option_row(
+                            path,
+                            field,
                             &prefix,
                             settings.error_for(path),
                             highlighted,
-                            on_popup.clone(),
-                            on_edit_toml.clone(),
                             window,
                             cx,
                         ))
@@ -1729,6 +1803,8 @@ impl Panel {
             }
             parts.push(rows);
         }
+        // Rows that went with the page or the search let go of their state.
+        self.options.retain(|path, _| shown.contains(path));
 
         // A module's credit and other sections offered with
         // `place: "bottom"`, under its options.
@@ -1878,22 +1954,23 @@ impl Panel {
                     (f32::from(size.width), f32::from(size.height))
                 });
                 let (x, y) = place_color(at, size, room, &t);
-                let value = match popup.owner.value(cx) {
-                    Value::String(value) => value,
-                    _ => "#000000".to_owned(), // design: a value to edit, not a color to draw
-                };
-                let owner = popup.owner.clone();
-                let on_picked: OnText = Rc::new(move |value, window, cx| {
-                    owner.send_soon(Value::String(value.to_owned()), window, cx)
-                });
-                let popover = color_popover(&value, on_picked, window, cx);
+                let value = color_of(&popup.owner.value(cx));
+                let popover = self.color.as_ref().map(|(popover, _)| popover.clone());
+                if let Some(popover) = &popover {
+                    popover.update(cx, |popover, cx| popover.set_value(&value, window, cx));
+                }
                 div()
                     .id("settings-color")
                     .absolute()
                     .left(px(x))
                     .top(px(y))
                     .occlude()
-                    .child(measured(div().flex_none().child(popover), &self.color_size))
+                    .child(measured(
+                        div()
+                            .flex_none()
+                            .when_some(popover, |el, popover| el.child(popover)),
+                        &self.color_size,
+                    ))
                     .into_any_element()
             }
         };
@@ -2509,5 +2586,18 @@ mod tests {
             ),
             Some(vec![Zone::new("Asia/Tokyo", "Tokyo, Asia", "UTC+9")])
         );
+    }
+
+    #[test]
+    fn an_option_row_gets_its_field_as_the_daemon_sent_it() {
+        let state = state();
+        let field = raw_field(Some(&state), "config.module.osd.timeout_ms");
+        assert_eq!(field["value"], json!(2500));
+        assert_eq!(field["kind"], json!("int"));
+        assert_eq!(
+            raw_field(Some(&state), "config.module.osd.gone"),
+            json!({ "path": "config.module.osd.gone", "kind": "group" })
+        );
+        assert_eq!(raw_field(None, "a")["kind"], json!("group"));
     }
 }

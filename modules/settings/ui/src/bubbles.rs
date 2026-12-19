@@ -19,10 +19,6 @@
 //! in the panel menu's look, so the panel needs nothing for it;
 //! [`Bubbles::choices`] and [`Bubbles::pick`] are the owner's side of the
 //! contract should the panel's menu take it over.
-// Until the merge with U15, nothing in this crate builds these components:
-// the panel's page view does. Drop this then.
-#![allow(dead_code)]
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -192,12 +188,6 @@ impl Placements {
             Some(entry) => entry.1 = value,
             None => keys.push((key.to_owned(), value)),
         }
-    }
-
-    /// The module's placement, replaced by one with only `key`.
-    pub(crate) fn only(&mut self, module: &str, key: &str, value: Value) {
-        self.0.retain(|(name, _)| name != module);
-        self.set(module, key, value);
     }
 
     pub(crate) fn to_json(&self) -> String {
@@ -532,16 +522,6 @@ impl Bubbles {
     fn arrange(placements: &Placements, cx: &App) {
         cx.daemon()
             .command(MODULE, "arrange", [placements.to_json()]);
-    }
-
-    /// The menu's choices for "Shares a pill with", for the panel's menu.
-    pub(crate) fn choices(&self, cx: &App) -> Vec<Choice> {
-        let chips = Self::chips(cx);
-        chips
-            .iter()
-            .find(|chip| chip.id == self.selected)
-            .map(|current| pill_choices(&chips, current))
-            .unwrap_or_default()
     }
 
     /// Picks a choice of the "Shares a pill with" menu.

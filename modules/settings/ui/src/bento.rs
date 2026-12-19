@@ -15,10 +15,6 @@
 //! ```
 //!
 //! It reads `Daemon.state("settings")` itself, so it needs nothing else.
-// Until the merge with U15, nothing in this crate builds these components:
-// the panel's page view does. Drop this then.
-#![allow(dead_code)]
-
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 

@@ -18,10 +18,6 @@
 //! file is typed or picked with the desktop's file chooser. A map has a
 //! heading and its entries' options as nested `OptionView`s.
 
-// The panel (U15) builds these; until its branch merges nothing here does.
-#![allow(dead_code)]
-
-mod entry;
 mod model;
 
 use std::cell::Cell;
@@ -31,10 +27,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window, canvas, div,
-    font, prelude::FluentBuilder as _, px, relative,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, EventEmitter, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
+    canvas, div, font, prelude::FluentBuilder as _, px, relative,
 };
 use mochi_ui_kit::button::{action_button, button, icon_button};
 use mochi_ui_kit::icons;
@@ -48,7 +44,7 @@ use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, Registry, Value, ease};
 use mochi_ui_kit::{Daemon, TransitionExt as _};
 use serde_json::json;
 
-pub(crate) use entry::{Entry, EntryEvent};
+pub(crate) use crate::entry::{Entry, EntryEvent};
 pub(crate) use model::{AppEntry, Choice, Control, Known, Model, Offer, Picked};
 
 /// What an option asks of the panel.
@@ -219,10 +215,6 @@ impl OptionView {
             self.pending = None;
         }
         cx.notify();
-    }
-
-    pub fn field(&self) -> &Value {
-        &self.field
     }
 
     pub fn set_prefix(&mut self, prefix: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -431,7 +423,13 @@ impl OptionView {
         let entry = match self.entries.get(role) {
             Some(entry) => entry.clone(),
             None => {
-                let entry = cx.new(|cx| Entry::new(window, cx));
+                // design: Option.qml draws only the color's hex in monospace.
+                let mono = role == "color";
+                let entry = cx.new(|cx| {
+                    let mut entry = Entry::new(window, cx);
+                    entry.set_mono(mono, cx);
+                    entry
+                });
                 let role_name = role.to_owned();
                 self.subscriptions.push(cx.subscribe(
                     &entry,
@@ -517,18 +515,18 @@ impl OptionView {
             return option;
         }
         let option = cx.new(|cx| OptionView::new(field, window, cx));
-        self.subscriptions.push(cx.subscribe(
-            &option,
-            |_, owner, event: &OptionEvent, cx| match event {
-                OptionEvent::Popup { kind, anchor } => cx.emit(OptionEvent::PopupFrom {
-                    kind: kind.clone(),
-                    owner,
-                    anchor: *anchor,
+        self.subscriptions
+            .push(
+                cx.subscribe(&option, |_, owner, event: &OptionEvent, cx| match event {
+                    OptionEvent::Popup { kind, anchor } => cx.emit(OptionEvent::PopupFrom {
+                        kind: kind.clone(),
+                        owner,
+                        anchor: *anchor,
+                    }),
+                    OptionEvent::PopupFrom { .. } => cx.emit(event.clone()),
+                    OptionEvent::EditToml => {}
                 }),
-                OptionEvent::PopupFrom { .. } => cx.emit(event.clone()),
-                OptionEvent::EditToml => {}
-            },
-        ));
+            );
         self.nested.insert(slot, option.clone());
         option
     }
@@ -625,9 +623,9 @@ impl OptionView {
         let element = match control {
             Control::None => return None,
             Control::Toggle => switch("toggle", value == json!(true))
-                .on_toggle(self.handler(|this, checked: bool, cx| {
-                    this.send_now(json!(checked), cx)
-                }))
+                .on_toggle(
+                    self.handler(|this, checked: bool, cx| this.send_now(json!(checked), cx)),
+                )
                 .into_any_element(),
             Control::Segments => {
                 let choices = m.choices();
@@ -756,12 +754,14 @@ impl OptionView {
                     .flex()
                     .items_center()
                     .gap(t.space_tiny)
-                    .child(icon_button("less", "remove").size(14.).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            let value = this.model(&Live(cx)).stepped(-1.);
-                            this.send_soon(value, cx)
-                        }),
-                    ))
+                    .child(
+                        icon_button("less", "remove")
+                            .size(14.)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let value = this.model(&Live(cx)).stepped(-1.);
+                                this.send_soon(value, cx)
+                            })),
+                    )
                     .child(sized(entry, NUMBER_ENTRY))
                     .child(icon_button("more", "add").size(14.).on_click(cx.listener(
                         |this, _, _, cx| {
@@ -792,17 +792,19 @@ impl OptionView {
                     .child(
                         drop_button("hour", hour, false, true, &hour_anchor, &t)
                             .w(px(TIME_BUTTON))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_menu("hour", "hour", cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.open_menu("hour", "hour", cx)),
+                            ),
                     )
                     .child(label_text(":", t.text_body, t.muted, &t))
                     .child(
                         drop_button("minute", minute, false, true, &minute_anchor, &t)
                             .w(px(TIME_BUTTON))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_menu("minute", "minute", cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.open_menu("minute", "minute", cx)
+                                }),
+                            ),
                     )
                     .into_any_element()
             }
@@ -879,9 +881,9 @@ impl OptionView {
                             .border_color(t.highlight)
                             .cursor_pointer()
                             .child(tracked(&anchor))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.popup("color", "color", cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.popup("color", "color", cx)),
+                            ),
                     )
                     .child(sized(entry, COLOR_ENTRY))
                     .into_any_element()
@@ -905,7 +907,6 @@ impl OptionView {
         Some(element)
     }
 
-
     /// A handler for a kit control that hands over a value.
     fn handler<T: 'static>(
         &self,
@@ -919,7 +920,12 @@ impl OptionView {
 
     /// A list: its items as chips, and ways to add: a menu, ready-made
     /// commands, the file chooser, or typing.
-    fn list_control(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn list_control(
+        &mut self,
+        t: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let known = Live(cx);
         let m = self.model(&known);
         let items: Vec<Value> = m.value.as_array().cloned().unwrap_or_default();
@@ -936,7 +942,11 @@ impl OptionView {
             .and_then(Value::as_str)
             == Some(path.as_str());
         let typed = !picks || source == "file";
-        let placeholder = if suggested { "Or type a word…" } else { "Add…" };
+        let placeholder = if suggested {
+            "Or type a word…"
+        } else {
+            "Add…"
+        };
         let entry = typed.then(|| self.entry("list", "", placeholder, window, cx));
         let value_anchor = self.anchor("value");
         let suggest_anchor = self.anchor("suggest");
@@ -972,24 +982,40 @@ impl OptionView {
             .w(px(LIST_WIDTH))
             .gap(t.space_tiny)
             .when(!items.is_empty(), |d| {
-                d.child(div().flex().flex_wrap().w_full().gap(t.space_tiny).children(chips))
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .w_full()
+                        .gap(t.space_tiny)
+                        .children(chips),
+                )
             })
             // Values from the menu, several at a time.
             .when(picks && source != "file", |d| {
                 d.child(
                     drop_button("add", "Add…", false, true, &value_anchor, t)
                         .w_full()
-                        .on_click(cx.listener(|this, _, _, cx| this.open_menu("value", "value", cx))),
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.open_menu("value", "value", cx)),
+                        ),
                 )
             })
             // Ready-made commands, the installed ones.
             .when(suggested, |d| {
                 d.child(
-                    drop_button("ready", "Pick a ready-made one…", false, true, &suggest_anchor, t)
-                        .w_full()
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.open_menu("suggest", "suggest", cx)),
-                        ),
+                    drop_button(
+                        "ready",
+                        "Pick a ready-made one…",
+                        false,
+                        true,
+                        &suggest_anchor,
+                        t,
+                    )
+                    .w_full()
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.open_menu("suggest", "suggest", cx)),
+                    ),
                 )
             })
             // Paths, from the desktop's chooser: a folder, or a file.
@@ -1045,7 +1071,10 @@ impl OptionView {
                     .and_then(Value::as_str)
                     .unwrap_or("string")
                     .to_owned();
-                let source = arg.get("source").and_then(Value::as_str).unwrap_or_default();
+                let source = arg
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 let name = arg.get("name").map(model::js_string).unwrap_or_default();
                 let optional = arg.get("optional").and_then(Value::as_bool) == Some(true);
                 Arg {
@@ -1054,7 +1083,11 @@ impl OptionView {
                     kind,
                     value: m.arg_value(index),
                     label: m.arg_label(index),
-                    help: arg.get("help").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    help: arg
+                        .get("help")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
                 }
             })
             .collect();
@@ -1148,16 +1181,20 @@ impl OptionView {
                         .w(px(ACTION_BUTTON));
                         if enabled {
                             button.on_click(
-                                cx.listener(|this, _, _, cx| this.open_menu("action", "action", cx)),
+                                cx.listener(|this, _, _, cx| {
+                                    this.open_menu("action", "action", cx)
+                                }),
                             )
                         } else {
                             button
                         }
                     })
                     .when(set, |d| {
-                        d.child(icon_button("clear", "close").size(14.).on_click(cx.listener(
-                            |this, _, _, cx| this.send_now(json!([]), cx),
-                        )))
+                        d.child(
+                            icon_button("clear", "close").size(14.).on_click(
+                                cx.listener(|this, _, _, cx| this.send_now(json!([]), cx)),
+                            ),
+                        )
                     }),
             )
             .children(rows)
@@ -1166,7 +1203,11 @@ impl OptionView {
 
     /// A table's or map's heading, like "CPU" over its levels.
     fn heading(&self, t: &Theme) -> Div {
-        let title = self.field.get("title").map(model::js_string).unwrap_or_default();
+        let title = self
+            .field
+            .get("title")
+            .map(model::js_string)
+            .unwrap_or_default();
         let description = self
             .field
             .get("description")
@@ -1284,8 +1325,9 @@ impl OptionView {
                 .gap(t.space_small)
                 .when(has_keys, |d| {
                     d.child(
-                        drop_button("add-key", "Add…", false, true, &add_anchor, t)
-                            .on_click(cx.listener(|this, _, _, cx| this.open_menu("key", "key", cx))),
+                        drop_button("add-key", "Add…", false, true, &add_anchor, t).on_click(
+                            cx.listener(|this, _, _, cx| this.open_menu("key", "key", cx)),
+                        ),
                     )
                 })
                 .child(sized(entry, WIDE))
@@ -1332,7 +1374,11 @@ impl Render for OptionView {
         }
 
         let modified = self.field.get("changed").and_then(Value::as_bool) == Some(true);
-        let title = self.field.get("title").map(model::js_string).unwrap_or_default();
+        let title = self
+            .field
+            .get("title")
+            .map(model::js_string)
+            .unwrap_or_default();
         let title = if self.prefix.is_empty() {
             title
         } else {
@@ -1389,11 +1435,11 @@ impl Render for OptionView {
             .when(modified, |d| {
                 d.child(
                     div().opacity(if self.hovered { 1. } else { 0. }).child(
-                        icon_button("reset", "restart_alt").size(16.).on_click(
-                            move |_, _, cx| {
+                        icon_button("reset", "restart_alt")
+                            .size(16.)
+                            .on_click(move |_, _, cx| {
                                 cx.daemon().command("settings", "reset", [path.clone()])
-                            },
-                        ),
+                            }),
                     ),
                 )
             })
