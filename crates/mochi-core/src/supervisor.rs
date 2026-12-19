@@ -327,12 +327,32 @@ mod tests {
         path.into_os_string()
     }
 
+    /// `check_version` on a fake just written. A child another test forked
+    /// while `fake` had the file open for writing keeps it open until its own
+    /// exec, and running the file meanwhile fails with ETXTBSY: wait that out.
+    fn check_fake(program: &OsString) -> io::Result<()> {
+        const ETXTBSY: i32 = 26;
+        for _ in 0..50 {
+            match check_version(program) {
+                Err(error) if error.raw_os_error() == Some(ETXTBSY) => {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                other => return other,
+            }
+        }
+        check_version(program)
+    }
+
     #[test]
     fn takes_mochi_ui_of_this_version_only() {
-        assert!(check_version(&fake("same", &format!("mochi-ui {VERSION}"))).is_ok());
-        assert!(check_version(&fake("old", "mochi-ui 0.0.1")).is_err());
-        assert!(check_version(&fake("qs", "quickshell 0.3.1")).is_err());
-        assert!(check_version(&fake("other", "something 1.0")).is_err());
+        let same = check_fake(&fake("same", &format!("mochi-ui {VERSION}")));
+        assert!(same.is_ok(), "{same:?}");
+        let old = check_fake(&fake("old", "mochi-ui 0.0.1")).unwrap_err();
+        assert!(old.to_string().contains("install both"), "{old}");
+        let qs = check_fake(&fake("qs", "quickshell 0.3.1")).unwrap_err();
+        assert!(qs.to_string().contains("doesn't say mochi-ui"), "{qs}");
+        let other = check_fake(&fake("other", "something 1.0")).unwrap_err();
+        assert!(other.to_string().contains("doesn't say mochi-ui"), "{other}");
         assert!(check_version(&"/nonexistent/mochi-ui".into()).is_err());
     }
 }
