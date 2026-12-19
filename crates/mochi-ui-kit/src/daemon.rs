@@ -101,6 +101,20 @@ pub fn parse_line(line: &str) -> Incoming {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return malformed();
     };
+    // mochi-lock's control socket greets with `{"type":"hello","api":1}`,
+    // no version.
+    if value.get("type").and_then(Value::as_str) == Some("hello")
+        && value.get("version").is_none()
+        && let Some(api) = value
+            .get("api")
+            .and_then(Value::as_u64)
+            .and_then(|api| u32::try_from(api).ok())
+    {
+        return Incoming::Message(Box::new(DaemonMessage::Hello {
+            api,
+            version: String::new(),
+        }));
+    }
     match value.get("type").and_then(Value::as_str) {
         Some(kind) if !KNOWN_TYPES.contains(&kind) => Incoming::Unknown(kind.to_owned()),
         _ => malformed(),

@@ -470,3 +470,18 @@ fn a_restart_ends_the_connection_and_asks_for_a_quick_reconnect() {
         [LinkEvent::Connected, LinkEvent::Disconnected]
     ));
 }
+
+#[test]
+fn mochi_locks_hello_without_a_version_is_a_hello() {
+    assert_eq!(
+        parse_line(r#"{"type":"hello","api":1}"#),
+        Incoming::Message(Box::new(DaemonMessage::Hello {
+            api: 1,
+            version: String::new(),
+        }))
+    );
+    assert!(matches!(
+        parse_line(r#"{"type":"hello","api":"one"}"#),
+        Incoming::Malformed { .. }
+    ));
+}
