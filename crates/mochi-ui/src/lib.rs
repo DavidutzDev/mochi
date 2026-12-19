@@ -90,11 +90,15 @@ pub fn run(extra: impl FnOnce(&mut Registry)) -> ExitCode {
     run_with(std::env::args_os(), extra)
 }
 
-/// [`run`] with a given command line.
+/// [`run`] with a given command line. Like [`run`], call it at the start of
+/// `main`, before starting threads: it sets the text renderer's environment
+/// (`mochi_ui_kit::theme::use_qt_text_blending`).
 pub fn run_with(
     args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     extra: impl FnOnce(&mut Registry),
 ) -> ExitCode {
+    // SAFETY: `run` is what `main` calls first; no other thread exists yet.
+    unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         // --help and --version land here too, with exit code 0.

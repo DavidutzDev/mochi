@@ -234,6 +234,8 @@ impl Drop for MissingGlyphReceiver {
 pub struct TextSystem {
     platform_text_system: Arc<dyn PlatformTextSystem>,
     font_ids_by_font: RwLock<FxHashMap<Font, CachedFont>>,
+    // Mochi: see `set_font_weight_map` and vendor/PATCHES.md.
+    font_weight_maps: RwLock<FxHashMap<SharedString, fn(FontWeight) -> FontWeight>>,
     font_metrics: RwLock<FxHashMap<FontId, FontMetrics>>,
     raster_bounds: RwLock<FxHashMap<RenderGlyphParams, Bounds<DevicePixels>>>,
     wrapper_pool: Mutex<FxHashMap<FontIdWithSize, Vec<CharWidthCache>>>,
@@ -260,6 +262,7 @@ impl TextSystem {
             font_metrics: RwLock::default(),
             raster_bounds: RwLock::default(),
             font_ids_by_font: RwLock::default(),
+            font_weight_maps: RwLock::default(),
             wrapper_pool: Mutex::default(),
             fallback_font_stack: smallvec![
                 // TODO: Remove this when Linux have implemented setting fallbacks.
@@ -307,6 +310,38 @@ impl TextSystem {
         self.missing_glyph_reporter.reset();
         self.font_generation.fetch_add(1, Ordering::Release);
         Ok(())
+    }
+
+    /// Draws every font of `family` at the weight `map` returns for the one
+    /// asked, or at the asked weight again with `None`. The font asked for
+    /// keeps its weight everywhere else (caches, `get_font_for_id`); only
+    /// the face picked changes. Cached font resolution and line layouts are
+    /// invalidated, like [`Self::add_fonts`]. (Mochi: see vendor/PATCHES.md.)
+    pub fn set_font_weight_map(
+        &self,
+        family: impl Into<SharedString>,
+        map: Option<fn(FontWeight) -> FontWeight>,
+    ) {
+        let family = family.into();
+        {
+            let mut maps = self.font_weight_maps.write();
+            match map {
+                Some(map) => maps.insert(family, map),
+                None => maps.remove(&family),
+            };
+        }
+        self.font_ids_by_font.write().clear();
+        self.font_generation.fetch_add(1, Ordering::Release);
+    }
+
+    /// `font` with the weight [`Self::set_font_weight_map`] gives its family.
+    fn weight_mapped(&self, font: &Font) -> Option<Font> {
+        let map = *self.font_weight_maps.read().get(&font.family)?;
+        let weight = map(font.weight);
+        (weight != font.weight).then(|| Font {
+            weight,
+            ..font.clone()
+        })
     }
 
     /// Takes the receiver for missing-glyph reports.
@@ -589,7 +624,9 @@ impl TextSystem {
                 let cached = if let Some(cached) = font_ids.get(candidate) {
                     cached.clone()
                 } else {
-                    let cached = match self.platform_text_system.font_id(candidate) {
+                    let mapped = self.weight_mapped(candidate);
+                    let query = mapped.as_ref().unwrap_or(candidate);
+                    let cached = match self.platform_text_system.font_id(query) {
                         Ok(font_id) => CachedFont::Direct(font_id),
                         Err(error) => CachedFont::Missing(Arc::new(error)),
                     };

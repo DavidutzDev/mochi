@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use gpui::{
     App, Div, FontWeight, Global, Hsla, ParentElement as _, Pixels, Rgba, SharedString,
-    SpringConfig, Styled as _, div, px, relative,
+    SpringConfig, Styled as _, TextRenderingMode, div, px, relative,
 };
 use mochi_protocol as protocol;
 
@@ -145,9 +145,11 @@ pub struct Theme {
     pub text_display: Pixels,
     /// Running text.
     pub weight_body: FontWeight,
-    /// Labels.
+    /// Labels. The bundled Inter draws it as Regular, like Qt does: see
+    /// [`qt_weight`].
     pub weight_label: FontWeight,
-    /// Titles.
+    /// Titles. The bundled Inter draws it as Regular, like Qt does: see
+    /// [`qt_weight`].
     pub weight_title: FontWeight,
     /// The old scale's name for `text_caption`.
     pub text_label: Pixels,
@@ -439,7 +441,57 @@ pub fn init(shell_dir: Option<&Path>, cx: &mut App) {
     if fonts.symbols.is_none() && names.iter().any(|name| name == crate::symbol::FAMILY) {
         fonts.symbols = Some(crate::symbol::FAMILY.into());
     }
+    // Qt draws text with grayscale antialiasing on Wayland. gpui already
+    // does on transparent windows; this makes opaque ones match.
+    cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
+    if let Some(inter) = &fonts.inter {
+        cx.text_system()
+            .set_font_weight_map(inter.clone(), Some(qt_weight));
+    }
     cx.set_global(Theme::new(None, fonts));
+}
+
+/// Blend text the way Qt does on Wayland: linear coverage, no gamma
+/// correction and no extra contrast. gpui's renderer defaults to a gamma of
+/// 1.8 and boosts the contrast of mid-gray text, which puts about 20% more
+/// ink on screen than Quickshell for the same glyphs (measured on a 13 px
+/// line, docs/gpui-port/reports/KIT.md). The renderer reads its settings
+/// from `GPUI_FONTS_GAMMA` and `GPUI_FONTS_GRAYSCALE_ENHANCED_CONTRAST` when
+/// it starts, so this sets those two unless they are already set, which
+/// leaves the user a way to tune them.
+///
+/// # Safety
+///
+/// It changes the process environment: call it at the start of `main`,
+/// before any other thread exists (see [`std::env::set_var`]).
+pub unsafe fn use_qt_text_blending() {
+    for (key, value) in [
+        ("GPUI_FONTS_GAMMA", "1.0"),
+        ("GPUI_FONTS_GRAYSCALE_ENHANCED_CONTRAST", "0"),
+    ] {
+        if std::env::var_os(key).is_none() {
+            // SAFETY: the caller promises no other thread runs yet.
+            unsafe { std::env::set_var(key, value) };
+        }
+    }
+}
+
+/// The weight Quickshell really draws the bundled Inter at, for the weight a
+/// view asks for. `Theme.qml` loads `InterVariable.ttf` with a `FontLoader`,
+/// and Qt draws a font loaded that way at its default instance (`wght` 400)
+/// whatever `font.weight` says: Normal, Medium and DemiBold all come out
+/// Regular, and Bold and heavier come out as Regular emboldened. Every QML
+/// view was laid out by eye against that, so the GPUI views draw the same:
+/// [`init`] sets this as the bundled family's weight map, and the static
+/// Regular and Bold faces stand in for Qt's two. Fonts a theme names by
+/// family go through fontconfig in Qt, which picks real faces, so they keep
+/// their weights here too.
+pub fn qt_weight(weight: FontWeight) -> FontWeight {
+    if weight.0 >= FontWeight::BOLD.0 {
+        FontWeight::BOLD
+    } else {
+        FontWeight::NORMAL
+    }
 }
 
 /// Apply the tokens the daemon sent: every window redraws, and gpui's own
@@ -681,6 +733,21 @@ mod tests {
         let t = Theme::new(Some(&tokens), ShellFonts::default());
         assert_eq!(t.speed, 0.05);
         assert_eq!(t.duration(1.), Duration::from_millis(20));
+    }
+
+    #[test]
+    fn qt_draws_the_bundled_inter_regular_or_bold() {
+        // What Quickshell drew for each weight (docs/gpui-port/reports/KIT.md).
+        for (asked, drawn) in [
+            (FontWeight::LIGHT, FontWeight::NORMAL),
+            (FontWeight::NORMAL, FontWeight::NORMAL),
+            (FontWeight::MEDIUM, FontWeight::NORMAL),
+            (FontWeight::SEMIBOLD, FontWeight::NORMAL),
+            (FontWeight::BOLD, FontWeight::BOLD),
+            (FontWeight::BLACK, FontWeight::BOLD),
+        ] {
+            assert_eq!(qt_weight(asked), drawn, "{asked:?}");
+        }
     }
 
     #[test]
