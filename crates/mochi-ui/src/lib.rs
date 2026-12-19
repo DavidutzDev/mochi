@@ -22,6 +22,7 @@ mod desktop_window;
 pub mod drag;
 mod edge_reserve;
 mod frame_counter;
+mod gpu_drivers;
 pub mod http;
 mod island;
 mod island_window;
@@ -99,7 +100,8 @@ pub fn run(extra: impl FnOnce(&mut Registry)) -> ExitCode {
 
 /// [`run`] with a given command line. Like [`run`], call it at the start of
 /// `main`, before starting threads: it sets the text renderer's environment
-/// (`mochi_ui_kit::theme::use_qt_text_blending`).
+/// (`mochi_ui_kit::theme::use_qt_text_blending`) and the GPU drivers the
+/// shell loads (`gpu_drivers::limit`).
 pub fn run_with(
     args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     extra: impl FnOnce(&mut Registry),
@@ -118,7 +120,12 @@ pub fn run_with(
             };
         }
     };
+    // SAFETY: as above, still the only thread.
+    let drivers = unsafe { gpu_drivers::limit(args.lock_face) };
     init_logging();
+    for line in drivers {
+        log::info!("{line}");
+    }
 
     let mut registry = registry();
     let builtin = registry.names();
