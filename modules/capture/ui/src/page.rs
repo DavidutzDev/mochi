@@ -3,7 +3,7 @@
 //! the preview card; each row can also copy it, edit a screenshot, open its
 //! folder or delete it. Shift+click or Ctrl+click selects several.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -15,6 +15,7 @@ use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::scroll::scroll_area;
 use mochi_ui_kit::small::panel_header;
 use mochi_ui_kit::symbol::symbol;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::ticker::now_ms;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
@@ -47,6 +48,27 @@ impl Capture {
     fn screenshot(&self) -> bool {
         self.kind == "screenshot"
     }
+
+    /// What its row shows: a screenshot itself, a recording a frame once
+    /// it's made.
+    fn picture(&self) -> Option<PathBuf> {
+        if self.screenshot() {
+            Some(self.path.clone())
+        } else {
+            self.thumbnail.clone()
+        }
+        .filter(|picture| !picture.is_empty())
+        .map(PathBuf::from)
+    }
+}
+
+/// The pictures of `captures` that are there, looked at once per payload
+/// instead of on every frame.
+fn pictures(captures: &[Capture]) -> Vec<Option<PathBuf>> {
+    captures
+        .iter()
+        .map(|capture| capture.picture().filter(|picture| picture.is_file()))
+        .collect()
 }
 
 // design: Page.qml's 60 pixel rows, 8 apart, up to five showing, 64 pixel pictures
@@ -105,6 +127,8 @@ pub(crate) struct Page {
     payload: Payload,
     /// The selected captures' paths.
     chosen: Vec<String>,
+    /// Each capture's picture, when its file is there.
+    pictures: Vec<Option<PathBuf>>,
 }
 
 impl Page {
@@ -122,14 +146,17 @@ impl MochiView for Page {
     fn new(value: &Value, _init: ViewInit, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Files other tools saved show up too.
         cx.daemon().command(MODULE, "history", [] as [&str; 0]);
+        let payload: Payload = payload(value);
         Self {
-            payload: payload(value),
+            pictures: pictures(&payload.captures),
+            payload,
             chosen: Vec::new(),
         }
     }
 
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
+        self.pictures = pictures(&self.payload.captures);
         // A capture deleted or gone leaves the selection.
         let captures = &self.payload.captures;
         self.chosen
@@ -182,131 +209,128 @@ impl Render for Page {
             );
 
         let editable = self.payload.editable;
-        let rows_built = captures.iter().map(|capture| {
-            let screenshot = capture.screenshot();
-            let path = capture.path.clone();
-            let selected = self.chosen.contains(&path);
-            // A screenshot shows itself, a recording a frame once it's made.
-            let picture = if screenshot {
-                Some(capture.path.clone())
-            } else {
-                capture.thumbnail.clone()
-            }
-            .filter(|picture| !picture.is_empty())
-            .map(PathBuf::from);
-            let ready = picture.as_deref().is_some_and(Path::is_file);
-            let leading = div()
-                .relative()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(!ready, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .rounded(t.radius_control)
-                            .bg(t.raised),
-                    )
-                })
-                .when_some(picture.filter(|_| ready), |el, picture| {
-                    el.child(
-                        img(picture)
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Cover),
-                    )
-                })
-                // A recording: a camera before its frame comes, then a play mark over it.
-                .when(!screenshot, |el| {
-                    el.child(
-                        symbol(if ready { "play_circle" } else { "video" })
-                            .size(20.)
-                            .filled(ready)
-                            .color(if ready { t.foreground } else { t.muted }),
-                    )
-                });
-            let subtitle = [
-                if screenshot {
-                    "Screenshot"
-                } else {
-                    "Recording"
-                }
-                .to_owned(),
-                ago(capture.time, now),
-                size(capture.bytes),
-            ]
-            .join(" · ");
-            let command = |action: &'static str| {
-                let path = path.clone();
-                move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                    cx.daemon().command(MODULE, action, [path.as_str()]);
-                }
-            };
-            let open = {
-                let this = this.clone();
-                let path = path.clone();
-                move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                    this.update(cx, |this, cx| {
-                        this.chosen.clear();
-                        cx.notify();
+        let rows_built = captures
+            .iter()
+            .zip(&self.pictures)
+            .map(|(capture, picture)| {
+                let screenshot = capture.screenshot();
+                let path = capture.path.clone();
+                let selected = self.chosen.contains(&path);
+                let ready = picture.is_some();
+                let leading = div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(!ready, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(t.radius_control)
+                                .bg(t.raised),
+                        )
+                    })
+                    .when_some(picture.clone(), |el, picture| {
+                        // Decoded small and off the main thread, as QML's 128x80 sourceSize was.
+                        let version = capture.time.to_bits() ^ capture.bytes.to_bits();
+                        el.child(
+                            img(thumbnail(picture, LEADING, ROW).version(version))
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                    })
+                    // A recording: a camera before its frame comes, then a play mark over it.
+                    .when(!screenshot, |el| {
+                        el.child(
+                            symbol(if ready { "play_circle" } else { "video" })
+                                .size(20.)
+                                .filled(ready)
+                                .color(if ready { t.foreground } else { t.muted }),
+                        )
                     });
-                    cx.daemon().command(MODULE, "preview", [path.as_str()]);
-                }
-            };
-            let toggle = {
-                let this = this.clone();
-                let path = path.clone();
-                move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                    this.update(cx, |this, cx| {
-                        this.choose(&path);
-                        cx.notify();
-                    });
-                }
-            };
-            list_row(gpui::SharedString::from(format!("capture {path}")))
-                .w_full()
-                .h(px(ROW))
-                .flex_none()
-                .leading_size(LEADING)
-                .leading(leading)
-                .title(capture.name.clone().unwrap_or_default())
-                .subtitle(subtitle)
-                .selectable(true)
-                .marker(true)
-                .selected(selected)
-                .on_click(open)
-                .on_selection_toggle(toggle)
-                .trailing(
-                    icon_button(format!("copy {path}"), "copy")
-                        .size(14.)
-                        .tone(Tone::Neutral)
-                        .on_click(command("copy")),
-                )
-                .when(screenshot && editable, |row| {
-                    row.trailing(
-                        icon_button(format!("edit {path}"), "edit")
+                let subtitle = [
+                    if screenshot {
+                        "Screenshot"
+                    } else {
+                        "Recording"
+                    }
+                    .to_owned(),
+                    ago(capture.time, now),
+                    size(capture.bytes),
+                ]
+                .join(" · ");
+                let command = |action: &'static str| {
+                    let path = path.clone();
+                    move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                        cx.daemon().command(MODULE, action, [path.as_str()]);
+                    }
+                };
+                let open = {
+                    let this = this.clone();
+                    let path = path.clone();
+                    move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                        this.update(cx, |this, cx| {
+                            this.chosen.clear();
+                            cx.notify();
+                        });
+                        cx.daemon().command(MODULE, "preview", [path.as_str()]);
+                    }
+                };
+                let toggle = {
+                    let this = this.clone();
+                    let path = path.clone();
+                    move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                        this.update(cx, |this, cx| {
+                            this.choose(&path);
+                            cx.notify();
+                        });
+                    }
+                };
+                list_row(gpui::SharedString::from(format!("capture {path}")))
+                    .w_full()
+                    .h(px(ROW))
+                    .flex_none()
+                    .leading_size(LEADING)
+                    .leading(leading)
+                    .title(capture.name.clone().unwrap_or_default())
+                    .subtitle(subtitle)
+                    .selectable(true)
+                    .marker(true)
+                    .selected(selected)
+                    .on_click(open)
+                    .on_selection_toggle(toggle)
+                    .trailing(
+                        icon_button(format!("copy {path}"), "copy")
                             .size(14.)
                             .tone(Tone::Neutral)
-                            .on_click(command("edit")),
+                            .on_click(command("copy")),
                     )
-                })
-                .trailing(
-                    icon_button(format!("folder {path}"), "folder")
-                        .size(14.)
-                        .tone(Tone::Neutral)
-                        .on_click(command("open")),
-                )
-                .trailing(
-                    icon_button(format!("trash {path}"), "trash")
-                        .size(14.)
-                        .tone(Tone::Neutral)
-                        .on_click(command("delete")),
-                )
-        });
+                    .when(screenshot && editable, |row| {
+                        row.trailing(
+                            icon_button(format!("edit {path}"), "edit")
+                                .size(14.)
+                                .tone(Tone::Neutral)
+                                .on_click(command("edit")),
+                        )
+                    })
+                    .trailing(
+                        icon_button(format!("folder {path}"), "folder")
+                            .size(14.)
+                            .tone(Tone::Neutral)
+                            .on_click(command("open")),
+                    )
+                    .trailing(
+                        icon_button(format!("trash {path}"), "trash")
+                            .size(14.)
+                            .tone(Tone::Neutral)
+                            .on_click(command("delete")),
+                    )
+            });
 
         let list = if captures.is_empty() {
             div()

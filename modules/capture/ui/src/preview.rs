@@ -15,6 +15,7 @@ use mochi_ui_kit::button::{Tone, icon_button};
 use mochi_ui_kit::daemon::EventKind;
 use mochi_ui_kit::edge_light::edge_light;
 use mochi_ui_kit::symbol::symbol;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
 };
@@ -144,7 +145,7 @@ impl Render for Preview {
             .justify_center()
             .when_some(picture, |el, path| {
                 el.child(
-                    img(path)
+                    img(thumbnail(path, THUMB_WIDTH, THUMB_HEIGHT))
                         .absolute()
                         .top_0()
                         .left_0()
