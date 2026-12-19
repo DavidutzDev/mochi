@@ -192,3 +192,4 @@ opt-level = 3
 gpui = { path = "vendor/gpui" }
 gpui-macros = { path = "vendor/gpui-macros" }
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
