@@ -65,6 +65,7 @@ let
     gpui = { path = "../vendor/gpui" }
     gpui-macros = { path = "../vendor/gpui-macros" }
     gpui_platform_linux = { path = "../vendor/gpui_platform_linux" }
+    gpui_renderer_wgpu = { path = "../vendor/gpui_renderer_wgpu" }
 
     [patch."https://github.com/DavidutzDev/mochi"]
     mochi-ui = { path = "../crates/mochi-ui" }

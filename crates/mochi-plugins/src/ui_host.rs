@@ -49,10 +49,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The vendored GPUI crates every build that links `mochi-ui` must patch in,
 /// as Mochi's own `Cargo.toml` does.
-const PATCHED: [(&str, &str); 3] = [
+const PATCHED: [(&str, &str); 4] = [
     ("gpui", "vendor/gpui"),
     ("gpui-macros", "vendor/gpui-macros"),
     ("gpui_platform_linux", "vendor/gpui_platform_linux"),
+    ("gpui_renderer_wgpu", "vendor/gpui_renderer_wgpu"),
 ];
 
 /// Mochi's crates a plugin's view crate may depend on through git, pointed
@@ -621,6 +622,10 @@ mod tests {
         assert_eq!(
             manifest["patch"]["crates-io"]["gpui_platform_linux"]["path"].as_str(),
             Some("/src/mochi/vendor/gpui_platform_linux")
+        );
+        assert_eq!(
+            manifest["patch"]["crates-io"]["gpui_renderer_wgpu"]["path"].as_str(),
+            Some("/src/mochi/vendor/gpui_renderer_wgpu")
         );
         assert_eq!(
             manifest["patch"][REPOSITORY]["mochi-sdk"]["path"].as_str(),
