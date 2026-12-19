@@ -27,6 +27,9 @@ pub mod stacked_time;
 pub mod symbol;
 pub mod wavy;
 
+// Pictures decoded off the main thread at the size they show (PERF-LISTS).
+pub mod thumbnail;
+
 // Interactive controls (W0-D).
 pub mod button;
 pub mod list_row;
