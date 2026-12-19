@@ -10,10 +10,6 @@
 //! [`Host`] and the selected widget's frame, in the desktop's coordinates.
 //! It draws itself beside that frame, over the drawer.
 
-// Nothing calls these until `desktop.rs` (U18) hosts the card; the merge
-// drops this.
-#![allow(dead_code)]
-
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _,
@@ -34,7 +30,8 @@ use mochi_ui_kit::zones::Zone;
 use mochi_ui_kit::{ActiveTheme as _, Daemon, DaemonExt as _, Registry, Theme, Value, payload};
 
 use crate::MODULE;
-use crate::drawer::{Entry, Host, Layout, Placed, Setting, Variant, chip, factors};
+use crate::drawer::{Entry, Host, Layout, Placed, Setting, Variant, chip};
+use crate::place::{self, Cells};
 
 /// How a JavaScript template string shows a setting's value: `${value}`.
 pub(crate) fn js_text(value: &Value) -> String {
@@ -136,22 +133,19 @@ pub(crate) fn zone_query(text: &str, focused: bool, zones: &[Zone]) -> String {
     }
 }
 
-/// Stand-in for `Place.onScreen` (U18's `place.rs`): the anchor and offsets
-/// for a widget sent to a screen `width` by `height`: the same anchor, and
-/// the same offsets where the whole widget fits, else the nearest ones that
-/// keep it on the screen.
+/// `Place.onScreen` for a placed widget: the anchor and offsets for a
+/// widget sent to a screen `width` by `height`.
 pub(crate) fn on_screen(widget: &Placed, cell: f64, width: f64, height: f64) -> (String, i64, i64) {
-    let anchor = widget.anchor.clone().unwrap_or_else(|| "top-left".into());
-    let (across, down) = factors(&anchor);
-    let clamp = |offset: f64, factor: f64, size: f64, length: f64| {
-        let room = size - length;
-        let lowest = (-factor * room / cell).ceil();
-        let highest = ((1. - factor) * room / cell).floor();
-        offset.min(highest).max(lowest)
+    let anchor = widget.anchor.as_deref().unwrap_or("top-left");
+    let cells = Cells {
+        anchor,
+        x: widget.x as f32,
+        y: widget.y as f32,
+        width: widget.width as f32,
+        height: widget.height as f32,
     };
-    let x = clamp(widget.x, across, width, widget.width * cell);
-    let y = clamp(widget.y, down, height, widget.height * cell);
-    (anchor, x as i64, y as i64)
+    let spot = place::on_screen(&cells, cell as f32, width as f32, height as f32);
+    (spot.anchor, spot.x, spot.y)
 }
 
 /// Where the card goes beside a frame: right of it when it fits, else left

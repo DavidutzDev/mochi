@@ -127,7 +127,6 @@ pub(crate) fn place(at: Rect, cell: f32, width: f32, height: f32) -> Spot {
 /// `height`: the same anchor, and the same offsets where the whole widget
 /// fits, else the nearest ones that keep it on the screen. One bigger than
 /// the screen starts at its left or top edge.
-#[allow(dead_code)] // The settings (U19) send a widget to another monitor with it.
 pub(crate) fn on_screen(widget: &Cells, cell: f32, width: f32, height: f32) -> Spot {
     let (across, down) = factors(widget.anchor);
     let clamp = |offset: f32, factor: f32, size: f32, length: f32| {
@@ -144,7 +143,6 @@ pub(crate) fn on_screen(widget: &Cells, cell: f32, width: f32, height: f32) -> S
 }
 
 /// To the nearest cell.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn snap(value: f32, cell: f32) -> f32 {
     js_round(value / cell) * cell
 }
@@ -544,5 +542,21 @@ mod tests {
         );
         sync(&mut rows, &[], |_| 0);
         assert!(rows.is_empty());
+    }
+
+    // The drawer's values (U19), worked from Place.js by hand on a
+    // 1600x900 screen with JavaScript rounding.
+    #[test]
+    fn the_drawers_drops_match_place_js() {
+        // Place.snap(23, 16) = 16; Place.snap(24, 16) = 32; Place.snap(-8, 16) = -0
+        assert_eq!(snap(23., 16.), 16.);
+        assert_eq!(snap(24., 16.), 32.);
+        assert_eq!(snap(-8., 16.), 0.);
+        let at = |x, y, w, h| place(Rect::new(x, y, w, h), 16., 1600., 900.);
+        assert_eq!(at(10., 10., 100., 50.), spot("top-left", 1, 1));
+        // Math.round(-2.5) is -2.
+        assert_eq!(at(1400., 800., 160., 80.), spot("bottom-right", -2, -1));
+        assert_eq!(at(720., 400., 160., 96.), spot("center", 0, 0));
+        assert_eq!(at(700., 20., 160., 96.), spot("top", -1, 1));
     }
 }

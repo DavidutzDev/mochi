@@ -13,10 +13,6 @@
 //! The drawer reads the widgets module's state itself. The layout types
 //! here (`Layout`, `Entry`, `Placed`, ...) are shared with `settings.rs`.
 
-// Nothing calls these until `desktop.rs` (U18) hosts the drawer; the merge
-// drops this.
-#![allow(dead_code)]
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
@@ -39,12 +35,14 @@ use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
 use mochi_ui_kit::theme::{Area, LINE_HEIGHT};
 use mochi_ui_kit::{
-    ActiveTheme as _, Daemon, DaemonExt as _, Registry, Theme, TransitionExt as _, Value, ease,
-    payload,
+    ActiveTheme as _, Daemon, DaemonExt as _, Registry, Theme, TransitionExt as _, Value,
+    WindowInfo, ease, payload,
 };
 use serde::Deserialize;
 
 use crate::MODULE;
+use crate::place::{self, Rect};
+use crate::preview::Preview;
 
 // The widgets module's state, as `Desktop.qml` reads `Daemon.state("widgets")`.
 
@@ -237,6 +235,8 @@ pub(crate) struct Host {
     pub(crate) select: OnSelect,
     /// Gives the keyboard back to the desktop (`takeKeys`).
     pub(crate) take_keys: OnKeys,
+    /// The desktop window's flags, for the live previews' views.
+    pub(crate) info: WindowInfo,
 }
 
 impl std::fmt::Debug for Host {
@@ -257,6 +257,7 @@ impl Host {
             selected: SharedString::default(),
             select: Rc::new(|_, _, _| {}),
             take_keys: Rc::new(|_, _| {}),
+            info: WindowInfo::default(),
         }
     }
 
@@ -267,80 +268,6 @@ impl Host {
         } else {
             window.viewport_size()
         }
-    }
-}
-
-/// JavaScript's `Math.round`: halves go up.
-pub(crate) fn js_round(value: f64) -> f64 {
-    (value + 0.5).floor()
-}
-
-// Stand-ins for `Place.js` (U18's `place.rs`); the merge points these at
-// `crate::place`.
-
-/// `Place.snap`: to the nearest cell.
-pub(crate) fn snap(value: f64, cell: f64) -> f64 {
-    js_round(value / cell) * cell
-}
-
-/// `Place.factors`: how far across and down an anchor's point is.
-pub(crate) fn factors(anchor: &str) -> (f64, f64) {
-    let across = if anchor.ends_with("left") {
-        0.
-    } else if anchor.ends_with("right") {
-        1.
-    } else {
-        0.5
-    };
-    let down = if anchor.starts_with("top") {
-        0.
-    } else if anchor.starts_with("bottom") {
-        1.
-    } else {
-        0.5
-    };
-    (across, down)
-}
-
-/// An anchor and offsets in cells, as the `add` and `move` actions take them.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Spot {
-    pub(crate) anchor: String,
-    pub(crate) x: i64,
-    pub(crate) y: i64,
-}
-
-/// `Place.place`: the anchor and offsets for a widget whose top-left corner
-/// is at `x`, `y`: the anchor of the third of the screen its middle is in.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn place(x: f64, y: f64, w: f64, h: f64, cell: f64, width: f64, height: f64) -> Spot {
-    let middle_x = x + w / 2.;
-    let middle_y = y + h / 2.;
-    let across = if middle_x < width / 3. {
-        "left"
-    } else if middle_x > width * 2. / 3. {
-        "right"
-    } else {
-        ""
-    };
-    let down = if middle_y < height / 3. {
-        "top"
-    } else if middle_y > height * 2. / 3. {
-        "bottom"
-    } else {
-        ""
-    };
-    let anchor = match (down, across) {
-        ("", "") => "center".to_owned(),
-        ("", across) => across.to_owned(),
-        (down, "") => down.to_owned(),
-        (down, across) => format!("{down}-{across}"),
-    };
-    let (fx, fy) = factors(&anchor);
-    Spot {
-        x: js_round((x - fx * (width - w)) / cell) as i64,
-        y: js_round((y - fy * (height - h)) / cell) as i64,
-        anchor,
     }
 }
 
@@ -617,18 +544,6 @@ impl Tab {
             _ => None,
         }
     }
-
-    /// `by` tabs on, round; the lock screen has no Layouts.
-    pub(crate) fn step(self, by: isize, lock_screen: bool) -> Self {
-        let order: &[Self] = if lock_screen {
-            &[Self::Add, Self::Placed]
-        } else {
-            &[Self::Add, Self::Placed, Self::Layouts]
-        };
-        let at = order.iter().position(|tab| *tab == self).unwrap_or(0) as isize;
-        let len = order.len() as isize;
-        order[((at + by) % len + len) as usize % order.len()]
-    }
 }
 
 /// A card pressed in the Add tab: a click if it stays, a drag once it moves.
@@ -665,6 +580,8 @@ pub(crate) struct Drawer {
     was_open: bool,
     flashed_at: Option<Instant>,
     focus: FocusHandle,
+    /// The live previews of the looks shown, by `Look::count`.
+    previews: HashMap<String, Entity<Preview>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -737,6 +654,7 @@ impl Drawer {
             was_open: false,
             flashed_at: None,
             focus: cx.focus_handle(),
+            previews: HashMap::new(),
             _subscriptions: vec![searched, named],
         };
         drawer.read_state(cx);
@@ -849,6 +767,59 @@ impl Drawer {
             .update(cx, |field, cx| field.set_placeholder(text, cx));
     }
 
+    /// The live previews of the looks the Add tab shows and of the one being
+    /// dragged, as `Drawer.qml`'s cards each held a `Preview`. Made on first
+    /// use, dropped when they no longer show.
+    fn sync_previews(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut wanted: Vec<Look> = Vec::new();
+        if self.tab == Tab::Add && self.open() {
+            let all = looks(&self.layout.catalog);
+            for (_, members) in groups(&all, &self.category, &words(&self.query)) {
+                wanted.extend(members);
+            }
+        }
+        if let Some(look) = self.dragging() {
+            wanted.push(look.clone());
+        }
+        self.previews
+            .retain(|count, _| wanted.iter().any(|look| look.count == *count));
+        let cell = self.layout.cell();
+        let state = cx.daemon().state(MODULE).cloned().unwrap_or_default();
+        for look in wanted {
+            if let Some(preview) = self.previews.get(&look.count) {
+                preview.update(cx, |preview, cx| preview.set_cell(cell, cx));
+                continue;
+            }
+            let Some(entry) = catalog_entry(&state, &look.entry.module, &look.entry.widget) else {
+                continue;
+            };
+            let variant = look.variant.as_ref().and_then(|variant| {
+                entry
+                    .get("variants")?
+                    .as_array()?
+                    .iter()
+                    .find(|raw| raw.get("id").and_then(Value::as_str) == Some(variant.id.as_str()))
+                    .cloned()
+            });
+            let output = self.host.output.to_string();
+            let info = self.host.info.clone();
+            let preview = cx
+                .new(|cx| Preview::new(&entry, variant.as_ref(), cell, &output, info, window, cx));
+            self.previews.insert(look.count.clone(), preview);
+        }
+    }
+
+    /// The look's live preview in a box of `room`, or the empty box until
+    /// it is made.
+    fn preview(&self, look: &Look, room: Size<Pixels>) -> impl IntoElement {
+        div()
+            .w(room.width)
+            .h(room.height)
+            .when_some(self.previews.get(&look.count).cloned(), |el, preview| {
+                el.child(preview)
+            })
+    }
+
     /// The ghost's size in pixels for the look being dragged.
     fn ghost_size(&self) -> (f64, f64) {
         let cell = f64::from(self.layout.cell());
@@ -863,8 +834,14 @@ impl Drawer {
         let cell = f64::from(self.layout.cell());
         let (w, h) = self.ghost_size();
         (
-            snap(f64::from(self.at.x) - w / 2., cell),
-            snap(f64::from(self.at.y) - h / 2., cell),
+            f64::from(place::snap(
+                (f64::from(self.at.x) - w / 2.) as f32,
+                cell as f32,
+            )),
+            f64::from(place::snap(
+                (f64::from(self.at.y) - h / 2.) as f32,
+                cell as f32,
+            )),
         )
     }
 
@@ -915,7 +892,8 @@ impl Drawer {
         let (gx, gy) = self.ghost_at();
         let x = gx.min(width - w).max(0.);
         let y = gy.min(height - h).max(0.);
-        let spot = place(x, y, w, h, cell, width, height);
+        let at = Rect::new(x as f32, y as f32, w as f32, h as f32);
+        let spot = place::place(at, cell as f32, width as f32, height as f32);
         cx.daemon().command(
             MODULE,
             "add",
@@ -967,49 +945,18 @@ pub(crate) fn chip(
         )
 }
 
-/// Stand-in for U18's `Preview`: the widget's card at its size on the grid,
-/// scaled down to fit `room`, with the widget's icon in place of its live
-/// view. The merge swaps in `crate::preview`.
-pub(crate) fn preview(look: &Look, cell: f32, room: Size<Pixels>, t: &Theme) -> impl IntoElement {
-    let [w, h] = look.size();
-    let full = size(px(w * cell), px(h * cell));
-    let ratio = 1_f32
-        .min(f32::from(room.width) / f32::from(full.width).max(1.))
-        .min(f32::from(room.height) / f32::from(full.height).max(1.));
-    let framed = look
-        .variant
-        .as_ref()
-        .and_then(|variant| variant.frame)
-        .or(look.entry.frame)
-        .unwrap_or(true);
-    let icon = look.entry.icon.clone().unwrap_or_else(|| "widgets".into());
-    let width = full.width * ratio;
-    let height = full.height * ratio;
-    div()
-        .w(room.width)
-        .h(room.height)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .w(width)
-                .h(height)
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(framed, |el| {
-                    el.rounded(t.radius_surface * ratio)
-                        .bg(t.background)
-                        .border_1()
-                        .border_color(t.border)
-                })
-                .child(
-                    symbol(icon)
-                        .size(f32::from(width.min(height)) * 0.4)
-                        .color(t.muted),
-                ),
-        )
+/// A catalog entry as the module sent it, for [`Preview`], which reads the
+/// JSON itself.
+fn catalog_entry(state: &Value, module: &str, widget: &str) -> Option<Value> {
+    state
+        .get("catalog")?
+        .as_array()?
+        .iter()
+        .find(|entry| {
+            entry.get("module").and_then(Value::as_str) == Some(module)
+                && entry.get("widget").and_then(Value::as_str) == Some(widget)
+        })
+        .cloned()
 }
 
 impl Drawer {
@@ -1154,7 +1101,6 @@ impl Drawer {
         }
         let counts = placed_counts(&self.layout.widgets);
         let lock = self.lock_screen();
-        let cell = self.layout.cell();
         let card_width = (inner - f32::from(t.space_small)) / 2.;
         let room = size(px(card_width) - t.space_small * 2., t.tile_height);
         let groups: Vec<AnyElement> = shown
@@ -1166,7 +1112,7 @@ impl Drawer {
                         let mut row = div().w_full().flex().gap(t.space_small);
                         for look in pair {
                             let count = counts.get(&look.count).copied().unwrap_or(0);
-                            row = row.child(self.card(look, count, lock, cell, room, cx));
+                            row = row.child(self.card(look, count, lock, room, cx));
                         }
                         if pair.len() < 2 {
                             row = row.child(div().flex_1());
@@ -1197,7 +1143,6 @@ impl Drawer {
         look: &Look,
         count: usize,
         lock: bool,
-        cell: f32,
         room: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1248,7 +1193,7 @@ impl Drawer {
                     cx.notify();
                 }),
             )
-            .child(preview(look, cell, room, &t))
+            .child(self.preview(look, room))
             .child(div().h(t.space_tiny))
             .child(
                 t.text(look.title.clone())
@@ -1742,11 +1687,7 @@ impl Drawer {
                 .rounded(t.radius_surface)
                 .border_2()
                 .border_color(t.accent)
-                .child(
-                    div()
-                        .opacity(0.85)
-                        .child(preview(look, self.layout.cell(), room, t)),
-                )
+                .child(div().opacity(0.85).child(self.preview(look, room)))
                 .into_any_element(),
         )
     }
@@ -1785,6 +1726,7 @@ impl Render for Drawer {
         if self.tab == Tab::Layouts && self.lock_screen() {
             self.tab = Tab::Add;
         }
+        self.sync_previews(window, cx);
 
         let area = self.host.size(window);
         let gap = t.space_medium;
@@ -2123,64 +2065,18 @@ mod tests {
     }
 
     #[test]
-    fn tabs_step_round() {
-        assert_eq!(Tab::Add.step(-1, false), Tab::Layouts);
-        assert_eq!(Tab::Layouts.step(1, false), Tab::Add);
-        assert_eq!(Tab::Placed.step(1, true), Tab::Add);
-        assert_eq!(Tab::Add.step(-1, true), Tab::Placed);
-    }
-
-    #[test]
     fn layout_names_have_no_slashes() {
         assert_eq!(layout_name("a/b\\c"), "abc");
         assert_eq!(layout_name(&"x".repeat(60)).len(), 48);
     }
 
-    // Values worked from Place.js by hand, with JavaScript rounding.
     #[test]
-    fn place_matches_place_js() {
-        // Place.snap(23, 16) = 16; Place.snap(24, 16) = 32; Place.snap(-8, 16) = -0
-        assert_eq!(snap(23., 16.), 16.);
-        assert_eq!(snap(24., 16.), 32.);
-        assert_eq!(snap(-8., 16.), 0.);
-        // Place.place(10, 10, 100, 50, 16, 1600, 900)
-        //   = { anchor: "top-left", x: 1, y: 1 }
-        assert_eq!(
-            place(10., 10., 100., 50., 16., 1600., 900.),
-            Spot {
-                anchor: "top-left".into(),
-                x: 1,
-                y: 1
-            }
-        );
-        // Place.place(1400, 800, 160, 80, 16, 1600, 900)
-        //   = { anchor: "bottom-right", x: -2, y: -1 }: Math.round(-2.5) is -2
-        assert_eq!(
-            place(1400., 800., 160., 80., 16., 1600., 900.),
-            Spot {
-                anchor: "bottom-right".into(),
-                x: -2,
-                y: -1
-            }
-        );
-        // Place.place(720, 400, 160, 96, 16, 1600, 900)
-        //   = { anchor: "center", x: 0, y: 0 }
-        assert_eq!(
-            place(720., 400., 160., 96., 16., 1600., 900.),
-            Spot {
-                anchor: "center".into(),
-                x: 0,
-                y: -0
-            }
-        );
-        // Place.place(700, 20, 160, 96, 16, 1600, 900) = { anchor: "top", x: -1, y: 1 }
-        assert_eq!(
-            place(700., 20., 160., 96., 16., 1600., 900.),
-            Spot {
-                anchor: "top".into(),
-                x: -1,
-                y: 1
-            }
-        );
+    fn a_preview_gets_its_catalog_entry_as_sent() {
+        let state = state();
+        let clock = catalog_entry(&state, "widgets", "clock").expect("clock");
+        assert_eq!(clock["view"], "Clock");
+        assert_eq!(clock["variants"][1]["id"], "analog");
+        assert!(catalog_entry(&state, "media", "clock").is_none());
+        assert!(catalog_entry(&Value::Null, "widgets", "clock").is_none());
     }
 }

@@ -11,8 +11,6 @@
 //! on elements, so the view is laid out at the smaller size instead: the
 //! looks grow with their box, so most read the same, a little crisper.
 
-#![allow(dead_code)] // The drawer (U19) builds these.
-
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,

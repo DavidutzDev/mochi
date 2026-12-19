@@ -4,10 +4,10 @@
 //! resized and set up. Escape closes the drawer, then stops arranging.
 //!
 //! The drawer and a widget's settings are the `Drawer` and `Settings`
-//! views (U19), built through the registry while arranging. They reach
-//! this view through [`desk`] for what QML read off `desktop`: the
-//! selected widget, the grid, the size, a frame's place, the room the
-//! drawer covers.
+//! components (U19), made while arranging. A [`Host`] hands them what QML
+//! read off `desktop`: the output, the size, the selected widget, a way to
+//! select one and to take the keyboard back. The drawer says what it
+//! covers, for the `screen` report.
 //!
 //! QML told the window which boxes take clicks and get blur (`shapes`,
 //! `framed`) and whether a widget wants the keyboard. The view trait has
@@ -15,26 +15,26 @@
 //! yet (requests/W0-E.md 2, requests/U18.md).
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, Global, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, Pixels,
-    Point, Render, SharedString, Styled as _, StyledImage as _, Task, WeakEntity, Window, black,
-    canvas, div, fill, img, point, px, size, white,
-};
-use mochi_ui_kit::registry::build_view;
-use mochi_ui_kit::theme::{Anchor, Area};
-use mochi_ui_kit::{
-    ActiveTheme as _, AnyMochiView, Daemon, DaemonExt as _, MochiView, Registry, Slot,
-    TransitionExt as _, Value, ViewInit, WindowInfo, ease,
-};
-use serde_json::json;
-
 use crate::MODULE;
+use crate::drawer::{Drawer, Host};
 use crate::frame::{self, Frame, Look};
 use crate::place::{self, Guide, Rect};
+use crate::settings::Settings;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ObjectFit,
+    ParentElement as _, Pixels, Point, Render, SharedString, Styled as _, StyledImage as _,
+    Subscription, Task, WeakEntity, Window, black, canvas, div, fill, img, point, px, size, white,
+};
+use mochi_ui_kit::theme::{Anchor, Area};
+use mochi_ui_kit::{
+    ActiveTheme as _, Daemon, DaemonExt as _, MochiView, Registry, TransitionExt as _, Value,
+    ViewInit, WindowInfo, ease,
+};
 
 // design: Desktop.qml's numbers.
 /// The island's strip is this wide, and this much taller than the island.
@@ -130,24 +130,11 @@ pub(crate) struct Desktop {
     /// What the drawer covers at the left and the right, from the drawer.
     covered: (f32, f32),
     report: Option<Vec<String>>,
-    drawer: Option<AnyMochiView>,
-    settings: Option<(String, AnyMochiView)>,
+    drawer: Option<(Entity<Drawer>, Subscription)>,
+    settings: Option<Entity<Settings>>,
     typing: bool,
     focus: FocusHandle,
     _linger: Option<Task<()>>,
-}
-
-/// Every monitor's desktop, by output, for the drawer and the settings.
-#[derive(Default)]
-struct Desks(HashMap<String, WeakEntity<Desktop>>);
-
-impl Global for Desks {}
-
-/// The desktop on `output`, while it is there. The drawer and the settings
-/// call its `pub(crate)` methods as QML's `desktop.*`.
-#[allow(dead_code)]
-pub(crate) fn desk(output: &str, cx: &App) -> Option<Entity<Desktop>> {
-    cx.try_global::<Desks>()?.0.get(output)?.upgrade()
 }
 
 /// The island's strip, which this layer covers while arranging: a click
@@ -195,37 +182,7 @@ fn report(
     all
 }
 
-// The drawer and the settings (U19) call the accessors through [`desk`].
-#[allow(dead_code)]
 impl Desktop {
-    /// Whether this monitor's widgets are being arranged.
-    pub(crate) fn editing(&self) -> bool {
-        self.layout.editing
-    }
-
-    pub(crate) fn lock_screen(&self) -> bool {
-        self.layout.lock_screen
-    }
-
-    pub(crate) fn output(&self) -> &str {
-        &self.output
-    }
-
-    /// The grid's cell, in pixels.
-    pub(crate) fn cell(&self) -> f32 {
-        self.layout.cell
-    }
-
-    /// The monitor's size.
-    pub(crate) fn size(&self) -> (f32, f32) {
-        self.size
-    }
-
-    /// The widget whose settings are open, or "".
-    pub(crate) fn selected(&self) -> &str {
-        &self.selected
-    }
-
     pub(crate) fn select(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.selected != id {
             self.selected = id.to_owned();
@@ -245,15 +202,6 @@ impl Desktop {
             .iter()
             .find(|(key, _)| key == id)
             .map(|(_, frame)| frame.shown(self.layout.cell, width, height))
-    }
-
-    /// What the drawer covers at the left and the right, for placing new
-    /// widgets clear of it.
-    pub(crate) fn set_covered(&mut self, left: f32, right: f32, cx: &mut Context<Self>) {
-        if self.covered != (left, right) {
-            self.covered = (left, right);
-            cx.notify();
-        }
     }
 
     /// Gives the keyboard back to the desktop, for Escape.
@@ -428,44 +376,64 @@ impl Desktop {
         }
     }
 
-    /// The drawer while arranging, and the settings once a widget is
-    /// selected, through the registry.
+    /// What the drawer and the settings read off `desktop` in QML.
+    fn host(&self) -> Host {
+        let mut host = Host::new(self.output.clone());
+        host.size = size(px(self.size.0), px(self.size.1));
+        host.selected = self.selected.clone().into();
+        host.info = self.info.clone();
+        let this = self.this.clone();
+        host.select = Rc::new(move |id, _, cx| {
+            let _ = this.update(cx, |desk, cx| desk.select(&id, cx));
+        });
+        let this = self.this.clone();
+        host.take_keys = Rc::new(move |window, cx| {
+            if let Some(desk) = this.upgrade() {
+                let focus = desk.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            }
+        });
+        host
+    }
+
+    /// The drawer while arranging, as `Desktop.qml`'s Loader, and the
+    /// settings card beside the selected widget. The desktop draws again
+    /// when the drawer does, so the room it covers reaches `screen`.
     fn sync_hosted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.layout.editing {
             self.drawer = None;
             self.settings = None;
+            self.covered = (0., 0.);
             return;
         }
-        let init = |view: &str| ViewInit {
-            module: MODULE.into(),
-            view: view.to_owned().into(),
-            slot: Slot::Embedded,
-            output: Some(self.output.clone()),
-            window: self.info.clone(),
-        };
-        if self.drawer.is_none() {
-            let value = json!({ "output": self.output.as_ref() });
-            self.drawer = Some(build_view(
-                MODULE,
-                "Drawer",
-                &value,
-                init("Drawer"),
-                window,
-                cx,
-            ));
-        }
-        let value = json!({ "output": self.output.as_ref(), "id": self.selected });
-        let selected = self.selected.clone();
-        match self.settings.as_mut() {
-            Some((id, view)) => {
-                if *id != selected {
-                    view.clone().set_payload(&value, window, cx);
-                    *id = selected;
-                }
+        let host = self.host();
+        let drawer = match &self.drawer {
+            Some((drawer, _)) => {
+                drawer.update(cx, |drawer, cx| drawer.set_host(host.clone(), cx));
+                drawer.clone()
             }
             None => {
-                let view = build_view(MODULE, "Settings", &value, init("Settings"), window, cx);
-                self.settings = Some((self.selected.clone(), view));
+                let drawer = cx.new(|cx| Drawer::new(host.clone(), window, cx));
+                let redraw = cx.observe(&drawer, |_, _, cx| cx.notify());
+                self.drawer = Some((drawer.clone(), redraw));
+                drawer
+            }
+        };
+        self.covered = drawer.read(cx).covered(window, cx);
+        let frame = self
+            .frame_rect(&self.selected)
+            .map(|at| Bounds::new(point(px(at.x), px(at.y)), size(px(at.width), px(at.height))));
+        match &self.settings {
+            Some(settings) => {
+                settings.update(cx, |settings, cx| settings.set_target(host, frame, cx));
+            }
+            None => {
+                let settings = cx.new(|cx| {
+                    let mut settings = Settings::new(host.clone(), cx);
+                    settings.set_target(host, frame, cx);
+                    settings
+                });
+                self.settings = Some(settings);
             }
         }
     }
@@ -483,20 +451,6 @@ impl MochiView for Desktop {
             .or(init.output.clone())
             .unwrap_or_default();
         let this = cx.entity().downgrade();
-        cx.default_global::<Desks>()
-            .0
-            .insert(output.to_string(), this.clone());
-        cx.on_release(|desktop: &mut Desktop, cx| {
-            if let Some(desks) = cx.try_global::<Desks>()
-                && desks
-                    .0
-                    .get(desktop.output.as_ref())
-                    .is_some_and(|weak| weak.upgrade().is_none())
-            {
-                cx.global_mut::<Desks>().0.remove(desktop.output.as_ref());
-            }
-        })
-        .detach();
         Self {
             output,
             info: init.window,
@@ -523,9 +477,6 @@ impl MochiView for Desktop {
             && output != self.output.as_ref()
         {
             self.output = output.to_owned().into();
-            cx.default_global::<Desks>()
-                .0
-                .insert(output.to_owned(), self.this.clone());
         }
         cx.notify();
     }
@@ -773,13 +724,13 @@ impl Render for Desktop {
             })
             // Over the widgets: they're what was opened last, the settings
             // over the drawer.
-            .when_some(self.drawer.clone(), |el, drawer| {
-                el.child(div().absolute().inset_0().child(drawer))
-            })
             .when_some(
-                self.settings.as_ref().map(|(_, view)| view.clone()),
-                |el, settings| el.child(div().absolute().inset_0().child(settings)),
+                self.drawer.as_ref().map(|(drawer, _)| drawer.clone()),
+                |el, drawer| el.child(div().absolute().inset_0().child(drawer)),
             )
+            .when_some(self.settings.clone(), |el, settings| {
+                el.child(div().absolute().inset_0().child(settings))
+            })
             .children(tracker)
     }
 }
@@ -790,6 +741,8 @@ pub(crate) fn register(reg: &mut Registry) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
