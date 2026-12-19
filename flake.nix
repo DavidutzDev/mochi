@@ -135,6 +135,10 @@
               pkgs.sway-unwrapped
               pkgs.imagemagick
               pkgs.ffmpeg
+              # Keys for the views tools/ui/pointer.sh clicks into:
+              # `wtype -s 300 text`, `wtype -s 300 -k Return`. The -s waits
+              # for the new virtual keyboard's keymap to reach the client.
+              pkgs.wtype
             ];
 
             # wgpu and the Wayland client load these with dlopen.
