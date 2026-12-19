@@ -201,7 +201,7 @@ impl Default for Notch {
     }
 }
 
-/// Animation constants. The spring values feed QML's `SpringAnimation`.
+/// Animation constants. The spring values drive the island's morph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Motion {
@@ -331,7 +331,7 @@ impl Default for Text {
     }
 }
 
-/// A color in the form QML accepts: `#rrggbb` or `#aarrggbb`.
+/// A color as `#rrggbb` or `#aarrggbb`, alpha first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Color(String);
@@ -391,7 +391,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn colors_accept_both_qml_forms() {
+    fn colors_accept_both_hex_forms() {
         assert!(Color::try_from("#1a2B3c".to_owned()).is_ok());
         assert!(Color::try_from("#801a2b3c".to_owned()).is_ok());
         assert_eq!(

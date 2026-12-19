@@ -70,7 +70,7 @@ pub struct Bubble {
     /// payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// The view to load: `modules/<module>/<view>.qml`.
+    /// The view to show, by name: the module's `<view>` in mochi-ui.
     pub view: String,
     /// Whether `view` is a wide view with text, drawn in a pill. Otherwise it
     /// is a small one, drawn in a round bubble.

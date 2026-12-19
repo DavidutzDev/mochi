@@ -1,6 +1,6 @@
 //! The face the lock draws itself: the clock and the date, a field with a
 //! dot for each character typed, and what went wrong. It's what shows when
-//! nothing else can, so it needs nothing but this process: no Quickshell,
+//! nothing else can, so it needs nothing but this process: no mochi-ui,
 //! no daemon, and no font even, which only leaves the text out.
 
 use std::time::Instant;

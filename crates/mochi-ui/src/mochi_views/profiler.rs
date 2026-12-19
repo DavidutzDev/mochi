@@ -3,9 +3,6 @@
 //! now, the last minute of CPU, the frames each window draws, the busiest
 //! threads and modules, and Record, which writes a report with a flame
 //! graph of mochid. CPU is in percent of one core.
-//!
-//! The daemon still names the UI's process `quickshell` in the payload;
-//! the row says `mochi-ui`, the program it measures now.
 
 use std::collections::HashMap;
 
@@ -29,7 +26,7 @@ use super::MODULE;
 /// The processes, in the chart's stacking order: key, label, color.
 const GROUPS: [(&str, &str); 3] = [
     ("mochid", "mochid"),
-    ("quickshell", "mochi-ui"),
+    ("ui", "mochi-ui"),
     ("helpers", "Helpers"),
 ];
 
