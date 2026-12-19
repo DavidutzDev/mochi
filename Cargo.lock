@@ -3996,6 +3996,7 @@ dependencies = [
  "image",
  "jiff",
  "log",
+ "memmap2",
  "mochi-protocol",
  "mochi-ui-capture",
  "schemars",
