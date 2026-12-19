@@ -15,7 +15,7 @@ use mochi_ui_kit::{
 };
 
 use crate::MODULE;
-use crate::art::source;
+use crate::art::cover;
 use crate::position::{Clock, Track};
 
 // design: Bubble.qml is 26 pixels square: a 20 pixel cover with a 12 pixel
@@ -127,7 +127,7 @@ impl Render for Bubble {
             .rounded_full()
             .overflow_hidden()
             .bg(t.raised)
-            .map(|el| match source(self.track.art()) {
+            .map(|el| match cover(self.track.art()) {
                 Some(cover) => el.child(
                     img(cover)
                         .size_full()

@@ -6,9 +6,9 @@
 outside this workspace that pulls `mochi-ui` (the plugin UI host, a plugin
 author's crate) has to repeat those `[patch]` entries.
 
-Every change is small. All but patches 9 and 13 add methods only: no
-existing behavior changes unless a new method is called. Search for `Mochi` in
-`vendor/` to find them.
+Every change is small. All but patches 9, 12 and 13 add methods only: no
+existing behavior changes unless a new method is called. 12 only rewords an
+error. Search for `Mochi` in `vendor/` to find them.
 
 ## Rust 1.99 toolchain
 
@@ -92,6 +92,10 @@ Drop these patches once the toolchain has both.
     time `Window::draw` took and the time `present` took. Nothing is timed
     until a hook is set. mochi-ui sets one only with `MOCHI_UI_PERF=1`
     (`crates/mochi-ui-kit/src/perf.rs`).
+12. **Image errors name the file.** `gpui/src/elements/img.rs`,
+    `read_local_image`: a failed `metadata` or `open` keeps its error kind
+    and gets the path in its message, so `Failed to load asset` says which
+    file is missing.
 13. **`gpui_renderer_wgpu`: one set of pipelines per device.** This changes
     existing behavior. Upstream builds the bind group layouts and the nine
     render pipelines again for every window, which parses and compiles the
