@@ -28,6 +28,7 @@ mod island_window;
 mod lock_face;
 mod mochi_views;
 mod overlay;
+mod process;
 mod screen_window;
 mod shell;
 pub mod views;
@@ -106,6 +107,8 @@ pub fn run_with(
 ) -> ExitCode {
     // SAFETY: `run` is what `main` calls first; no other thread exists yet.
     unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
+    // SAFETY: the same.
+    unsafe { process::limit() };
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         // --help and --version land here too, with exit code 0.

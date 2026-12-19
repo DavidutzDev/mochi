@@ -3920,6 +3920,7 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "gpui_platform_linux",
  "image",
  "log",
  "mochi-protocol",
