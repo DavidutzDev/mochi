@@ -18,6 +18,7 @@ pub mod install;
 pub mod manifest;
 pub mod registry;
 pub mod source;
+pub mod ui_host;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

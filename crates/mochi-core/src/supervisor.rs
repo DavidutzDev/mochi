@@ -34,7 +34,19 @@ pub struct UiCommand {
     /// Quickshell reloads by itself when a view changes, for `mochid --dev`.
     /// Otherwise only the daemon's `reload` does, once the shell is written.
     pub watch: bool,
+    /// The `mochi-ui` built with the plugins' native views, when it fits
+    /// the plugins installed: read at every start and passed on as
+    /// `MOCHI_UI_HOST`, so a restart after `mochi plugins install` runs it.
+    /// Until the cutover the program is Quickshell or its `mochi-ui`
+    /// stand-in, `tools/ui/as-quickshell.sh`, which execs it.
+    pub host: UiHost,
 }
+
+/// The shared, changing [`UiCommand::host`].
+pub type UiHost = Arc<Mutex<Option<PathBuf>>>;
+
+/// The environment variable [`UiCommand::host`] is passed in.
+pub const HOST_ENV: &str = "MOCHI_UI_HOST";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiEvent {
@@ -214,9 +226,13 @@ fn start(command: &UiCommand) -> io::Result<Child> {
         .arg("--no-color")
         .env(mochi_protocol::SOCKET_ENV, &command.socket)
         .env("MOCHI_WATCH", if command.watch { "1" } else { "0" })
+        .env_remove(HOST_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(host) = command.host.lock().expect("host lock").as_ref() {
+        process.env(HOST_ENV, host);
+    }
 
     // SAFETY: prctl is async-signal-safe, so it may run between fork and exec.
     unsafe {

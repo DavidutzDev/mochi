@@ -63,6 +63,24 @@ pub fn intern(id: &str) -> &'static str {
     leaked
 }
 
+/// One builtin view a plugin replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Override {
+    pub module: String,
+    pub view: String,
+    pub how: How,
+}
+
+/// How a plugin replaces a view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum How {
+    /// A file in its views' `overrides/<module>/`, linked over the
+    /// module's own: `<view>.json`, or `<view>.qml` for Quickshell.
+    File(PathBuf),
+    /// Its native crate's `override_view`, in a `mochi-ui` built with it.
+    Native,
+}
+
 #[derive(Debug, Clone)]
 pub struct PluginModule {
     id: &'static str,
@@ -130,21 +148,39 @@ impl PluginModule {
     }
 
     pub fn views_dir(&self) -> PathBuf {
-        self.dir.join(&self.manifest.views.dir)
+        self.manifest.views_dir(&self.dir)
     }
 
-    /// The builtin views it replaces: (module, view, its file).
-    pub fn overrides(&self) -> Vec<(String, String, PathBuf)> {
+    /// Its directory and manifest.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    /// The builtin views it replaces, with how.
+    pub fn overrides(&self) -> Vec<Override> {
+        let base = self.views_dir().join("overrides");
         self.manifest
             .overrides()
             .into_iter()
             .map(|(module, view)| {
-                let file = self
-                    .views_dir()
-                    .join("overrides")
-                    .join(&module)
-                    .join(format!("{view}.qml"));
-                (module, view, file)
+                let how = if self.manifest.native_override(&module, &view) {
+                    How::Native
+                } else {
+                    // A declarative file, or QML from before mochi-ui.
+                    let dir = base.join(&module);
+                    let json = dir.join(format!("{view}.json"));
+                    let qml = dir.join(format!("{view}.qml"));
+                    How::File(if !json.is_file() && qml.is_file() {
+                        qml
+                    } else {
+                        json
+                    })
+                };
+                Override { module, view, how }
             })
             .collect()
     }
@@ -185,7 +221,10 @@ impl Module for PluginModule {
     }
 
     fn assets(&self) -> Assets {
-        Assets::Disk(self.views_dir())
+        Assets::Plugin {
+            dir: self.views_dir(),
+            native: self.manifest.native_views(),
+        }
     }
 
     fn actions(&self) -> Vec<ActionSpec> {

@@ -106,7 +106,7 @@ pub fn write_shell(
     ];
     let (core_dir, core_source) = match core {
         Assets::Embedded { dir, source } => (*dir, *source),
-        Assets::Disk(_) => panic!("the core QML is embedded"),
+        Assets::Plugin { .. } => panic!("the core QML is embedded"),
     };
     for entry in core_dir.entries() {
         let name = file_name(entry.path());
@@ -132,7 +132,7 @@ pub fn write_shell(
     let modules: Vec<&ShellModule<'_>> = modules
         .iter()
         .filter(|module| match module.assets {
-            Assets::Disk(dir) => dir.is_dir() || !module.overrides.is_empty(),
+            Assets::Plugin { dir, .. } => dir.is_dir() || !module.overrides.is_empty(),
             Assets::Embedded { .. } => true,
         })
         .collect();
@@ -163,7 +163,7 @@ fn whole(assets: &Assets, mode: Mode, target: &Path) -> io::Result<usize> {
     match (assets, mode) {
         (Assets::Embedded { dir, .. }, Mode::Copy) => copy_dir(dir, target),
         (Assets::Embedded { source, .. }, Mode::Link) => link(Path::new(source), target),
-        (Assets::Disk(dir), _) => link(dir, target),
+        (Assets::Plugin { dir, .. }, _) => link(dir, target),
     }
 }
 
@@ -202,7 +202,7 @@ fn overridden(
                 }
             }
         }
-        (Assets::Disk(dir), _) => {
+        (Assets::Plugin { dir, .. }, _) => {
             for child in fs::read_dir(dir)? {
                 let name = child?.file_name().to_string_lossy().into_owned();
                 if !replaced(&name) {
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn plugins_without_views_are_left_out() {
         let out = scratch("viewless");
-        let plugin = Assets::Disk(out.join("nowhere"));
+        let plugin = Assets::plugin(out.join("nowhere"));
         let modules = [ShellModule {
             id: "plugin",
             assets: &plugin,
@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn plugins_on_disk_are_linked() {
         let out = scratch("disk");
-        let plugin = Assets::Disk(PathBuf::from(FIXTURE_ASSETS_SOURCE));
+        let plugin = Assets::plugin(PathBuf::from(FIXTURE_ASSETS_SOURCE));
         let modules = [ShellModule {
             id: "plugin",
             assets: &plugin,

@@ -365,6 +365,7 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
             shell_dir,
             socket: socket.clone(),
             watch: dev,
+            host: daemon.ui_host(),
         },
         ui_sender,
     )?);

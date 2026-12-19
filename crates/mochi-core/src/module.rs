@@ -161,8 +161,14 @@ pub enum Assets {
         dir: &'static Dir<'static>,
         source: &'static str,
     },
-    /// Always linked, never copied, so edits hot-reload.
-    Disk(PathBuf),
+    /// A plugin's views directory, always linked, never copied, so edits
+    /// hot-reload: `<View>.json` declarative views (or `<View>.qml` from
+    /// before mochi-ui), and the views its native crate draws.
+    Plugin {
+        dir: PathBuf,
+        /// The views its native view crate registers, which have no file.
+        native: Vec<String>,
+    },
 }
 
 impl Assets {
@@ -173,12 +179,25 @@ impl Assets {
         }
     }
 
-    /// Whether `<view>.qml` is there.
+    /// A plugin's views in `dir`, with no native ones.
+    pub fn plugin(dir: PathBuf) -> Self {
+        Self::Plugin {
+            dir,
+            native: Vec::new(),
+        }
+    }
+
+    /// Whether the view is there: `<view>.qml`, or for a plugin also
+    /// `<view>.json` or a native view.
     pub fn has_view(&self, view: &str) -> bool {
         let file = format!("{view}.qml");
         match self {
             Self::Embedded { dir, .. } => dir.get_file(&file).is_some(),
-            Self::Disk(dir) => dir.join(&file).is_file(),
+            Self::Plugin { dir, native } => {
+                native.iter().any(|name| name == view)
+                    || dir.join(&file).is_file()
+                    || dir.join(format!("{view}.json")).is_file()
+            }
         }
     }
 }
