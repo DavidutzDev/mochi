@@ -280,7 +280,7 @@ Each unit owns `modules/<id>/ui/**` for its modules, nothing else.
 3. Unit tests: every view's payload type parses a fixture copied from the module's `src/tour.rs` or its tests; every ported `.js` file (`Time.js`, `ColorMath.js`, `Place.js`, `Zones.js`, `Lists.js`, `Clock.js`) has tests with values computed from the original.
 4. `mochi-ui --coverage <id>` lists every view as registered, and every other `.qml` file is in `COMPONENTS`.
 5. Screenshots: `tools/ui/session.sh`, then `tools/ui/mochi.sh qml` and `tools/ui/mochi.sh gpui` in turn; drive each view with `mochi ipc tour start all` and `mochi ipc tour next`, or the module's own actions; `tools/ui/shot.sh <unit>/<view>-{qml,gpui}`, then `tools/ui/compare.sh`. Open both images; the report lists every visible difference. Cover the default theme, `anchor = "bottom"`, `mode = "notch"` for island views, and `motion.reduced = true`.
-6. Interaction: `swaymsg seat seat0 cursor set|press|release`. `MOCHI_UI_TRACE` must show the same `command` and `event` lines the QML source sends for that control.
+6. Interaction: `tools/ui/pointer.sh NAME click|move|press|release` and `wtype`. `MOCHI_UI_TRACE` must show the same `command` and `event` lines the QML source sends for that control.
 7. Idle: with the view shown and nothing animating, `mochi profile 5` reports zero or near zero frames for the island and desktop surfaces.
 8. `git diff --stat` touches only owned files, plus `docs/gpui-port/reports/<unit>.md` and `docs/gpui-port/requests/<unit>.md`.
 

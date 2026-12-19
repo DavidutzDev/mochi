@@ -141,8 +141,13 @@ tools/ui/session.sh u3 down            # stops its mochid and Sway, by recorded 
   `tools/ui/mochi.sh u3 gpui --modules audio,osd`.
 - mochid's log, with Quickshell's or mochi-ui's lines in it, is
   `/tmp/mg-NAME/mochid.log`.
-- Pointer input: `swaymsg seat seat0 cursor set X Y`, `cursor press button1`,
-  `cursor release button1`.
+- Pointer input: `tools/ui/pointer.sh NAME start` once per session, then
+  `pointer.sh NAME click X Y` (also `move`, `dclick`, `press`, `release`,
+  `wheel N`, `scroll DY`), in the output's logical pixels. `swaymsg seat
+  seat0 cursor` reaches no client on headless Sway.
+- Keys: show the view with `tools/ui/fake.sh NAME show --modal MODULE VIEW`
+  so it takes the keyboard, then `wtype -s 300 text` or
+  `wtype -s 300 -k Return`.
 - `MOCHI_UI_TRACE=<file>` (set before `mochi.sh`) logs every line mochi-ui
   sends.
 - Screenshots and recordings stay under `/tmp/mg-shots/<unit>/`, never in the
