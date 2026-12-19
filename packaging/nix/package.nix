@@ -149,12 +149,17 @@ rustPlatform.buildRustPackage {
       }"}
   '';
 
-  # mochi-ui's dlopen libraries go into its RUNPATH, not a wrapper's
+  # The dlopen libraries go into the RUNPATH, not a wrapper's
   # LD_LIBRARY_PATH: the lock starts the lock face with a cleared
   # environment, and the programs mochi-ui opens shouldn't inherit them.
-  # After the fixup, which drops RUNPATH entries no library links to.
+  # Every binary gets them: built together with mochi-ui, cargo turns on
+  # gpui's `wayland-backend/dlopen` for all, so mochid's and mochi-lock's
+  # Wayland clients load libwayland-client too. After the fixup, which
+  # drops RUNPATH entries no library links to.
   postFixup = ''
-    patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/mochi-ui
+    for binary in mochi-ui mochi-lock .mochid-wrapped .mochi-wrapped; do
+      patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/$binary
+    done
   '';
 
   meta = {

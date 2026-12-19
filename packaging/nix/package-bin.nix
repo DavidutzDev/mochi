@@ -78,10 +78,14 @@ stdenv.mkDerivation {
 
   # As the built package: the share picker xdg-desktop-portal-hyprland runs,
   # the tools `mochi plugins` uses, the fonts and lavapipe for mochid, and
-  # mochi-ui's dlopen libraries in its RUNPATH.
+  # the dlopen libraries in the RUNPATH.
   postFixup = ''
     if [ -e $out/bin/mochi-ui ]; then
-      patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/mochi-ui
+      # All of them: built with mochi-ui, their Wayland clients load
+      # libwayland-client with dlopen, as package.nix says.
+      for binary in mochi-ui mochi-lock mochid mochi; do
+        patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/$binary
+      done
       ui=()
     else
       ui=(--prefix PATH : ${lib.makeBinPath [ quickshell ]})
