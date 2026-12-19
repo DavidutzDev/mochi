@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/ui/session.sh NAME        start a headless Sway with two outputs
-# tools/ui/session.sh NAME down   stop it (and the mochid that mochi.sh started)
+# tools/ui/session.sh NAME down   stop it (and the mochid and pointer the other scripts started)
 #
 # Outputs: HEADLESS-1 1600x900 at 0,0 and HEADLESS-2 1280x720 at 1600,0.
 # Everything lives in /tmp/mg-NAME. Prints the environment to source:
@@ -13,6 +13,7 @@ name=${1:-}
 dir=$(session_dir "$name")
 
 if [ "${2:-}" = down ]; then
+    stop_pidfile "$dir/pointer.pid" mochi-ui-pointer
     stop_pidfile "$dir/mochid.pid" mochid
     stop_pidfile "$dir/sway.pid" sway
     exit 0
