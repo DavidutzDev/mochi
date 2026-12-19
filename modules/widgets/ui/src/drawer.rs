@@ -1431,7 +1431,7 @@ impl Drawer {
                     .text_size(t.text_caption)
                     .text_color(t.muted),
             )
-            .when_some(stop, |el, stop| el.child(div().flex_none().child(stop)))
+            .when_some(stop, |el, stop| el.child(div().flex_none().flex().child(stop)))
             .when_some(error, |el, error| {
                 el.child(
                     t.text(error)
