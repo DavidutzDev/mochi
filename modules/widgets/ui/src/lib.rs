@@ -26,6 +26,9 @@ pub const COMPONENTS: &[&str] = &[
     // U18
     "Frame",
     "Preview",
+    // U19: helpers `Desktop` hosts.
+    "Drawer",
+    "Settings",
 ];
 
 pub fn register(reg: &mut Registry) {
