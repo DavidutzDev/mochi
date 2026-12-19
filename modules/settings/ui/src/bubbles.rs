@@ -33,7 +33,7 @@ use gpui::{
     AnyElement, Anchor, AnyView, App, AppContext as _, Bounds, Context, Div, DragMoveEvent,
     ElementId, FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    anchored, canvas, deferred, div, point, px,
+    anchored, canvas, deferred, div, px,
 };
 use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::button::{Tone, icon_button};
@@ -371,6 +371,7 @@ pub(crate) struct Layout {
     pub(crate) tray: Option<Bounds<Pixels>>,
     pub(crate) zones: [Option<Bounds<Pixels>>; 5],
     pub(crate) chips: HashMap<String, Bounds<Pixels>>,
+    pub(crate) pill: Option<Bounds<Pixels>>,
 }
 
 /// `target`: what a point is over: the tray, the area nearest to it along
@@ -469,6 +470,8 @@ pub(crate) struct Bubbles {
     layout: Rc<RefCell<Layout>>,
     /// The "Shares a pill with" menu.
     menu_open: bool,
+    /// The click on the pill that closed its menu, so it doesn't reopen it.
+    swallow_click: bool,
     pill_focus: FocusHandle,
 }
 
@@ -483,6 +486,7 @@ impl Bubbles {
             over: None,
             layout: Rc::default(),
             menu_open: false,
+            swallow_click: false,
             pill_focus: cx.focus_handle(),
         }
     }
@@ -509,7 +513,6 @@ impl Bubbles {
     }
 
     /// The menu's choices for "Shares a pill with", for the panel's menu.
-    #[allow(dead_code)] // design: for the panel's menu (U15), should it own this one
     pub(crate) fn choices(&self, cx: &App) -> Vec<Choice> {
         let chips = Self::chips(cx);
         chips
@@ -857,9 +860,18 @@ impl Bubbles {
         };
         let label = pill_label(chips, current);
         let pill_focused = self.pill_focus.is_focused(window);
+        let layout = self.layout.clone();
         let pill = div()
             .id("bubbles-pill")
             .relative()
+            .child(
+                canvas(
+                    move |bounds, _, _| layout.borrow_mut().pill = Some(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .w(px(PILL_WIDTH))
             .h(t.control_height)
             .flex()
@@ -875,7 +887,10 @@ impl Bubbles {
             .cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
-                this.menu_open = !this.menu_open;
+                if std::mem::take(&mut this.swallow_click) {
+                    return;
+                }
+                this.menu_open = true;
                 cx.notify();
             }))
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
@@ -1003,29 +1018,41 @@ impl Bubbles {
                     .into_any_element()
             })
             .collect();
-        deferred(
-            anchored()
-                .anchor(Anchor::TopLeft)
-                .offset(point(px(0.), t.control_height + t.space_tiny))
-                .snap_to_window_with_margin(t.space_medium)
-                .child(
-                    div()
-                        .id("bubbles-menu")
-                        .w(px(MENU_WIDTH))
-                        .max_h(px(MENU_MOST))
-                        .overflow_y_scroll()
-                        .p(t.space_tiny)
-                        .rounded(t.radius_field)
-                        .bg(t.raised)
-                        .occlude()
-                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                            this.menu_open = false;
-                            cx.notify();
-                        }))
-                        .children(rows),
-                ),
-        )
-        .with_priority(10)
+        // QML's menu sits under the pill, kept inside the panel: the pill
+        // is at the row's right end, so the menu's right edge meets the
+        // pill's.
+        div()
+            .absolute()
+            .right_0()
+            .top(t.control_height + t.space_tiny)
+            .child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(t.space_medium)
+                        .child(
+                            div()
+                                .id("bubbles-menu")
+                                .w(px(MENU_WIDTH))
+                                .max_h(px(MENU_MOST))
+                                .overflow_y_scroll()
+                                .p(t.space_tiny)
+                                .rounded(t.radius_field)
+                                .bg(t.raised)
+                                .occlude()
+                                .on_mouse_down_out(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                                    // A click beside the menu closes it; on the
+                                    // pill, that click is spent.
+                                    let pill = this.layout.borrow().pill;
+                                    this.swallow_click = pill.is_some_and(|pill| pill.contains(&event.position));
+                                    this.menu_open = false;
+                                    cx.notify();
+                                }))
+                                .children(rows),
+                        ),
+                )
+                .with_priority(10),
+            )
     }
 }
 
@@ -1122,7 +1149,7 @@ pub(crate) fn register(_reg: &mut Registry) {}
 
 #[cfg(test)]
 mod tests {
-    use gpui::size;
+    use gpui::{point, size};
     use serde_json::json;
 
     use super::*;
