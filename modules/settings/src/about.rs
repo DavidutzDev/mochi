@@ -1,6 +1,6 @@
 //! The About page: which Mochi runs, on what, and how it's doing, for a bug
 //! report. It's read when the page shows, from the daemon's status, /proc
-//! and `quickshell --version`, and Copy gives it as text.
+//! and `mochi-ui --version`, and Copy gives it as text.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,8 +46,8 @@ pub async fn gather(socket: Option<PathBuf>, config: Option<PathBuf>) -> Value {
             "pid": pid,
             "uptime": uptime(pid),
             "memory": memory(pid),
-            "quickshell": quickshell().await,
-            "quickshell_wanted": mochi_core::supervisor::QUICKSHELL_VERSION,
+            "ui": ui().await,
+            "ui_wanted": mochi_core::version::VERSION,
             "config": config.map(|path| path.display().to_string()),
             "socket": socket.map(|path| path.display().to_string()),
         },
@@ -103,9 +103,10 @@ async fn status(socket: &Path) -> anyhow_lite::Result<Value> {
     Err("no status in the answer".into())
 }
 
-/// `quickshell --version`'s first line.
-async fn quickshell() -> Option<String> {
-    let run = tokio::process::Command::new("quickshell")
+/// `mochi-ui --version`'s first line, of the one mochid starts without
+/// `--ui`.
+async fn ui() -> Option<String> {
+    let run = tokio::process::Command::new(mochi_core::supervisor::default_program())
         .arg("--version")
         .kill_on_drop(true)
         .output();
@@ -189,7 +190,7 @@ fn uptime(pid: u32) -> Option<u64> {
     Some((boot as u64).saturating_sub(start / ticks))
 }
 
-/// The processes the daemon started and that still run: Quickshell and
+/// The processes the daemon started and that still run: mochi-ui and
 /// plugin backends, with their memory.
 fn children(parent: u32) -> Vec<Value> {
     let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -249,7 +250,7 @@ pub fn text(about: &Value) -> String {
             .map(|revision| format!(", {revision}"))
             .unwrap_or_default()
     );
-    out.push_str(&format!("Quickshell: {}\n", get("mochi", "quickshell")));
+    out.push_str(&format!("Interface: {}\n", get("mochi", "ui")));
     out.push_str(&format!(
         "System: {}, Linux {}, {}\n",
         get("system", "os"),
@@ -341,13 +342,14 @@ mod tests {
     #[test]
     fn the_text_names_what_a_bug_report_needs() {
         let about = json!({
-            "mochi": { "version": "0.0.8", "build": "release", "quickshell": "Quickshell 0.3.1", "pid": 7, "uptime": 60, "memory": 52428800 },
+            "mochi": { "version": "0.0.8", "build": "release", "ui": "mochi-ui 0.0.8", "pid": 7, "uptime": 60, "memory": 52428800 },
             "system": { "os": "NixOS 26.05", "kernel": "7.2.9", "arch": "x86_64", "cpu": "Ryzen", "cores": 16, "memory": 34359738368u64 },
             "session": { "desktop": "Hyprland", "type": "wayland" },
             "status": { "compositor": { "backend": "hyprland", "outputs": [{ "name": "DP-3" }] }, "modules": ["idle"], "plugins": [] },
-            "processes": [{ "pid": 8, "name": "quickshell", "memory": 104857600 }],
+            "processes": [{ "pid": 8, "name": "mochi-ui", "memory": 104857600 }],
         });
         let text = text(&about);
+        assert!(text.contains("Interface: mochi-ui 0.0.8\n"), "{text}");
         assert!(text.starts_with("Mochi 0.0.8 (release build)\n"), "{text}");
         assert!(
             text.contains("System: NixOS 26.05, Linux 7.2.9, x86_64"),
@@ -355,6 +357,6 @@ mod tests {
         );
         assert!(text.contains("compositor hyprland"), "{text}");
         assert!(text.contains("Screens: DP-3"), "{text}");
-        assert!(text.contains("  quickshell (pid 8): 100 MiB"), "{text}");
+        assert!(text.contains("  mochi-ui (pid 8): 100 MiB"), "{text}");
     }
 }

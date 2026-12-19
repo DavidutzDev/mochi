@@ -168,13 +168,9 @@ pub(crate) fn groups(about: &Value) -> Vec<Group> {
     let system = &about["system"];
     let session = &about["session"];
     let status = &about["status"];
-    // Any release of the series Mochi pins works, like 0.3.x.
-    let wanted = text(&mochi["quickshell_wanted"])
-        .split('.')
-        .take(2)
-        .collect::<Vec<_>>()
-        .join(".");
-    let quickshell = mochi["quickshell"].as_str().unwrap_or("Not found");
+    // mochi-ui comes with mochid, at the same version.
+    let wanted = text(&mochi["ui_wanted"]);
+    let ui = mochi["ui"].as_str().unwrap_or("Not found");
     let running = items(&status["modules"]);
     let compositor = &status["compositor"];
     let outputs: Vec<String> = items(&compositor["outputs"]).iter().map(screen).collect();
@@ -260,7 +256,7 @@ pub(crate) fn groups(about: &Value) -> Vec<Group> {
             lines: vec![
                 line("Version", text(&mochi["version"]), false),
                 line("Build", build, false),
-                line("Quickshell", quickshell, !quickshell.contains(&wanted)),
+                line("UI", ui, !ui.ends_with(&format!(" {wanted}"))),
                 line(
                     "Protocol",
                     match mochi.get("api") {
@@ -633,7 +629,7 @@ mod tests {
     fn fixture() -> Value {
         json!({
             "mochi": { "version": "0.0.8", "build": "release", "revision": null, "api": 1,
-                "quickshell": "Quickshell 0.3.1", "quickshell_wanted": "0.3.2",
+                "ui": "mochi-ui 0.0.8", "ui_wanted": "0.0.8",
                 "pid": 7, "uptime": 60, "memory": 52428800, "config": null, "socket": "/run/mochi.sock" },
             "system": { "os": "NixOS 26.05", "kernel": "7.2.9", "arch": "x86_64", "cpu": "Ryzen",
                 "cores": 16, "memory": 34359738368u64 },
@@ -642,7 +638,7 @@ mod tests {
                 "workspaces": 4 }, "ui_connected": false, "modules": ["idle", "osd"],
                 "plugins": [{ "id": "meteo", "state": "failed", "message": "exited" }] },
             "status_error": null,
-            "processes": [{ "pid": 8, "name": "quickshell", "memory": 104857600 }],
+            "processes": [{ "pid": 8, "name": "mochi-ui", "memory": 104857600 }],
         })
     }
 
@@ -661,12 +657,12 @@ mod tests {
             [
                 ("Version", "0.0.8"),
                 ("Build", "release"),
-                ("Quickshell", "Quickshell 0.3.1"),
+                ("UI", "mochi-ui 0.0.8"),
                 ("Protocol", "API 1"),
                 ("Socket", "/run/mochi.sock"),
             ]
         );
-        assert!(!groups[0].lines[2].danger, "0.3.1 is of the 0.3 series");
+        assert!(!groups[0].lines[2].danger, "mochi-ui is mochid's version");
         let system: Vec<&str> = groups[1]
             .lines
             .iter()
@@ -707,7 +703,7 @@ mod tests {
             running,
             [
                 ("mochid", "pid 7, up 1 min, 50 MiB", false),
-                ("quickshell", "pid 8, 100 MiB", false),
+                ("mochi-ui", "pid 8, 100 MiB", false),
                 ("Modules", "2: idle, osd", false),
                 ("meteo", "failed: exited", true),
             ]
@@ -715,11 +711,11 @@ mod tests {
     }
 
     #[test]
-    fn a_quickshell_of_another_series_is_marked() {
+    fn a_mochi_ui_of_another_version_is_marked() {
         let mut about = fixture();
-        about["mochi"]["quickshell"] = json!("Quickshell 0.2.0");
+        about["mochi"]["ui"] = json!("mochi-ui 0.0.7");
         assert!(groups(&about)[0].lines[2].danger);
-        about["mochi"]["quickshell"] = Value::Null;
+        about["mochi"]["ui"] = Value::Null;
         assert_eq!(groups(&about)[0].lines[2].value, "Not found");
         about["status_error"] = json!("timed out");
         let session = &groups(&about)[2];
