@@ -1,6 +1,7 @@
 //! Draws one line of text at the type scale's sizes and the weights views
 //! ask for, in the theme's family, on a layer surface at the top left of the
-//! output named by the first argument (default: the first listed). Compare
+//! output named by the first argument (default: the first listed), then two
+//! letter-spaced labels. Compare
 //! a screenshot with the same lines drawn by Quickshell to check that text
 //! weights match QML (see `theme::init`). Exits after the number of seconds
 //! in the second argument (default 30).
@@ -18,6 +19,7 @@ use gpui::{
     App, Bounds, Context, FontWeight, IntoElement, Render, Window, WindowBackgroundAppearance,
     WindowBounds, WindowKind, WindowOptions, div, point, prelude::*, px, rgb, size,
 };
+use mochi_ui_kit::small;
 use mochi_ui_kit::theme::{self, ActiveTheme as _, LINE_HEIGHT};
 
 /// The sizes and weights drawn, one line each.
@@ -62,6 +64,16 @@ impl Render for Lines {
                         "{size}/{weight}  Lyon, France \u{b7} Today Sat 18\u{b0}C Partly cloudy"
                     ))
             }))
+            // `font.letterSpacing: 1` and `6`, as notes and the Bluetooth
+            // prompt set them.
+            .child(
+                div()
+                    .flex()
+                    .gap(px(24.))
+                    .text_size(px(13.))
+                    .child(small::letter_spaced("TO-DO", 1.))
+                    .child(small::letter_spaced("482913", 6.)),
+            )
     }
 }
 
