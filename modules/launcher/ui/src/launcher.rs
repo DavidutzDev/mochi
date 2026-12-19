@@ -7,6 +7,8 @@
 //! more results, one line each, with the description only on the selected
 //! one, at the end of its line.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Once;
 use std::time::Duration;
 
@@ -27,6 +29,7 @@ use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
 use mochi_ui_kit::theme::LINE_HEIGHT;
 use mochi_ui_kit::theme::parse_color;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
 };
@@ -169,6 +172,10 @@ pub(crate) struct Launcher {
     /// The dots after "Searching", and the timer that counts them.
     dots: usize,
     dots_timer: Option<Task<()>>,
+    /// The results' icon files by name. Finding one in the icon theme
+    /// looks at many folders, so it happens off the main thread.
+    icons: HashMap<String, Option<PathBuf>>,
+    finding_icons: Option<Task<()>>,
     _input_events: Subscription,
 }
 
@@ -210,6 +217,40 @@ impl Launcher {
             TextEvent::Submit => self.pick(self.selected, false, cx),
             TextEvent::Escape => cx.daemon().event(EventKind::Dismiss),
         }
+    }
+
+    /// Looks up, off the main thread, the icons of the results not looked
+    /// up yet. Their rows draw once they are found, as an icon still
+    /// loading does.
+    fn find_icons(&mut self, cx: &mut Context<Self>) {
+        let mut names: Vec<String> = self
+            .results
+            .iter()
+            .filter_map(|hit| hit.icon.clone())
+            .filter(|name| !name.is_empty() && !self.icons.contains_key(name))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        if names.is_empty() {
+            return;
+        }
+        let finding = cx.background_executor().spawn(async move {
+            names
+                .into_iter()
+                .map(|name| {
+                    let file = mochi_ui_kit::icons::path(&name, 64);
+                    (name, file)
+                })
+                .collect::<Vec<_>>()
+        });
+        self.finding_icons = Some(cx.spawn(async move |this, cx| {
+            let found = finding.await;
+            this.update(cx, |this, cx| {
+                this.icons.extend(found);
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// The "Searching" dots come one by one while providers answer, unless
@@ -257,7 +298,7 @@ impl MochiView for Launcher {
         // QML, setting it searches again.
         let query = payload.query.clone().unwrap_or_default();
         input.update(cx, |field, cx| field.set_text(query, cx));
-        Self {
+        let mut launcher = Self {
             results: payload.results.clone(),
             payload,
             selected: 0,
@@ -267,8 +308,12 @@ impl MochiView for Launcher {
             want_focus: true,
             dots: 3,
             dots_timer: None,
+            icons: HashMap::new(),
+            finding_icons: None,
             _input_events: events,
-        }
+        };
+        launcher.find_icons(cx);
+        launcher
     }
 
     fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
@@ -280,6 +325,7 @@ impl MochiView for Launcher {
             self.results = self.payload.results.clone();
             self.selected = keep_selection(before.as_ref(), &self.results);
             self.reveal = true;
+            self.find_icons(cx);
         }
         cx.notify();
     }
@@ -350,7 +396,13 @@ impl Launcher {
         let name = hit.icon.clone().unwrap_or_default();
         // A path draws only that file; a name may also be a symbol.
         let symbol_name = (!name.is_empty() && !name.starts_with('/')).then(|| name.clone());
-        let Some(file) = mochi_ui_kit::icons::path(&name, 64) else {
+        let file = match self.icons.get(&name) {
+            Some(file) => file.clone(),
+            // Still being looked up: nothing yet, as while an icon loads.
+            None if !name.is_empty() => return frame.into_any_element(),
+            None => None,
+        };
+        let Some(file) = file else {
             return frame.child(tile(symbol_name)).into_any_element();
         };
         // Actions get a smaller icon, a step in.
@@ -387,7 +439,8 @@ impl Launcher {
         frame
             .child(
                 div().absolute().inset(inset).child(
-                    img(file)
+                    // Kept app-wide at twice the size, so the icons are there at once next time.
+                    img(thumbnail(file, size * 2., size * 2.).contain())
                         .size_full()
                         .object_fit(ObjectFit::Contain)
                         .with_fallback(fallback_tile),

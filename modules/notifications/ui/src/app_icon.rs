@@ -14,6 +14,7 @@ use gpui::{
 use mochi_ui_kit::icons;
 use mochi_ui_kit::rich_text::{RichText, rich_text};
 use mochi_ui_kit::symbol::symbol;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _};
 use serde::Deserialize;
 
@@ -119,17 +120,25 @@ pub(crate) fn app_icon(note: &Note, size: f32, cx: &App) -> impl IntoElement + u
     let source = note.source(size);
     let muted = cx.theme().muted;
     div().flex_none().size(px(size)).map(|d| match source {
+        // Decoded off the main thread at twice the size, as QML's sourceSize.
         Some(path) => d.child(
-            img(path)
-                .size_full()
-                .when(picture, |i| i.rounded(px(size / 4.)))
-                .object_fit(if picture {
-                    ObjectFit::Cover
+            img({
+                let thumbnail = thumbnail(path, size * 2., size * 2.);
+                if picture {
+                    thumbnail
                 } else {
-                    ObjectFit::Contain
-                })
-                .with_fallback(move || bell(size, muted))
-                .with_loading(move || bell(size, muted)),
+                    thumbnail.contain()
+                }
+            })
+            .size_full()
+            .when(picture, |i| i.rounded(px(size / 4.)))
+            .object_fit(if picture {
+                ObjectFit::Cover
+            } else {
+                ObjectFit::Contain
+            })
+            .with_fallback(move || bell(size, muted))
+            .with_loading(move || bell(size, muted)),
         ),
         None => d.child(bell(size, muted)),
     })

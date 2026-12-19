@@ -95,7 +95,8 @@ Drop these patches once the toolchain has both.
 12. **Image errors name the file.** `gpui/src/elements/img.rs`,
     `read_local_image`: a failed `metadata` or `open` keeps its error kind
     and gets the path in its message, so `Failed to load asset` says which
-    file is missing.
+    file is missing. PERF-LISTS made the same change as its patch 11;
+    the merge kept this one (`docs/gpui-port/reports/PERF-merge.md`).
 13. **`gpui_renderer_wgpu`: one set of pipelines per device.** This changes
     existing behavior. Upstream builds the bind group layouts and the nine
     render pipelines again for every window, which parses and compiles the

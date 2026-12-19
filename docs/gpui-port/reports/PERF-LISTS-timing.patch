@@ -1,0 +1,106 @@
+diff --git a/crates/mochi-ui-kit/src/daemon.rs b/crates/mochi-ui-kit/src/daemon.rs
+index 4a5eb85..7fec48a 100644
+--- a/crates/mochi-ui-kit/src/daemon.rs
++++ b/crates/mochi-ui-kit/src/daemon.rs
+@@ -639,8 +639,14 @@ fn handle(event: LinkEvent, cx: &mut App) {
+         }
+         LinkEvent::Line(Incoming::Message(message)) => {
+             let hello = matches!(*message, DaemonMessage::Hello { .. });
++            let perf_start = std::time::Instant::now();
++            let perf_kind = format!("{:?}", std::mem::discriminant(&*message));
+             let change = cx.global_mut::<Daemon>().state.apply(*message);
++            let perf_change = format!("{change:?}").chars().take(60).collect::<String>();
+             dispatch(change, cx);
++            if gpui::perf_log_on() {
++                gpui::perf_log(format_args!("msg {perf_kind} {perf_change} ms={:.3}", perf_start.elapsed().as_secs_f64() * 1000.));
++            }
+             if hello {
+                 let version = cx.daemon().state.version.clone().unwrap_or_default();
+                 emit(DaemonEvent::Ready { version }, cx);
+diff --git a/crates/mochi-ui/src/island.rs b/crates/mochi-ui/src/island.rs
+index 36b47d3..229f9e5 100644
+--- a/crates/mochi-ui/src/island.rs
++++ b/crates/mochi-ui/src/island.rs
+@@ -130,10 +130,15 @@ impl Island {
+         let continues = previous
+             .as_ref()
+             .is_some_and(|previous| continues(previous, &next));
++        let perf_start = Instant::now();
++        let perf_kind = if front.content.is_some() && continues { "payload" } else { "build" };
+         match (&front.content, continues) {
+             (Some(loaded), true) => loaded.view.set_payload(&next.payload, window, cx),
+             _ => self.load(&next, window, cx),
+         }
++        if gpui::perf_log_on() {
++            gpui::perf_log(format_args!("view {perf_kind} {}/{} out={} ms={:.3}", next.module, next.view, self.output, perf_start.elapsed().as_secs_f64() * 1000.));
++        }
+         self.activity = Some(next.clone());
+         // The daemon ignores events for activities that are gone, so a new
+         // one has to hear that the pointer is already over the island.
+diff --git a/vendor/gpui/src/gpui.rs b/vendor/gpui/src/gpui.rs
+index 012d6a1..1f6b042 100644
+--- a/vendor/gpui/src/gpui.rs
++++ b/vendor/gpui/src/gpui.rs
+@@ -351,3 +351,28 @@ pub struct GpuSpecs {
+     /// Further information about the driver, as reported by Vulkan.
+     pub driver_info: String,
+ }
++
++/// PERF-LISTS measurement only.
++pub fn perf_log_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("MOCHI_PERF_LOG").is_some())
++}
++
++/// PERF-LISTS measurement only: one line with wall-clock ms.
++pub fn perf_log(args: std::fmt::Arguments) {
++    use std::io::Write as _;
++    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> =
++        std::sync::OnceLock::new();
++    let file = FILE.get_or_init(|| {
++        let path = std::env::var_os("MOCHI_PERF_LOG")?;
++        std::fs::OpenOptions::new().create(true).append(true).open(path).ok().map(std::sync::Mutex::new)
++    });
++    let Some(file) = file else { return };
++    let now = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_secs_f64() * 1000.)
++        .unwrap_or(0.);
++    if let Ok(mut file) = file.lock() {
++        let _ = writeln!(file, "{now:.3} {args}");
++    }
++}
+diff --git a/vendor/gpui/src/window.rs b/vendor/gpui/src/window.rs
+index 1e82a7b..c1e104e 100644
+--- a/vendor/gpui/src/window.rs
++++ b/vendor/gpui/src/window.rs
+@@ -4214,6 +4214,7 @@ impl Window {
+     /// the contents of the new [`Scene`], use [`Self::present`].
+     #[profiling::function]
+     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
++        let perf_start = Instant::now();
+         // Drain every draw in profiler builds so a previous frame's
+         // first-invalidation timestamp can't be attributed to this one.
+         #[cfg(feature = "profiler")]
+@@ -4391,6 +4392,9 @@ impl Window {
+ 
+         // Exit the scope to obtain the arena-clear token this draw owes; the
+         // scope's teardown itself happens in `ElementArenaScope::drop`.
++        if crate::perf_log_on() {
++            crate::perf_log(format_args!("draw w={:?} ms={:.3}", self.handle.window_id(), perf_start.elapsed().as_secs_f64() * 1000.));
++        }
+         arena_scope.exit(&cx.element_arena)
+     }
+ 
+@@ -4420,7 +4424,11 @@ impl Window {
+         let _foreground_turn = profiler::journal::foreground_turn();
+         #[cfg(feature = "profiler")]
+         let present_start = Instant::now();
++        let perf_start = Instant::now();
+         self.platform_window.draw(&self.rendered_frame.scene);
++        if crate::perf_log_on() {
++            crate::perf_log(format_args!("present w={:?} ms={:.3}", self.handle.window_id(), perf_start.elapsed().as_secs_f64() * 1000.));
++        }
+         #[cfg(feature = "profiler")]
+         self.window_profiler.record_present(
+             present_start,
