@@ -44,6 +44,19 @@ Drop these patches once the toolchain has both.
    window while on, and destroys it when turned off or when the window drops.
    Logs a warning when the compositor has no manager.
 
+## Text that matches Qt's
+
+8. **`TextSystem::set_font_weight_map(family, Option<fn(FontWeight) -> FontWeight>)`.**
+   `gpui/src/text_system.rs`. Every font of `family` resolves to the face for
+   the weight the map returns; the `Font` asked for keeps its weight in the
+   caches. Setting a map clears the font cache and bumps the font generation,
+   like `add_fonts`. The kit's `theme::init` maps the bundled Inter with
+   `theme::qt_weight`, because Quickshell draws `InterVariable.ttf` at its
+   default instance whatever weight a view asks for (Regular below 700,
+   emboldened Regular from 700). Checked with
+   `crates/mochi-ui/examples/font_weights.rs` next to the same lines in
+   Quickshell (`docs/gpui-port/reports/KIT.md`).
+
 ## How they were tested
 
 `crates/mochi-ui/examples/vendor_patches.rs` on headless Sway 1.12 with two

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/ui/session.sh NAME        start a headless Sway with two outputs
-# tools/ui/session.sh NAME down   stop it (and the mochid that mochi.sh started)
+# tools/ui/session.sh NAME down   stop it (and the mochid and pointer the other scripts started)
 #
 # Outputs: HEADLESS-1 1600x900 at 0,0 and HEADLESS-2 1280x720 at 1600,0.
 # Everything lives in /tmp/mg-NAME. Prints the environment to source:
@@ -13,6 +13,7 @@ name=${1:-}
 dir=$(session_dir "$name")
 
 if [ "${2:-}" = down ]; then
+    stop_pidfile "$dir/pointer.pid" mochi-ui-pointer
     stop_pidfile "$dir/mochid.pid" mochid
     stop_pidfile "$dir/sway.pid" sway
     exit 0
@@ -60,7 +61,7 @@ for _ in $(seq 100); do
     socket=$(cd "$dir" && ls wayland-? 2>/dev/null | head -n1 || true)
     ipc=$(cd "$dir" && ls sway-ipc.*.sock 2>/dev/null | head -n1 || true)
     [ -n "$socket" ] && [ -n "$ipc" ] && break
-    pid_is "$(cat "$dir/sway.pid")" sway || { tail -n 20 "$dir/sway.log" >&2; die "Sway exited"; }
+    pid_alive "$(cat "$dir/sway.pid")" || { tail -n 20 "$dir/sway.log" >&2; die "Sway exited"; }
     sleep 0.1
 done
 [ -n "${socket:-}" ] || die "Sway made no Wayland socket; see $dir/sway.log"

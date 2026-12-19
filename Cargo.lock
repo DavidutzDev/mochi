@@ -4048,6 +4048,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi-ui-pointer"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "wayland-client",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "mochi-view-audio"
 version = "0.4.8"
 dependencies = [

@@ -46,6 +46,28 @@ pub fn badge(count: u32, cx: &App) -> impl IntoElement + use<> {
         .child(text)
 }
 
+/// `text` with `spacing` pixels after every character, like QML's
+/// `font.letterSpacing` (Qt adds it after the last one too). Each character
+/// is its own element, so kerning between them is lost and the text can't
+/// be selected: fine for short labels and codes ("TO-DO", a pairing code).
+/// gpui has no letter spacing in its text style; see
+/// docs/gpui-port/reports/KIT.md. The font, size and color come from the
+/// parent, or from the returned row's own style.
+pub fn letter_spaced(text: impl Into<SharedString>, spacing: f32) -> gpui::Div {
+    let text: SharedString = text.into();
+    div()
+        .flex()
+        .flex_row()
+        .flex_none()
+        .children(text.chars().map(|c| {
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .mr(px(spacing))
+                .child(SharedString::from(c.to_string()))
+        }))
+}
+
 /// The small label above a group of controls, like "Session".
 /// `SectionLabel.qml`.
 pub fn section_label(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {

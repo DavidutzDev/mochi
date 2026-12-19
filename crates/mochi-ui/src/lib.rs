@@ -22,6 +22,7 @@ mod desktop_window;
 pub mod drag;
 mod edge_reserve;
 mod frame_counter;
+pub mod http;
 mod island;
 mod island_window;
 mod mochi_views;
@@ -90,11 +91,15 @@ pub fn run(extra: impl FnOnce(&mut Registry)) -> ExitCode {
     run_with(std::env::args_os(), extra)
 }
 
-/// [`run`] with a given command line.
+/// [`run`] with a given command line. Like [`run`], call it at the start of
+/// `main`, before starting threads: it sets the text renderer's environment
+/// (`mochi_ui_kit::theme::use_qt_text_blending`).
 pub fn run_with(
     args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     extra: impl FnOnce(&mut Registry),
 ) -> ExitCode {
+    // SAFETY: `run` is what `main` calls first; no other thread exists yet.
+    unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         // --help and --version land here too, with exit code 0.
@@ -128,6 +133,8 @@ pub fn run_with(
     }
     gpui_platform::application().run(move |cx| {
         mochi_ui_kit::theme::init(options.shell_dir.as_deref(), cx);
+        // `img` with an https:// source, like a player's cover.
+        cx.set_http_client(http::CurlClient::new());
         mochi_ui_kit::outputs::init(cx);
         mochi_ui_kit::daemon::connect(options.socket.as_deref(), cx);
         log_daemon(cx);

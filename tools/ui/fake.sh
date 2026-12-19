@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # tools/ui/fake.sh NAME start                 a stand-in daemon for session NAME
 # tools/ui/fake.sh NAME ui qml|gpui           (re)start that renderer on it
-# tools/ui/fake.sh NAME show MODULE VIEW [PAYLOAD_JSON] [OUTPUT]
-#                                             present a view on OUTPUT (HEADLESS-1)
+# tools/ui/fake.sh NAME show [--modal] MODULE VIEW [PAYLOAD_JSON] [OUTPUT]
+#                                             present a view on OUTPUT (HEADLESS-1);
+#                                             --modal gives it the keyboard, like
+#                                             a launcher (for wtype)
 # tools/ui/fake.sh NAME hide [OUTPUT]         back to nothing
 # tools/ui/fake.sh NAME theme KEY=VALUE...    change the theme, like
 #                                             layout.anchor=bottom motion.reduced=true
@@ -78,13 +80,23 @@ case $cmd in
         cat "$fake/ui.pid"
         ;;
     show)
+        modal=false
+        if [ "${1:-}" = --modal ]; then
+            modal=true
+            shift
+        fi
+        extra=
         module=${1:-}
         view=${2:-}
         payload=${3:-'{}'}
         output=${4:-HEADLESS-1}
-        [ -n "$module" ] && [ -n "$view" ] || die "usage: fake.sh NAME show MODULE VIEW [PAYLOAD] [OUTPUT]"
+        [ -n "$module" ] && [ -n "$view" ] || die "usage: fake.sh NAME show [--modal] MODULE VIEW [PAYLOAD] [OUTPUT]"
+        # A modal activity names its monitor, as mochid's do.
+        if [ "$modal" = true ]; then
+            extra=",\"modal\":true,\"output\":\"$output\""
+        fi
         id=$(( $(date +%s%N) / 1000000 % 1000000000 ))
-        write "{\"type\":\"present\",\"activity\":{\"id\":$id,\"module\":\"$module\",\"view\":\"$view\",\"payload\":$payload,\"expanded\":false,\"expandable\":false,\"key\":\"fake\",\"outside\":false},\"output\":\"$output\"}"
+        write "{\"type\":\"present\",\"activity\":{\"id\":$id,\"module\":\"$module\",\"view\":\"$view\",\"payload\":$payload,\"expanded\":false,\"expandable\":false,\"key\":\"fake\",\"outside\":false$extra},\"output\":\"$output\"}"
         ;;
     hide)
         write "{\"type\":\"present\",\"activity\":null,\"output\":\"${1:-HEADLESS-1}\"}"
