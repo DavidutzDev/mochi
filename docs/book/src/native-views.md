@@ -89,7 +89,7 @@ native = ["Bubble", "Card", "Done"]
 
 `mochi plugins install` builds the backend, then writes a small Cargo project in `~/.local/state/mochi/ui-host/` that depends on `mochi-ui` and on the view crate of every installed plugin that has one. It builds it in `~/.cache/mochi/ui-host-target/` and installs the binary as `~/.local/state/mochi/ui/mochi-ui`, with a `stamp.json` holding the Mochi version and a hash of each view crate. The first build compiles GPUI and takes a few minutes; later ones take seconds.
 
-mochid runs that `mochi-ui` while its stamp fits: same Mochi version, same plugins with view crates, no crate edited since. Otherwise it runs the stock `mochi-ui`, which draws the `.json` views, and `mochi plugins list` says which plugin needs `mochi plugins install`. Install, update and remove all rebuild it when needed, and mochid restarts the interface to switch.
+mochid runs that `mochi-ui` while its stamp fits: same Mochi version, same plugins with view crates, no crate edited since. Otherwise it runs the stock `mochi-ui`, which draws the `.json` views, and `mochi plugins list` says which plugin needs `mochi plugins install`. Install, update and remove all rebuild it when needed, and mochid restarts the interface to switch. When that `mochi-ui` exits 5 times in 30 seconds, mochid runs the stock one instead, until the next restart or `mochi reload`.
 
 Three environment variables change how it builds:
 
@@ -103,7 +103,7 @@ While working on a view crate, list the plugin with a `path:` source and run `mo
 
 ## With Nix
 
-The home-manager module builds the same `mochi-ui` for plugins Nix builds, those given as `src` or `package`, and points mochid at it with `MOCHI_UI_HOST_DIR`. Plugins given as a source string get theirs from `mochi plugins install`; mixing both kinds with native views isn't supported. The flake has the builder as `mochi.lib.buildUi pkgs { plugins = { pomodoro = <plugin directory>; }; }`.
+The home-manager module builds the same `mochi-ui` for plugins Nix builds, those given as `src` or `package`, and points mochid at it with `MOCHI_UI_HOST_DIR`. Plugins given as a source string get theirs from `mochi plugins install`; mixing both kinds with native views isn't supported. On NixOS, a `mochi-ui` that `mochi plugins install` built outside a dev shell can't load the Wayland library, so mochid falls back to the stock one: use the home-manager module there. The flake has the builder as `mochi.lib.buildUi pkgs { plugins = { pomodoro = <plugin directory>; }; }`.
 
 ## Replacing builtin views
 
