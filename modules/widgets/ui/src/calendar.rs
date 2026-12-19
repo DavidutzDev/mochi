@@ -245,7 +245,7 @@ fn body(shown: Shown, width: f32, height: f32, entity: Entity<Calendar>, t: &The
             )
     });
     let side = s.cell_width.min(s.cell_height) * 0.9;
-    let cells: Vec<gpui::Div> = days
+    let cells: Vec<Div> = days
         .iter()
         .map(|day| {
             // On the strip, every day is this week's.
