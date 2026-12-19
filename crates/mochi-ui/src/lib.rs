@@ -22,6 +22,7 @@ mod desktop_window;
 pub mod drag;
 mod edge_reserve;
 mod frame_counter;
+pub mod http;
 mod island;
 mod island_window;
 mod mochi_views;
@@ -132,6 +133,8 @@ pub fn run_with(
     }
     gpui_platform::application().run(move |cx| {
         mochi_ui_kit::theme::init(options.shell_dir.as_deref(), cx);
+        // `img` with an https:// source, like a player's cover.
+        cx.set_http_client(http::CurlClient::new());
         mochi_ui_kit::outputs::init(cx);
         mochi_ui_kit::daemon::connect(options.socket.as_deref(), cx);
         log_daemon(cx);
