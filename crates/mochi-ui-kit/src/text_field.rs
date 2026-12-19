@@ -18,7 +18,7 @@ use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, Hsla, InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
+    Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
     SharedString, Style, Styled, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
     actions, div, fill, point, px, relative, size,
 };
@@ -93,7 +93,13 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-insert", Copy, context),
         KeyBinding::new("ctrl-x", Cut, context),
         KeyBinding::new("enter", Enter, context),
+        // Shift and Alt with Enter act as Enter; the owner reads which with
+        // `TextField::submit_modifiers`, as QML's `Keys.onReturnPressed`
+        // read `event.modifiers`.
+        KeyBinding::new("shift-enter", Enter, context),
+        KeyBinding::new("alt-enter", Enter, context),
         KeyBinding::new("ctrl-enter", Submit, context),
+        KeyBinding::new("ctrl-shift-enter", Submit, context),
         KeyBinding::new("escape", Escape, context),
     ]);
 }
@@ -103,7 +109,8 @@ pub fn init(cx: &mut App) {
 pub enum TextEvent {
     /// The text changed, by typing or by [`TextField::set_text`].
     Changed,
-    /// Enter in a field, Ctrl+Enter in an area.
+    /// Enter in a field, Ctrl+Enter in an area. The keys held with it are
+    /// in [`TextField::submit_modifiers`].
     Submit,
     /// Escape.
     Escape,
@@ -122,6 +129,12 @@ pub struct TextField {
     masked: bool,
     text_size: Option<f32>,
     color: Option<Hsla>,
+    font_family: Option<SharedString>,
+    placeholder_size: Option<f32>,
+    placeholder_hides_on_focus: bool,
+    read_only: bool,
+    disabled: bool,
+    submit_modifiers: Modifiers,
     selected: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
@@ -149,6 +162,8 @@ impl std::fmt::Debug for TextField {
         f.debug_struct("TextField")
             .field("multiline", &self.multiline)
             .field("masked", &self.masked)
+            .field("read_only", &self.read_only)
+            .field("disabled", &self.disabled)
             .field("len", &self.content.len())
             .field("selected", &self.selected)
             .finish_non_exhaustive()
@@ -166,6 +181,12 @@ impl TextField {
             masked: false,
             text_size: None,
             color: None,
+            font_family: None,
+            placeholder_size: None,
+            placeholder_hides_on_focus: false,
+            read_only: false,
+            disabled: false,
+            submit_modifiers: Modifiers::default(),
             selected: 0..0,
             reversed: false,
             marked: None,
@@ -233,6 +254,67 @@ impl TextField {
     pub fn set_color(&mut self, color: Hsla, cx: &mut Context<Self>) {
         self.color = Some(color);
         cx.notify();
+    }
+
+    /// The family to draw in, like `font.family`: the theme's by default.
+    /// For code and commands, `t.mono_family`.
+    pub fn set_font_family(&mut self, family: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.font_family = Some(family.into());
+        cx.notify();
+    }
+
+    /// The placeholder's text size; the field's own size when not set. QML
+    /// views often drew their placeholder as a smaller `Text` of its own.
+    pub fn set_placeholder_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        self.placeholder_size = Some(size);
+        cx.notify();
+    }
+
+    /// Hides the placeholder while the field has the keyboard, as a QML
+    /// placeholder bound to `!activeFocus` did. Off by default: then it
+    /// shows whenever the field is empty.
+    pub fn set_placeholder_hides_on_focus(&mut self, hide: bool, cx: &mut Context<Self>) {
+        self.placeholder_hides_on_focus = hide;
+        cx.notify();
+    }
+
+    /// Like `readOnly`: the text can be selected and copied, but typing,
+    /// pasting and cutting do nothing, and no cursor shows. Enter in a
+    /// single-line field still says [`TextEvent::Submit`]. [`Self::set_text`]
+    /// still works.
+    pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
+        self.read_only = read_only;
+        self.marked = None;
+        cx.notify();
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// Like `enabled: false`: the field takes no clicks, keys or input
+    /// method text, and shows no cursor or selection. It draws as before:
+    /// the owner dims it, as QML views dimmed their `TextInput`.
+    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        self.disabled = disabled;
+        self.selecting = false;
+        self.marked = None;
+        cx.notify();
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// The keys held with the Enter that last said [`TextEvent::Submit`]:
+    /// Shift+Enter has `shift` set.
+    pub fn submit_modifiers(&self) -> Modifiers {
+        self.submit_modifiers
+    }
+
+    /// Whether typing, pasting and cutting may change the text.
+    fn editable(&self) -> bool {
+        !self.read_only && !self.disabled
     }
 
     /// Takes the keyboard, like `forceActiveFocus()`.
@@ -446,6 +528,9 @@ impl TextField {
     }
 
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
         if self.selected.is_empty() {
             let from = previous_char(&self.content, self.cursor());
             if from == self.cursor() {
@@ -457,6 +542,9 @@ impl TextField {
     }
 
     fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
         if self.selected.is_empty() {
             let to = next_char(&self.content, self.cursor());
             if to == self.cursor() {
@@ -468,6 +556,9 @@ impl TextField {
     }
 
     fn delete_word_left(&mut self, _: &DeleteWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
         if self.selected.is_empty() {
             let from = previous_word(&self.content, self.cursor());
             self.select_to(from, cx);
@@ -476,6 +567,9 @@ impl TextField {
     }
 
     fn delete_word_right(&mut self, _: &DeleteWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
         if self.selected.is_empty() {
             let to = next_word(&self.content, self.cursor());
             self.select_to(to, cx);
@@ -484,13 +578,16 @@ impl TextField {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.insert(None, &text, cx);
         }
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected.is_empty() && !self.masked {
+        if !self.selected.is_empty() && !self.masked && !self.disabled {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected.clone()].to_owned(),
             ));
@@ -498,7 +595,7 @@ impl TextField {
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected.is_empty() && !self.masked {
+        if !self.selected.is_empty() && !self.masked && self.editable() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected.clone()].to_owned(),
             ));
@@ -506,15 +603,23 @@ impl TextField {
         }
     }
 
-    fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
-        if self.multiline {
-            self.insert(None, "\n", cx);
-        } else {
+    fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if !self.multiline {
+            self.submit_modifiers = window.modifiers();
             cx.emit(TextEvent::Submit);
+        } else if !self.read_only {
+            self.insert(None, "\n", cx);
         }
     }
 
-    fn submit(&mut self, _: &Submit, _: &mut Window, cx: &mut Context<Self>) {
+    fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        self.submit_modifiers = window.modifiers();
         cx.emit(TextEvent::Submit);
     }
 
@@ -531,6 +636,9 @@ impl TextField {
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         window.focus(&self.focus, cx);
         self.goal_x = None;
         let at = self.index_for_mouse(event.position);
@@ -561,6 +669,9 @@ impl TextField {
     }
 
     fn middle_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() {
+            return;
+        }
         window.focus(&self.focus, cx);
         let at = self.index_for_mouse(event.position);
         if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
@@ -603,10 +714,14 @@ impl Render for TextField {
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .cursor(CursorStyle::IBeam)
+            .cursor(if self.disabled {
+                CursorStyle::Arrow
+            } else {
+                CursorStyle::IBeam
+            })
             .w_full()
             .min_h(line_height)
-            .font_family(t.font_family.clone())
+            .font_family(self.font_family.clone().unwrap_or_else(|| t.font_family.clone()))
             .text_size(px(self.size(&t)))
             .line_height(line_height)
             .text_color(self.color.unwrap_or(t.foreground))
@@ -701,6 +816,9 @@ impl EntityInputHandler for TextField {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.editable() {
+            return;
+        }
         let range = range_utf16.map(|r| range_from_utf16(&self.content, &r));
         self.insert(range, text, cx);
     }
@@ -713,6 +831,9 @@ impl EntityInputHandler for TextField {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.editable() {
+            return;
+        }
         let range = range_utf16
             .map(|r| range_from_utf16(&self.content, &r))
             .or(self.marked.clone())
@@ -987,7 +1108,7 @@ impl Element for TextElement {
     ) -> Prepaint {
         let t = Look::get(cx);
         let input = self.input.read(cx);
-        let focused = input.focus.is_focused(window);
+        let focused = input.focus.is_focused(window) && !input.disabled;
         let style = window.text_style();
         let size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
@@ -1005,7 +1126,11 @@ impl Element for TextElement {
         let wrap = input.multiline.then_some(bounds.size.width);
         let shaped = shape(&text, &runs, size, line_height, wrap, window);
 
-        let placeholder = (input.content.is_empty() && !input.placeholder.is_empty()).then(|| {
+        let placeholder_shown = input.content.is_empty()
+            && !input.placeholder.is_empty()
+            && !(input.placeholder_hides_on_focus && focused);
+        let placeholder_size = input.placeholder_size.map_or(size, px);
+        let placeholder = placeholder_shown.then(|| {
             let run = TextRun {
                 len: input.placeholder.len(),
                 font: style.font(),
@@ -1016,7 +1141,13 @@ impl Element for TextElement {
             };
             window
                 .text_system()
-                .shape_text(input.placeholder.clone(), size, &[run], wrap, Some(1))
+                .shape_text(
+                    input.placeholder.clone(),
+                    placeholder_size,
+                    &[run],
+                    wrap,
+                    Some(1),
+                )
                 .ok()
                 .and_then(|mut lines| (!lines.is_empty()).then(|| lines.remove(0)))
         });
@@ -1074,7 +1205,7 @@ impl Element for TextElement {
             }
             quads
         };
-        let cursor = (focused && input.selected.is_empty()).then(|| {
+        let cursor = (focused && !input.read_only && input.selected.is_empty()).then(|| {
             Bounds::new(
                 bounds.origin + cursor + shift,
                 size_of(px(1.5), line_height), // design: QML's cursor is a thin bar
