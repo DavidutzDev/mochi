@@ -60,7 +60,7 @@ for _ in $(seq 100); do
     socket=$(cd "$dir" && ls wayland-? 2>/dev/null | head -n1 || true)
     ipc=$(cd "$dir" && ls sway-ipc.*.sock 2>/dev/null | head -n1 || true)
     [ -n "$socket" ] && [ -n "$ipc" ] && break
-    pid_is "$(cat "$dir/sway.pid")" sway || { tail -n 20 "$dir/sway.log" >&2; die "Sway exited"; }
+    pid_alive "$(cat "$dir/sway.pid")" || { tail -n 20 "$dir/sway.log" >&2; die "Sway exited"; }
     sleep 0.1
 done
 [ -n "${socket:-}" ] || die "Sway made no Wayland socket; see $dir/sway.log"

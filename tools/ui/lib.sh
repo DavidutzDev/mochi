@@ -36,6 +36,17 @@ pid_is() {
     [ -n "$pid" ] && [ -r "/proc/$pid/cmdline" ] && tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q -- "$what"
 }
 
+# Whether PID is alive at all, whatever it runs: a child started with
+# `setsid PROGRAM &` runs the shell's own command line until setsid has
+# exec'd PROGRAM, so a readiness loop can't match on the name yet. A child
+# that exited stays a zombie until waited for, which counts as gone.
+pid_alive() {
+    local pid=$1 state
+    [ -n "$pid" ] && [ -r "/proc/$pid/stat" ] || return 1
+    state=$(sed 's/^.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f1) || return 1
+    [ -n "$state" ] && [ "$state" != Z ] && [ "$state" != X ]
+}
+
 # Stop the process in PIDFILE if it still runs WHAT. Never by name.
 stop_pidfile() {
     local pidfile=$1 what=$2 pid

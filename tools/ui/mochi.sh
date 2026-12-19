@@ -49,7 +49,7 @@ echo "$pid" >"$dir/mochid.pid"
 
 for _ in $(seq 100); do
     [ -S "$MOCHI_SOCKET" ] && break
-    pid_is "$pid" mochid || { tail -n 30 "$dir/mochid.log" >&2; die "mochid exited"; }
+    pid_alive "$pid" || { tail -n 30 "$dir/mochid.log" >&2; die "mochid exited"; }
     sleep 0.1
 done
 echo "$pid"
