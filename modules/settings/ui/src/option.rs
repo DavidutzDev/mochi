@@ -38,6 +38,7 @@ use mochi_ui_kit::outputs::Outputs;
 use mochi_ui_kit::segmented::{SegmentOption, segmented};
 use mochi_ui_kit::slider::slider;
 use mochi_ui_kit::switch::switch;
+use mochi_ui_kit::text_field::TextAlign;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::theme::{Fonts, LINE_HEIGHT, Theme, parse_color};
 use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, Registry, Value, ease};
@@ -425,9 +426,17 @@ impl OptionView {
             None => {
                 // design: Option.qml draws only the color's hex in monospace.
                 let mono = role == "color";
+                // design: Option.qml's horizontalAlignment, right for the
+                // slider's number and centered in the stepper.
+                let align = match role {
+                    "slider" => TextAlign::Right,
+                    "number" => TextAlign::Center,
+                    _ => TextAlign::Left,
+                };
                 let entry = cx.new(|cx| {
                     let mut entry = Entry::new(window, cx);
                     entry.set_mono(mono, cx);
+                    entry.set_align(align, cx);
                     entry
                 });
                 let role_name = role.to_owned();
@@ -1119,6 +1128,13 @@ impl OptionView {
                     .into_any_element()
             } else {
                 let entry = self.entry(&menu, &arg.value, &arg.help, window, cx);
+                // design: Option.qml right-aligns a number argument.
+                let align = if arg.kind == "int" || arg.kind == "float" {
+                    TextAlign::Right
+                } else {
+                    TextAlign::Left
+                };
+                entry.update(cx, |entry, cx| entry.set_align(align, cx));
                 sized(entry, ARG_CONTROL).into_any_element()
             };
             rows.push(

@@ -122,6 +122,27 @@ pub enum TextEvent {
     Down,
 }
 
+/// Where a single line sits in a field wider than it: QML's
+/// `horizontalAlignment`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+impl TextAlign {
+    /// How much of the room left over goes before the text.
+    fn share(self) -> f32 {
+        match self {
+            Self::Left => 0.,
+            Self::Center => 0.5,
+            Self::Right => 1.,
+        }
+    }
+}
+
 /// The text, the selection and how it was last drawn.
 pub struct TextField {
     focus: FocusHandle,
@@ -132,6 +153,7 @@ pub struct TextField {
     text_size: Option<f32>,
     color: Option<Hsla>,
     font_family: Option<SharedString>,
+    align: TextAlign,
     placeholder_size: Option<f32>,
     placeholder_hides_on_focus: bool,
     read_only: bool,
@@ -184,6 +206,7 @@ impl TextField {
             text_size: None,
             color: None,
             font_family: None,
+            align: TextAlign::Left,
             placeholder_size: None,
             placeholder_hides_on_focus: false,
             read_only: false,
@@ -255,6 +278,14 @@ impl TextField {
     /// The text color, `foreground` by default.
     pub fn set_color(&mut self, color: Hsla, cx: &mut Context<Self>) {
         self.color = Some(color);
+        cx.notify();
+    }
+
+    /// Where a single line sits when it is narrower than the field, like
+    /// `horizontalAlignment`: a number right-aligned beside a slider, or
+    /// centered in a stepper. Left by default; areas always start left.
+    pub fn set_align(&mut self, align: TextAlign, cx: &mut Context<Self>) {
+        self.align = align;
         cx.notify();
     }
 
@@ -1185,6 +1216,11 @@ impl Element for TextElement {
             scroll_x = scroll_x
                 .min((full - width).max(Pixels::ZERO))
                 .max(Pixels::ZERO);
+            // A line that fits sits where its alignment puts it: a negative
+            // scroll, so clicks, the cursor and the input method follow.
+            if full < width && input.align != TextAlign::Left {
+                scroll_x = -(width - full) * input.align.share();
+            }
         }
         let shift = point(-scroll_x, Pixels::ZERO);
 

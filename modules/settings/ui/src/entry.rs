@@ -13,7 +13,7 @@ use gpui::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use mochi_ui_kit::text_field::{TextEvent, TextField};
+use mochi_ui_kit::text_field::{TextAlign, TextEvent, TextField};
 use mochi_ui_kit::{ActiveTheme as _, Registry};
 
 /// What an [`Entry`] tells its owner: QML's `accepted` and `edited`.
@@ -115,6 +115,11 @@ impl Entry {
 
     pub(crate) fn set_live(&mut self, live: bool) {
         self.live = live;
+    }
+
+    /// QML's `horizontalAlignment`.
+    pub(crate) fn set_align(&mut self, align: TextAlign, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.set_align(align, cx));
     }
 
     /// QML's `mono`: monospace, for colors and paths.
