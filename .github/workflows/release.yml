@@ -73,7 +73,12 @@ jobs:
         # fontTools makes the filled icon font archive.sh packs.
         run: sudo apt-get update && sudo apt-get install -y libpulse-dev libpam0g-dev libxkbcommon-dev libfreetype-dev pkg-config python3-fonttools
       - name: Build
-        run: cargo build --release --locked --no-default-features -p mochid -p mochi -p mochi-lock -p mochi-ui
+        # mochi-ui once more on its own, with the smaller release-ui profile
+        # (root Cargo.toml), over the release one.
+        run: |
+          cargo build --release --locked --no-default-features -p mochid -p mochi -p mochi-lock -p mochi-ui
+          cargo build --profile release-ui --locked -p mochi-ui
+          cp target/release-ui/mochi-ui target/release/mochi-ui
       - name: Pack
         run: |
           strip target/release/mochi target/release/mochi-lock target/release/mochi-ui

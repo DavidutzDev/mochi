@@ -50,6 +50,8 @@ build() {
   export CARGO_TARGET_DIR=target
   # The demo module is for working on Mochi; the tests below drive it.
   cargo build --frozen --release --no-default-features
+  # mochi-ui once more on its own, with the smaller release-ui profile.
+  cargo build --frozen --profile release-ui -p mochi-ui
   # mochi-ui draws a variable font at its default instance only, so the
   # filled icons get a static font of their own.
   python packaging/nix/fonts-filled.py "$srcdir/MaterialSymbolsRounded.ttf" \
@@ -66,7 +68,7 @@ check() {
 package() {
   cd "$_pkgname"
   install -Dm755 target/release/mochid target/release/mochi target/release/mochi-lock \
-    target/release/mochi-ui -t "$pkgdir/usr/bin/"
+    target/release-ui/mochi-ui -t "$pkgdir/usr/bin/"
   strip --strip-all "$pkgdir/usr/bin/mochi" "$pkgdir/usr/bin/mochi-lock" "$pkgdir/usr/bin/mochi-ui"
   strip --strip-debug "$pkgdir/usr/bin/mochid"
   install -Dm644 packaging/pam/mochi -t "$pkgdir/etc/pam.d/"

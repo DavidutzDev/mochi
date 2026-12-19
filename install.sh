@@ -142,6 +142,12 @@ if [ -n "$source" ]; then
     (cd "$work/src" && cargo build --release --locked --no-default-features \
         -p mochid -p mochi -p mochi-lock -p mochi-ui) ||
         fail "the build failed"
+    # Releases after 0.4.8 have a smaller profile for mochi-ui.
+    if grep -q '^\[profile.release-ui\]' "$work/src/Cargo.toml"; then
+        (cd "$work/src" && cargo build --profile release-ui --locked -p mochi-ui &&
+            cp target/release-ui/mochi-ui target/release/mochi-ui) ||
+            fail "the build failed"
+    fi
     archive=$(sh "$work/src/packaging/release/archive.sh" "$work/src/target/release" "$work/dist" | tail -1)
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$work/src/Cargo.toml" | head -1)
 else
