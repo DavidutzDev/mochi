@@ -40,16 +40,34 @@ let
 
   # Plugins Nix builds go in the store, and plugins.toml points at them.
   buildPlugin = import ./build-plugin.nix { inherit pkgs; };
+  # The directory of a plugin Nix has, built or given; null for sources
+  # `mochi plugins install` fetches.
+  pluginDir =
+    plugin:
+    if builtins.isString plugin || plugin.source != null then
+      null
+    else if plugin.package != null then
+      plugin.package
+    else
+      buildPlugin { inherit (plugin) src buildInputs runtimeInputs; };
   pluginSource =
     plugin:
     if builtins.isString plugin then
       plugin
     else if plugin.source != null then
       plugin.source
-    else if plugin.package != null then
-      "path:${plugin.package}"
     else
-      "path:${buildPlugin { inherit (plugin) src buildInputs runtimeInputs; }}";
+      "path:${pluginDir plugin}";
+
+  # mochi-ui with the native views of the plugins Nix builds, when any has
+  # a view crate: mochid runs it through MOCHI_UI_HOST_DIR. Plugins from a
+  # source string get theirs from `mochi plugins install` instead.
+  buildUi = import ./build-ui.nix {
+    inherit pkgs;
+    src = cfg.source;
+  };
+  nixPlugins = lib.filterAttrs (_: dir: dir != null) (lib.mapAttrs (_: pluginDir) cfg.plugins);
+  uiHost = if cfg.source == null then null else buildUi { plugins = nixPlugins; };
   pluginList.plugins = lib.mapAttrs (_: plugin: { source = pluginSource plugin; }) cfg.plugins;
 
   pluginType = lib.types.either lib.types.str (
@@ -120,6 +138,16 @@ in
 {
   options.programs.mochi = {
     enable = lib.mkEnableOption "Mochi, a desktop shell built around a central island";
+
+    source = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      internal = true;
+      description = ''
+        Mochi's source tree, which the flake's module sets: what plugins'
+        native view crates compile against.
+      '';
+    };
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -347,6 +375,7 @@ in
         Restart = "on-failure";
         RestartSec = 1;
         Slice = "app-graphical.slice";
+        Environment = lib.optional (uiHost != null) "MOCHI_UI_HOST_DIR=${uiHost}";
       };
 
       Install.WantedBy = [ cfg.systemd.target ];

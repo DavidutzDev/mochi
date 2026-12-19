@@ -168,6 +168,17 @@
       # home-manager module uses for `plugins.<id>.src`.
       lib.buildPlugin = pkgs: import ./packaging/nix/build-plugin.nix { inherit pkgs; };
 
+      # `lib.buildUi pkgs { plugins = { pomodoro = <plugin dir>; }; }`: mochi-ui
+      # with the native view crates of these plugins compiled in, as
+      # `mochi plugins install` builds it. null when none has one. The
+      # home-manager module uses it for plugins Nix builds.
+      lib.buildUi =
+        pkgs:
+        import ./packaging/nix/build-ui.nix {
+          inherit pkgs;
+          src = self;
+        };
+
       # `programs.mochi` for home-manager and NixOS, using this flake's
       # package unless `programs.mochi.package` says otherwise.
       homeModules.default =
@@ -175,6 +186,7 @@
         {
           imports = [ ./packaging/nix/hm-module.nix ];
           programs.mochi.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.mochi;
+          programs.mochi.source = lib.mkDefault self;
         };
 
       nixosModules.default =
