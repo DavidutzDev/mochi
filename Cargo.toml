@@ -7,6 +7,7 @@ members = [
     "examples/demo",
     "examples/demo/ui",
     "examples/plugins/*",
+    "examples/plugins/*/ui",
     "tools/ui/pointer",
 ]
 # The example plugins build with `cargo build --workspace`, but aren't part

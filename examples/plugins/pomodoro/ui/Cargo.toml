@@ -1,0 +1,16 @@
+[package]
+name = "mochi-plugin-pomodoro-ui"
+description = "Example Mochi plugin: the pomodoro timer's native GPUI views"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# A native view crate: `[views] crate = "ui"` in mochi-plugin.toml.
+# `mochi plugins install` compiles it into a mochi-ui of the user's own,
+# so it is a library with `pub fn register(reg: &mut Registry)`.
+[dependencies]
+# In a plugin of your own, the same tag as the Mochi it is for:
+# mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.4.8", features = ["ui"] }
+mochi-sdk = { path = "../../../../crates/mochi-sdk", features = ["ui"] }
+serde = { version = "1", features = ["derive"] }

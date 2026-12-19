@@ -19,6 +19,13 @@ build = "cargo build --release --locked --target-dir target && install -Dm755 ta
 [release]
 asset = "pomodoro-{version}-{arch}-linux.tar.gz"
 
+[views]
+# views/*.json draw everywhere. ui/ is a crate of native GPUI views for the
+# same three: `mochi plugins install` compiles it into a mochi-ui of your
+# own, which draws them instead.
+crate = "ui"
+native = ["Bubble", "Card", "Done"]
+
 [bubbles]
 area = "center-right"
 
