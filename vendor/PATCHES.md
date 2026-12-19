@@ -85,6 +85,15 @@ Drop these patches once the toolchain has both.
     running mochi-ui: `Worker-0` to `Worker-3`
     (`docs/gpui-port/reports/MEM-THREADS.md`).
 
+## Logs that say which file
+
+11. **A missing image file is named in its error.** `read_local_image` in
+    `gpui/src/elements/img.rs` puts the path in front of the `io::Error` of
+    `fs::metadata` and `File::open`, keeping its kind. GPUI's "Failed to load
+    asset: Io(NotFound)" then reads "Failed to load asset: Io(Custom { kind:
+    NotFound, error: \"/path/to/file.png: No such file or directory\" })"
+    (`docs/gpui-port/reports/PERF-LISTS.md`).
+
 ## How they were tested
 
 `crates/mochi-ui/examples/vendor_patches.rs` on headless Sway 1.12 with two
