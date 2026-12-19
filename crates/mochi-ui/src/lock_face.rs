@@ -57,7 +57,7 @@ struct LockState {
     /// The wallpaper, blurred, for every monitor.
     background: Option<String>,
     /// Each monitor's screenshot, blurred, by monitor.
-    backgrounds: HashMap<String, String>,
+    backgrounds: Option<HashMap<String, String>>,
 }
 
 impl LockState {
@@ -65,7 +65,8 @@ impl LockState {
     /// image for every monitor, or nothing.
     fn backdrop(&self, output: &str) -> Option<String> {
         self.backgrounds
-            .get(output)
+            .as_ref()
+            .and_then(|backgrounds| backgrounds.get(output))
             .or(self.background.as_ref())
             .filter(|path| !path.is_empty())
             .cloned()
@@ -167,6 +168,8 @@ const SIDE_WIDTH: f32 = 380.;
 const SIDE_SHARE: f32 = 0.3;
 const ART: f32 = 64.;
 const DIM: f32 = 0.45;
+/// How far the background reaches past each edge.
+const BLEED: f32 = 4.;
 /// How long no layout may only mean it's still on its way.
 const NO_LAYOUT_WAIT: Duration = Duration::from_millis(300);
 /// A frame more, for the widgets' own views, before saying it's drawn.
@@ -219,7 +222,11 @@ impl LockFace {
         Self {
             info: WindowInfo::new(output.clone()),
             output,
-            backdrop: Backdrop::default(),
+            // No background is a settled one.
+            backdrop: Backdrop {
+                settled: true,
+                ..Backdrop::default()
+            },
             can_arrange,
             arranged: None,
             field: None,
@@ -556,6 +563,7 @@ impl Render for LockFace {
         let arranged = self.arranged(window, cx);
         self.tell_when_loaded(window, cx);
 
+        let viewport = window.viewport_size();
         let t = cx.theme().clone();
         let content = match arranged {
             Some(view) => div().absolute().size_full().child(view).into_any_element(),
@@ -589,9 +597,14 @@ impl Render for LockFace {
             .text_color(t.foreground)
             .when_some(self.backdrop.image.clone(), |el, image| {
                 el.child(
+                    // design: past the edges by BLEED, so the scaled image's own
+                    // soft border never shows as a dark line along the screen's.
                     img(ImageSource::Render(image))
                         .absolute()
-                        .size_full()
+                        .top(px(-BLEED))
+                        .left(px(-BLEED))
+                        .w(viewport.width + px(2. * BLEED))
+                        .h(viewport.height + px(2. * BLEED))
                         .object_fit(ObjectFit::Cover),
                 )
             })
