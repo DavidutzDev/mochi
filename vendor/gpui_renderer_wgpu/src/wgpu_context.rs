@@ -870,3 +870,22 @@ mod tests {
         );
     }
 }
+
+/// Mochi: loads the Vulkan drivers and lists their GPUs on a thread of its
+/// own, then drops what it made. The first window then finds the drivers'
+/// libraries loaded and relocated, which otherwise takes a good part of its
+/// renderer's start on the main thread. Call it after the environment that
+/// picks the drivers is set.
+#[cfg(not(target_family = "wasm"))]
+pub fn prewarm_vulkan() {
+    let spawned = std::thread::Builder::new()
+        .name("gpu-prewarm".into())
+        .spawn(|| {
+            let instance = WgpuContext::instance_with_backends(None, wgpu::Backends::VULKAN);
+            let adapters = gpui::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+            log::debug!("prewarmed {} Vulkan adapter(s)", adapters.len());
+        });
+    if let Err(error) = spawned {
+        log::warn!("could not prewarm the GPU drivers: {error}");
+    }
+}

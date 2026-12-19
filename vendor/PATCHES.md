@@ -99,6 +99,11 @@ Drop these patches once the toolchain has both.
     `WgpuContext` now keeps them (`SharedPipelines`, by surface format and
     alpha mode), and `WgpuRendererCore::new` reuses them. They go away with
     the context on a device recovery. `rebuild_pipelines` is unchanged.
+14. **`gpui_renderer_wgpu::prewarm_vulkan()` and
+    `gpui_platform_linux::prewarm_gpu()`.** A thread creates a Vulkan-only
+    wgpu instance, lists its adapters and drops them, so the driver's
+    libraries are loaded by the time the first window makes its renderer.
+    mochi-ui calls it right after `gpu_drivers::limit`.
 
 ## How they were tested
 

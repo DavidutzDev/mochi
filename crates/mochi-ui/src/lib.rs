@@ -134,6 +134,10 @@ pub fn run_with(
     for line in drivers {
         log::info!("{line}");
     }
+    if args.coverage.is_none() && !args.schema {
+        // The drivers load meanwhile, instead of in the first window.
+        gpui_platform_linux::prewarm_gpu();
+    }
     mochi_ui_kit::perf!("{:.0} ms after exec", since_exec_ms());
 
     let mut registry = mochi_ui_kit::perf::time("registry", Duration::ZERO, registry);
