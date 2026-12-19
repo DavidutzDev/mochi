@@ -19,7 +19,7 @@ use gpui::{
 use serde_json::Value;
 
 use crate::daemon::Daemon;
-use crate::view::{MochiView, ViewInit};
+use crate::view::{MochiView, Regions, ViewInit};
 
 type Builder = Box<dyn Fn(&Value, ViewInit, &mut Window, &mut App) -> AnyMochiView>;
 type PluginFilter = Box<dyn Fn(&str, &App) -> bool>;
@@ -192,6 +192,7 @@ trait Erased {
     fn hidden(&self, cx: &App) -> bool;
     fn wants_keyboard(&self, cx: &App) -> bool;
     fn tooltip(&self, cx: &App) -> Option<SharedString>;
+    fn regions(&self, cx: &App) -> Regions;
 }
 
 impl<V: MochiView> Erased for Entity<V> {
@@ -217,6 +218,10 @@ impl<V: MochiView> Erased for Entity<V> {
 
     fn tooltip(&self, cx: &App) -> Option<SharedString> {
         self.read(cx).tooltip()
+    }
+
+    fn regions(&self, cx: &App) -> Regions {
+        self.read(cx).regions()
     }
 }
 
@@ -251,6 +256,12 @@ impl AnyMochiView {
     /// The view's own tooltip, see [`MochiView::tooltip`].
     pub fn tooltip(&self, cx: &App) -> Option<SharedString> {
         self.inner.tooltip(cx)
+    }
+
+    /// Where a desktop view takes clicks and gets blur, see
+    /// [`MochiView::regions`].
+    pub fn regions(&self, cx: &App) -> Regions {
+        self.inner.regions(cx)
     }
 }
 

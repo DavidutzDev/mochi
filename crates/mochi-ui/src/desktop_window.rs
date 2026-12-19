@@ -4,21 +4,28 @@
 //! is under the layer. While arranging, it comes over the windows and takes
 //! every click and the keyboard, and the view dims the screen.
 //!
-//! The shell opens it only while the widgets module runs. The widgets'
-//! shapes for the input and blur regions need a way for the `Desktop` view
-//! to report them (requests/W0-E.md); until then the surface takes no
-//! clicks outside arranging.
+//! The shell opens it only while the widgets module runs. The `Desktop`
+//! view reports its widgets' boxes (`MochiView::regions`); outside arranging
+//! the window takes clicks only there, and the compositor blurs behind the
+//! framed ones.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui::{
     App, AppContext as _, Bounds, Context, DisplayId, IntoElement, ParentElement as _, Pixels,
     Render, SharedString, Styled as _, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, div, point, px,
+    WindowHandle, WindowKind, WindowOptions, canvas, div, point, px,
 };
-use mochi_ui_kit::{AnyMochiView, Daemon, DaemonExt as _, Slot, ViewInit, WindowInfo};
+use mochi_ui_kit::{AnyMochiView, Daemon, DaemonExt as _, Regions, Slot, ViewInit, WindowInfo};
 use serde_json::Value;
 
 use crate::frame_counter::FrameCounter;
+
+/// The input boxes the window was given (`None`: all of it) and the
+/// regions they came from.
+type Applied = (Option<Vec<Bounds<Pixels>>>, Regions);
 
 /// The module whose `Desktop` view this window shows.
 pub(crate) const WIDGETS: &str = "widgets";
@@ -30,7 +37,9 @@ pub(crate) struct DesktopWindow {
     editing: bool,
     layer: Layer,
     keyboard: KeyboardInteractivity,
-    everywhere: Option<bool>,
+    /// What the window was told last: the input boxes (`None` for the whole
+    /// surface, while arranging) and the regions they came from.
+    applied: Rc<RefCell<Option<Applied>>>,
     frames: FrameCounter,
 }
 
@@ -47,7 +56,7 @@ impl DesktopWindow {
             editing: false,
             layer: Layer::Bottom,
             keyboard: KeyboardInteractivity::None,
-            everywhere: None,
+            applied: Rc::default(),
             frames: FrameCounter::new("desktop"),
         }
     }
@@ -109,12 +118,28 @@ impl Render for DesktopWindow {
             self.keyboard = keyboard;
             window.set_keyboard_interactivity(keyboard);
         }
-        if self.everywhere != Some(self.editing) {
-            self.everywhere = Some(self.editing);
-            let none: [Bounds<Pixels>; 0] = [];
-            window.set_input_region(if self.editing { None } else { Some(&none) });
-        }
-        div().size_full().child(view)
+        // Once the view has laid out this frame: the whole surface takes
+        // clicks while arranging, else only the widgets' boxes. Told again
+        // only when they change.
+        let editing = self.editing;
+        let applied = self.applied.clone();
+        let reporter = view.clone();
+        let regions = canvas(
+            move |_, window, cx| {
+                let regions = reporter.regions(cx);
+                let input = (!editing).then(|| regions.input.iter().map(|(at, _)| *at).collect());
+                let wanted = (input, regions);
+                if applied.borrow().as_ref() != Some(&wanted) {
+                    window.set_input_region(wanted.0.as_deref());
+                    window.set_blur_region(Some(&wanted.1.blur));
+                    *applied.borrow_mut() = Some(wanted);
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
+        div().size_full().child(view).child(regions)
     }
 }
 

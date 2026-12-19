@@ -50,7 +50,7 @@ pub mod declarative;
 pub mod measure;
 
 pub use registry::{AnyMochiView, DeclarativeLoad, Registry};
-pub use view::{MochiView, Slot, ViewInit, WindowInfo};
+pub use view::{MochiView, Regions, Slot, ViewInit, WindowInfo};
 
 // The runtime core's names views use most (W0-B): `cx.theme()`,
 // `cx.daemon()`, `kit::payload(..)`, `el.transition(..)`, `Ticker`.

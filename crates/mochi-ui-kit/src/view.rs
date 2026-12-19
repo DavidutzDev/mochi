@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{Context, Render, SharedString, Window};
+use gpui::{Bounds, Context, Pixels, Render, SharedString, Window};
 use serde_json::Value;
 
 /// Where a view is shown. The same view name can be built in several slots,
@@ -131,4 +131,20 @@ pub trait MochiView: Render + Sized + 'static {
     fn tooltip(&self) -> Option<SharedString> {
         None
     }
+
+    /// Desktop widgets: the boxes that take clicks, in window pixels, each
+    /// with its corner radius, as `Desktop.qml`'s `shapes`. The desktop
+    /// window takes clicks only there outside arranging, and blurs behind the
+    /// framed ones.
+    fn regions(&self) -> Regions {
+        Regions::default()
+    }
+}
+
+/// What a desktop view reports to its window: where it takes clicks, and
+/// where the compositor blurs behind it (`shapes` and `framed`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Regions {
+    pub input: Vec<(Bounds<Pixels>, Pixels)>,
+    pub blur: Vec<(Bounds<Pixels>, Pixels)>,
 }

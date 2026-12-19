@@ -9,10 +9,8 @@
 //! select one and to take the keyboard back. The drawer says what it
 //! covers, for the `screen` report.
 //!
-//! QML told the window which boxes take clicks and get blur (`shapes`,
-//! `framed`) and whether a widget wants the keyboard. The view trait has
-//! only `wants_keyboard`, so outside arranging the desktop takes no clicks
-//! yet (requests/W0-E.md 2, requests/U18.md).
+//! It tells the window which boxes take clicks and get blur (`regions`, QML's
+//! `shapes` and `framed`) and whether a widget wants the keyboard.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -32,7 +30,7 @@ use gpui::{
 };
 use mochi_ui_kit::theme::{Anchor, Area};
 use mochi_ui_kit::{
-    ActiveTheme as _, Daemon, DaemonExt as _, MochiView, Registry, TransitionExt as _, Value,
+    ActiveTheme as _, Daemon, DaemonExt as _, MochiView, Regions, Registry, TransitionExt as _, Value,
     ViewInit, WindowInfo, ease,
 };
 
@@ -133,6 +131,8 @@ pub(crate) struct Desktop {
     drawer: Option<(Entity<Drawer>, Subscription)>,
     settings: Option<Entity<Settings>>,
     typing: bool,
+    /// Where it takes clicks and gets blur, for the window.
+    regions: Regions,
     focus: FocusHandle,
     _linger: Option<Task<()>>,
 }
@@ -207,6 +207,29 @@ impl Desktop {
     /// Gives the keyboard back to the desktop, for Escape.
     pub(crate) fn take_keys(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// QML's `shapes` and `framed`: every visible widget's box, and the
+    /// framed ones, with the card's corner radius.
+    fn shapes(&self, cx: &App) -> Regions {
+        let (width, height) = self.size;
+        let radius = cx.theme().radius_surface;
+        let mut regions = Regions::default();
+        for (_, frame) in &self.frames {
+            if !frame.visible(self.layout.editing, cx) {
+                continue;
+            }
+            let at = frame.shown(self.layout.cell, width, height);
+            let shape = (
+                Bounds::new(point(px(at.x), px(at.y)), size(px(at.width), px(at.height))),
+                radius,
+            );
+            if frame.framed(cx) {
+                regions.blur.push(shape);
+            }
+            regions.input.push(shape);
+        }
+        regions
     }
 
     /// Where the other visible widgets are, for lining one up with them.
@@ -467,6 +490,7 @@ impl MochiView for Desktop {
             drawer: None,
             settings: None,
             typing: false,
+            regions: Regions::default(),
             focus: cx.focus_handle(),
             _linger: None,
         }
@@ -479,6 +503,10 @@ impl MochiView for Desktop {
             self.output = output.to_owned().into();
         }
         cx.notify();
+    }
+
+    fn regions(&self) -> Regions {
+        self.regions.clone()
     }
 
     fn wants_keyboard(&self) -> bool {
@@ -537,6 +565,7 @@ impl Render for Desktop {
         self.sync(window, cx);
         self.sync_hosted(window, cx);
         self.typing = self.frames.iter().any(|(_, frame)| frame.typing(cx));
+        self.regions = self.shapes(cx);
 
         let t = cx.theme();
         let (width, height) = self.size;
