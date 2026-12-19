@@ -331,9 +331,7 @@ impl LockFace {
                 window: self.info.clone(),
             };
             let payload = serde_json::json!({ "output": self.output.as_ref() });
-            self.arranged = Some(build_view(
-                WIDGETS, "Desktop", &payload, init, window, cx,
-            ));
+            self.arranged = Some(build_view(WIDGETS, "Desktop", &payload, init, window, cx));
         }
         self.arranged.clone()
     }
@@ -367,7 +365,12 @@ impl LockFace {
     }
 
     /// The layout when there's none arranged.
-    fn fixed(&mut self, lock: &LockState, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn fixed(
+        &mut self,
+        lock: &LockState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let field = self.field(window, cx);
         let t = cx.theme().clone();
         let size = window.viewport_size();
@@ -389,7 +392,10 @@ impl LockFace {
                     hour(now.hours, &lock.hours),
                     clock_time::pad(now.minutes),
                 )
-                .size((width * CLOCK_WIDTH).round(), (height * CLOCK_HEIGHT).round())
+                .size(
+                    (width * CLOCK_WIDTH).round(),
+                    (height * CLOCK_HEIGHT).round(),
+                )
                 .align(Align::Left)
                 .animated(false),
             )
@@ -404,11 +410,7 @@ impl LockFace {
                         .flex()
                         .items_center()
                         .gap(t.space_small)
-                        .child(
-                            symbol(icon)
-                                .size(f32::from(t.text_headline))
-                                .color(t.muted),
-                        )
+                        .child(symbol(icon).size(f32::from(t.text_headline)).color(t.muted))
                         .child(t.text(line).text_size(t.text_title).text_color(t.muted)),
                 )
             });
@@ -572,7 +574,12 @@ impl Render for LockFace {
         // The widgets fade in over the background once mochi-lock shows
         // this renderer, which until then shows the same background alone.
         let content = if !self.told {
-            div().absolute().size_full().opacity(0.).child(content).into_any_element()
+            div()
+                .absolute()
+                .size_full()
+                .opacity(0.)
+                .child(content)
+                .into_any_element()
         } else if t.fade_in.is_zero() {
             content
         } else {
@@ -609,12 +616,7 @@ impl Render for LockFace {
                 )
             })
             .when(self.backdrop.wanted.is_some(), |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .size_full()
-                        .bg(t.background.opacity(DIM)),
-                )
+                el.child(div().absolute().size_full().bg(t.background.opacity(DIM)))
             })
             .child(content)
     }
@@ -733,8 +735,14 @@ mod tests {
             "backgrounds": { "DP-1": "/tmp/shot-DP-1.png" },
         }));
         assert_eq!(state.hours, "12");
-        assert_eq!(state.backdrop("DP-1").as_deref(), Some("/tmp/shot-DP-1.png"));
-        assert_eq!(state.backdrop("HDMI-A-1").as_deref(), Some("/tmp/blurred.png"));
+        assert_eq!(
+            state.backdrop("DP-1").as_deref(),
+            Some("/tmp/shot-DP-1.png")
+        );
+        assert_eq!(
+            state.backdrop("HDMI-A-1").as_deref(),
+            Some("/tmp/blurred.png")
+        );
         // Before the screenshots, `backgrounds` is null.
         let early: LockState = payload(&json!({ "background": null, "backgrounds": null }));
         assert_eq!(early.backdrop("DP-1"), None);

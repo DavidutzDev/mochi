@@ -123,11 +123,7 @@ impl Render for Field {
                     .bottom_0()
                     .flex()
                     .items_center()
-                    .child(
-                        symbol("lock")
-                            .size(f32::from(t.text_title))
-                            .color(t.muted),
-                    ),
+                    .child(symbol("lock").size(f32::from(t.text_title)).color(t.muted)),
             )
             .map(|el| match p.dots() {
                 Some(count) => el.child(div().flex().gap(t.space_small).children(
@@ -136,42 +132,37 @@ impl Render for Field {
                 None => el.child(t.text(p.hint()).text_color(t.muted)),
             });
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(t.space_small)
-                    .child(
-                        t.text(p.title())
+        div().size_full().flex().flex_col().justify_center().child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(t.space_small)
+                .child(
+                    t.text(p.title())
+                        .text_size(t.text_caption)
+                        .font_weight(t.weight_label)
+                        .text_color(t.muted),
+                )
+                .child(pill)
+                .when_some(message, |el, message| {
+                    el.child(
+                        t.text(message)
+                            .w_full()
+                            .text_size(t.text_caption)
+                            .text_color(t.danger)
+                            .whitespace_normal(),
+                    )
+                })
+                .when(p.caps_warning(), |el| {
+                    el.child(
+                        t.text("Caps Lock is on")
                             .text_size(t.text_caption)
                             .font_weight(t.weight_label)
-                            .text_color(t.muted),
+                            .text_color(t.accent),
                     )
-                    .child(pill)
-                    .when_some(message, |el, message| {
-                        el.child(
-                            t.text(message)
-                                .w_full()
-                                .text_size(t.text_caption)
-                                .text_color(t.danger)
-                                .whitespace_normal(),
-                        )
-                    })
-                    .when(p.caps_warning(), |el| {
-                        el.child(
-                            t.text("Caps Lock is on")
-                                .text_size(t.text_caption)
-                                .font_weight(t.weight_label)
-                                .text_color(t.accent),
-                        )
-                    }),
-            )
+                }),
+        )
     }
 }
 
