@@ -3,19 +3,12 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-
-    # Pinned through flake.lock. Update with `nix flake update quickshell`.
-    quickshell = {
-      url = "git+https://git.outfoxxed.me/quickshell/quickshell";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
     {
       self,
       nixpkgs,
-      quickshell,
       ...
     }:
     let
@@ -29,17 +22,13 @@
       packages = forAllSystems (
         pkgs: system: {
           default = self.packages.${system}.mochi;
-          mochi = pkgs.callPackage ./packaging/nix/package.nix {
-            quickshell = quickshell.packages.${system}.default;
-          };
+          mochi = pkgs.callPackage ./packaging/nix/package.nix { };
           # The latest release, already built, once the release workflow has
           # recorded one in packaging/nix/release.json: nothing compiles.
           #   programs.mochi.package = inputs.mochi.packages.${system}.mochi-bin;
         }
         // nixpkgs.lib.optionalAttrs (builtins.pathExists ./packaging/nix/release.json) {
-          mochi-bin = pkgs.callPackage ./packaging/nix/package-bin.nix {
-            quickshell = quickshell.packages.${system}.default;
-          };
+          mochi-bin = pkgs.callPackage ./packaging/nix/package-bin.nix { };
         }
         // {
           # The plugin SDK's API documentation: the package's source and
@@ -120,18 +109,13 @@
               # The Python example plugin and its test
               pkgs.python3
 
-              # UI
-              quickshell.packages.${system}.default
-              # qmlls and qmlformat, built against the same Qt as Quickshell
-              pkgs.kdePackages.qtdeclarative
-
               # Visual checks: screenshots, recordings and real pointer events
               pkgs.grim
               pkgs.wlrctl
               pkgs.wf-recorder
 
-              # The GPUI port's tools/ui: a headless Sway with two outputs to
-              # run both renderers in, and side-by-side comparisons.
+              # tools/ui: a headless Sway with two outputs to run mochi-ui in,
+              # and image comparisons.
               pkgs.sway-unwrapped
               pkgs.imagemagick
               pkgs.ffmpeg
@@ -156,11 +140,9 @@
         }
       );
 
-      # `pkgs.mochi`, built against the pinned Quickshell.
+      # `pkgs.mochi`.
       overlays.default = final: _: {
-        mochi = final.callPackage ./packaging/nix/package.nix {
-          quickshell = quickshell.packages.${final.stdenv.hostPlatform.system}.default;
-        };
+        mochi = final.callPackage ./packaging/nix/package.nix { };
       };
 
       # `lib.buildPlugin pkgs { src = ./.; }`: a Rust plugin built with Nix,

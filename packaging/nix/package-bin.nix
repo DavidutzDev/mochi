@@ -23,8 +23,6 @@
   gzip,
   xz,
   gpu-screen-recorder,
-  # For a release from before mochi-ui, whose mochid starts Quickshell.
-  quickshell,
   withGpuScreenRecorder ? true,
 }:
 
@@ -79,17 +77,19 @@ stdenv.mkDerivation {
   # As the built package: the share picker xdg-desktop-portal-hyprland runs,
   # the tools `mochi plugins` uses, the fonts and lavapipe for mochid, and
   # the dlopen libraries in the RUNPATH.
+  # A release from before mochi-ui (0.4.8 and older) needs Quickshell,
+  # which this flake no longer has: the build stops and says so.
   postFixup = ''
-    if [ -e $out/bin/mochi-ui ]; then
-      # All of them: built with mochi-ui, their Wayland clients load
-      # libwayland-client with dlopen, as package.nix says.
-      for binary in mochi-ui mochi-lock mochid mochi; do
-        patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/$binary
-      done
-      ui=()
-    else
-      ui=(--prefix PATH : ${lib.makeBinPath [ quickshell ]})
+    if [ ! -e $out/bin/mochi-ui ]; then
+      echo "Mochi ${release.version} predates mochi-ui and needs Quickshell;" \
+        "use packages.mochi, or a release from after 0.4.8" >&2
+      exit 1
     fi
+    # All of them: built with mochi-ui, their Wayland clients load
+    # libwayland-client with dlopen, as package.nix says.
+    for binary in mochi-ui mochi-lock mochid mochi; do
+      patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/$binary
+    done
     makeWrapper $out/bin/mochi $out/bin/mochi-share-picker --add-flags share-pick
     # sudo -A and ssh run one program, their prompt its argument, to ask for
     # a password: SUDO_ASKPASS and SSH_ASKPASS.
@@ -104,7 +104,7 @@ stdenv.mkDerivation {
           xz
         ]
       }
-    wrapProgram $out/bin/mochid "''${ui[@]}" \
+    wrapProgram $out/bin/mochid \
       --suffix PATH : ${lib.makeBinPath [ curl ]} \
       --set-default MOCHI_FONTS $out/share/mochi/fonts \
       --set-default MOCHI_LAVAPIPE_ICD ${lavapipe} \

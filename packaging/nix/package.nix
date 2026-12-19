@@ -21,7 +21,6 @@
   mesa,
   fontconfig,
   freetype,
-  quickshell,
   gpu-screen-recorder,
   callPackage,
   # The capture module records through gpu-screen-recorder. Turn this off
@@ -88,13 +87,11 @@ rustPlatform.buildRustPackage {
     zstd
   ]
   ++ uiLibraries;
-  # The plugin installer's tests clone a repository of their own, one runs
-  # the Python example plugin, and one compiles every QML view with
-  # Quickshell, until the QML goes.
+  # The plugin installer's tests clone a repository of their own, and one
+  # runs the Python example plugin.
   nativeCheckInputs = [
     git
     python3
-    quickshell
   ];
 
   # The unit ships with /usr/bin paths; point them at this package. mochid

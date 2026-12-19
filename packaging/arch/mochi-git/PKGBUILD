@@ -20,9 +20,6 @@ makedepends=('cargo' 'git' 'python-fonttools')
 # package() strips the binaries itself: mochid keeps its function names,
 # for `mochi profile`'s flame graph.
 options=('!lto' '!strip')
-# The tests compile the QML views, which `mochid --ui quickshell` still
-# draws until they go.
-checkdepends=('quickshell')
 optdepends=(
   'wl-clipboard: copy screenshots'
   'satty: edit screenshots'

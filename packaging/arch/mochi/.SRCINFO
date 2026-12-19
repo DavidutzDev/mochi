@@ -9,7 +9,6 @@ pkgbase = mochi
 	depends = glibc
 	depends = libgcc
 	depends = libpulse
-	depends = quickshell
 	depends = gpu-screen-recorder
 	depends = sh
 	optdepends = wl-clipboard: copy screenshots
