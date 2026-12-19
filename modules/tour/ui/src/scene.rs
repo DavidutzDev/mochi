@@ -248,15 +248,20 @@ impl Render for Scene {
             return blocked(div().flex_none().child(view).into_any_element()).into_any_element();
         }
         // A card's or a widget's frame, as the control center and the
-        // desktop draw them, as tall as the view needs when that's more.
+        // desktop draw them. A card is as tall as its view needs when that's
+        // more. A widget is its size, as on the desktop: views like the clock
+        // fill their frame and size their text from it, which needs a
+        // definite height.
         let [width, height] = step.size.unwrap_or([280., f32::from(t.tile_height)]);
+        let widget = step.slot() == Slot::Widget;
         div()
             .p(t.padding)
             .child(blocked(
                 div()
                     .flex_none()
                     .w(px(width))
-                    .min_h(px(height))
+                    .when(widget, |frame| frame.h(px(height)))
+                    .when(!widget, |frame| frame.min_h(px(height)))
                     .p(t.space_medium)
                     .flex()
                     .flex_col()
