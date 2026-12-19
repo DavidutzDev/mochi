@@ -849,7 +849,7 @@ impl Bento {
             .child(body_note("Someone reads each plugin's code before the registry lists it, and the themes and bentos there are checked automatically. That stops a lot, but no review catches everything, and nothing you install from a link or a repository is checked at all. Install a plugin when you'd trust its author with any other program on your computer.", t))
             .child(note(format!("The switch at the top of this page turns Bento off again. That stops new installs and updates, and what you already installed stays until you remove it. In config.toml, the same switch is [bento] {key} = true."), t))
             .child(
-                div().px(t.space_medium).child(
+                div().flex().px(t.space_medium).child(
                     button("bento-consent")
                         .text("I understand, turn on Bento")
                         .icon("check")
@@ -996,7 +996,7 @@ impl Bento {
             .flex_col()
             .gap(t.space_small)
             .child(
-                div().child(
+                div().flex().child(
                     button("bento-back")
                         .text("All packages")
                         .icon("arrow_back")
@@ -1330,7 +1330,7 @@ impl Bento {
         }
         if on && installed.iter().any(|entry| truthy(&entry["update"])) {
             column = column.child(
-                div().px(t.space_medium).pb(t.space_small).child(
+                div().flex().px(t.space_medium).pb(t.space_small).child(
                     button("bento-update-all")
                         .text("Update all")
                         .icon("update")
@@ -1509,7 +1509,7 @@ impl Bento {
             .flex()
             .flex_col()
             .gap(t.space_small)
-            .child(div().px(t.space_medium).child(kinds))
+            .child(div().flex().px(t.space_medium).child(kinds))
             .child(note(
                 if theme {
                     "Your colors, in their dark and light versions, and the fonts, shape and motion you set, as a theme others install with `mochi bento add`. Nothing else from your setup goes in."
@@ -1638,7 +1638,7 @@ impl Bento {
                     .trailing(div().w(px(FIELD_WIDTH)).child(self.title.clone())),
             )
             .child(
-                div().px(t.space_medium).child(
+                div().flex().px(t.space_medium).child(
                     button("bento-make")
                         .text(if sharing {
                             "Writing\u{2026}"
