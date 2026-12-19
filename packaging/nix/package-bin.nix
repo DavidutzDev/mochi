@@ -11,13 +11,20 @@
   libpulseaudio,
   linux-pam,
   libxkbcommon,
+  wayland,
+  vulkan-loader,
+  libGL,
+  mesa,
+  fontconfig,
+  freetype,
   git,
   curl,
   gnutar,
   gzip,
   xz,
-  quickshell,
   gpu-screen-recorder,
+  # For a release from before mochi-ui, whose mochid starts Quickshell.
+  quickshell,
   withGpuScreenRecorder ? true,
 }:
 
@@ -26,6 +33,17 @@ let
   asset =
     release.assets.${stdenv.hostPlatform.system}
       or (throw "Mochi publishes no release for ${stdenv.hostPlatform.system}");
+  # As package.nix: what mochi-ui loads with dlopen, and lavapipe for the
+  # lock face.
+  uiLibraries = [
+    wayland
+    vulkan-loader
+    libGL
+    libxkbcommon
+    fontconfig
+    freetype
+  ];
+  lavapipe = "${mesa}/share/vulkan/icd.d/lvp_icd.${stdenv.hostPlatform.uname.processor}.json";
 in
 stdenv.mkDerivation {
   pname = "mochi-bin";
@@ -37,13 +55,14 @@ stdenv.mkDerivation {
     autoPatchelfHook
     makeWrapper
   ];
-  # libpulse for the OSD module; PAM and xkbcommon for the lock screen.
+  # libpulse for the OSD module; PAM and xkbcommon for the lock screen; the
+  # rest for mochi-ui.
   buildInputs = [
     libpulseaudio
     linux-pam
-    libxkbcommon
     stdenv.cc.cc.lib
-  ];
+  ]
+  ++ uiLibraries;
 
   dontBuild = true;
 
@@ -58,8 +77,15 @@ stdenv.mkDerivation {
   '';
 
   # As the built package: the share picker xdg-desktop-portal-hyprland runs,
-  # the tools `mochi plugins` uses, and Quickshell and the fonts for mochid.
+  # the tools `mochi plugins` uses, the fonts and lavapipe for mochid, and
+  # mochi-ui's dlopen libraries in its RUNPATH.
   postFixup = ''
+    if [ -e $out/bin/mochi-ui ]; then
+      patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/mochi-ui
+      ui=()
+    else
+      ui=(--prefix PATH : ${lib.makeBinPath [ quickshell ]})
+    fi
     makeWrapper $out/bin/mochi $out/bin/mochi-share-picker --add-flags share-pick
     # sudo -A and ssh run one program, their prompt its argument, to ask for
     # a password: SUDO_ASKPASS and SSH_ASKPASS.
@@ -74,10 +100,10 @@ stdenv.mkDerivation {
           xz
         ]
       }
-    wrapProgram $out/bin/mochid \
-      --prefix PATH : ${lib.makeBinPath [ quickshell ]} \
+    wrapProgram $out/bin/mochid "''${ui[@]}" \
       --suffix PATH : ${lib.makeBinPath [ curl ]} \
       --set-default MOCHI_FONTS $out/share/mochi/fonts \
+      --set-default MOCHI_LAVAPIPE_ICD ${lavapipe} \
       ${lib.optionalString withGpuScreenRecorder "--suffix PATH : ${
         lib.makeBinPath [ gpu-screen-recorder ]
       }"}

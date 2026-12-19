@@ -15,6 +15,12 @@
   linux-pam,
   libxkbcommon,
   zstd,
+  wayland,
+  vulkan-loader,
+  libGL,
+  mesa,
+  fontconfig,
+  freetype,
   quickshell,
   gpu-screen-recorder,
   callPackage,
@@ -26,6 +32,19 @@
 let
   workspace = (lib.importTOML ../../Cargo.toml).workspace.package;
   fonts = callPackage ./fonts.nix { };
+  # mochi-ui loads these with dlopen: the Wayland client, wgpu's Vulkan
+  # loader, GL through libglvnd where Vulkan can't draw, and fontconfig.
+  uiLibraries = [
+    wayland
+    vulkan-loader
+    libGL
+    libxkbcommon
+    fontconfig
+    freetype
+  ];
+  # The lock face draws on mochi-lock's private display, which takes only
+  # shared memory, so it renders on the CPU with Mesa's lavapipe.
+  lavapipe = "${mesa}/share/vulkan/icd.d/lvp_icd.${stdenv.hostPlatform.uname.processor}.json";
 in
 rustPlatform.buildRustPackage {
   pname = "mochi";
@@ -43,6 +62,10 @@ rustPlatform.buildRustPackage {
       ../../modules
       ../../share
       ../../systemd
+      # The gpui copies mochi-ui builds with, and a workspace member cargo
+      # needs to load the workspace.
+      ../../vendor
+      ../../tools/ui/pointer
     ];
   };
 
@@ -57,15 +80,17 @@ rustPlatform.buildRustPackage {
     installShellFiles
     pkg-config
   ];
-  # libpulse for the OSD module; PAM and xkbcommon for the lock screen.
+  # libpulse for the OSD module; PAM and xkbcommon for the lock screen; the
+  # rest for mochi-ui.
   buildInputs = [
     libpulseaudio
     linux-pam
-    libxkbcommon
     zstd
-  ];
+  ]
+  ++ uiLibraries;
   # The plugin installer's tests clone a repository of their own, one runs
-  # the Python example plugin, and one compiles every view with Quickshell.
+  # the Python example plugin, and one compiles every QML view with
+  # Quickshell, until the QML goes.
   nativeCheckInputs = [
     git
     python3
@@ -73,9 +98,15 @@ rustPlatform.buildRustPackage {
   ];
 
   # The unit ships with /usr/bin paths; point them at this package. mochid
-  # gets the Quickshell it was tested against, whatever is in the user's PATH,
-  # and gpu-screen-recorder after it, so one installed system-wide wins.
+  # starts the mochi-ui next to it, and gets gpu-screen-recorder after the
+  # user's PATH, so one installed system-wide wins.
   postInstall = ''
+    # Inter and the icon fonts, where mochi-ui and mochid look beside their
+    # binaries.
+    mkdir -p $out/share/mochi/fonts
+    for font in ${fonts}/*; do
+      ln -s "$(readlink -f "$font")" "$out/share/mochi/fonts/$(basename "$font")"
+    done
     install -Dm644 systemd/mochid.service $out/lib/systemd/user/mochid.service
     substituteInPlace $out/lib/systemd/user/mochid.service \
       --replace-fail /usr/bin/ $out/bin/
@@ -110,12 +141,20 @@ rustPlatform.buildRustPackage {
         ]
       }
     wrapProgram $out/bin/mochid \
-      --prefix PATH : ${lib.makeBinPath [ quickshell ]} \
       --suffix PATH : ${lib.makeBinPath [ curl ]} \
-      --set-default MOCHI_FONTS ${fonts} \
+      --set-default MOCHI_FONTS $out/share/mochi/fonts \
+      --set-default MOCHI_LAVAPIPE_ICD ${lavapipe} \
       ${lib.optionalString withGpuScreenRecorder "--suffix PATH : ${
         lib.makeBinPath [ gpu-screen-recorder ]
       }"}
+  '';
+
+  # mochi-ui's dlopen libraries go into its RUNPATH, not a wrapper's
+  # LD_LIBRARY_PATH: the lock starts the lock face with a cleared
+  # environment, and the programs mochi-ui opens shouldn't inherit them.
+  # After the fixup, which drops RUNPATH entries no library links to.
+  postFixup = ''
+    patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/mochi-ui
   '';
 
   meta = {
