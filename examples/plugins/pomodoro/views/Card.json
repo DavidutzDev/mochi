@@ -8,6 +8,9 @@
         "type": "wavy-ring",
         "size": 34,
         "wavy": false,
+        "thickness": 3,
+        "track": "muted",
+        "track-opacity": 0.35,
         "color": "=payload.paused ? 'muted' : 'accent'",
         "value": "=(payload.phase ?? 'idle') == 'idle' ? 0 : (payload.left ?? 0) / max(1, payload.total ?? 1)"
       },

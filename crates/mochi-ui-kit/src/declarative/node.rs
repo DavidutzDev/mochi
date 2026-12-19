@@ -295,6 +295,15 @@ pub enum Kind {
         wavy: Option<Bind<bool>>,
         #[serde(default)]
         color: Option<Bind<Role>>,
+        /// The line's width in pixels; the control's 4 by default.
+        #[serde(default)]
+        thickness: Option<Bind<f32>>,
+        /// The track's color; `raised` by default.
+        #[serde(default)]
+        track: Option<Bind<Role>>,
+        /// The track color's opacity, 0 to 1, like QML's `Qt.alpha`.
+        #[serde(default)]
+        track_opacity: Option<Bind<f32>>,
         #[serde(default)]
         child: Option<Box<Node>>,
     },
@@ -876,11 +885,19 @@ impl Kind {
                 size,
                 wavy,
                 color,
+                thickness,
+                track,
+                track_opacity,
                 ..
             } => [
-                some(&[Some(value), size.as_ref()]),
+                some(&[
+                    Some(value),
+                    size.as_ref(),
+                    thickness.as_ref(),
+                    track_opacity.as_ref(),
+                ]),
                 some(&[wavy.as_ref()]),
-                some(&[color.as_ref()]),
+                some(&[color.as_ref(), track.as_ref()]),
             ]
             .concat(),
             Kind::Shape { shape, size, .. } => {

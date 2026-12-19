@@ -136,7 +136,7 @@ only, so a view follows the user's theme. Widths and heights may be pixels.
 | `list-row` | `icon` or `image`, `title`, `subtitle`, `selected`, `flat`, `marker`, `trailing` (a node) | |
 | `progress` | `value`, `color` | a flat bar |
 | `wavy-progress` | `value`, `playing`, `on-change`, `on-release` | waves while playing; draggable only with an action |
-| `wavy-ring` | `value`, `size` (64), `wavy`, `color`, `child` | |
+| `wavy-ring` | `value`, `size` (64), `wavy`, `color`, `thickness` (4), `track` (raised), `track-opacity` (1), `child` | `track-opacity` scales the track color's alpha, like `Qt.alpha` |
 | `shape` | `shape` (circle, pentagon, cookie, clover, burst, hexagon, octagon, squircle, pill), `size` (40), `child` | in the accent color |
 | `badge` | `count` | hidden at 0 |
 | `text-field` | `placeholder`, `text`, `masked`, `area`, `on-change`, `on-submit` | `text` is set again whenever its value changes; `value` in the actions is the field's text; Enter submits, Ctrl+Enter in an area |

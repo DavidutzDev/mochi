@@ -479,6 +479,9 @@ impl<'a> Build<'a> {
                 size,
                 wavy,
                 color,
+                thickness,
+                track,
+                track_opacity,
                 child,
             } => {
                 let children = self.child(child.as_deref(), id, vars, window, cx);
@@ -489,6 +492,14 @@ impl<'a> Build<'a> {
                     .wavy(wavy.get(&env).unwrap_or(true));
                 if let Some(color) = color.get(&env) {
                     el = el.color(role(&t, color));
+                }
+                if let Some(thickness) = thickness.get(&env) {
+                    el = el.thickness(thickness.max(0.));
+                }
+                let opacity = track_opacity.get(&env).map(|alpha| alpha.clamp(0., 1.));
+                if track.is_some() || opacity.is_some() {
+                    let base = track.get(&env).map_or(t.raised, |track| role(&t, track));
+                    el = el.track(base.opacity(opacity.unwrap_or(1.)));
                 }
                 el.children(children).into_any_element()
             }

@@ -54,6 +54,9 @@
           {
             "type": "wavy-ring",
             "value": "=local.level",
+            "thickness": 3,
+            "track": "muted",
+            "track-opacity": 0.35,
             "child": {"type": "text", "text": "=percent(local.level)", "size": "caption", "weight": "label"}
           },
           {
