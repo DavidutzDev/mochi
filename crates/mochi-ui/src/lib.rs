@@ -181,6 +181,7 @@ pub fn run_with(
             lock_face::start(cx);
         } else {
             mochi_ui_kit::perf::time("shell start", Duration::ZERO, || shell::start(&options, cx));
+            warm(cx);
         }
     });
     ExitCode::SUCCESS
@@ -254,4 +255,19 @@ fn since_exec_ms() -> f64 {
         Some((uptime - start / 100.) * 1000.)
     };
     read().unwrap_or(-1.)
+}
+
+/// Does off the main thread what the first open of a panel would otherwise
+/// do on it, like QML's `Preloader.qml`: reading the icon themes' folders,
+/// which took 10 ms per icon name that no theme has.
+fn warm(cx: &mut gpui::App) {
+    cx.background_executor()
+        .spawn(async {
+            mochi_ui_kit::perf::time(
+                "icon themes read",
+                Duration::ZERO,
+                mochi_ui_kit::icons::warm,
+            );
+        })
+        .detach();
 }

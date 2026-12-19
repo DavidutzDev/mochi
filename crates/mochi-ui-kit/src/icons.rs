@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// File types GPUI's `img` can draw, best first.
 const EXTENSIONS: [&str; 2] = ["svg", "png"];
@@ -21,7 +21,10 @@ pub fn path(name: &str, size: u32) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
     }
-    if let Some(file) = name.strip_prefix("file://").or(name.starts_with('/').then_some(name)) {
+    if let Some(file) = name
+        .strip_prefix("file://")
+        .or(name.starts_with('/').then_some(name))
+    {
         let file = PathBuf::from(file);
         return file.is_file().then_some(file);
     }
@@ -46,8 +49,10 @@ pub fn forget() {
 #[derive(Default)]
 struct Cache {
     found: HashMap<(String, u32), Option<PathBuf>>,
-    themes: HashMap<String, Option<Theme>>,
+    themes: HashMap<String, Option<Arc<Theme>>>,
     chain: Option<Vec<String>>,
+    /// The folders of icons outside any theme.
+    loose: HashMap<PathBuf, Arc<Listing>>,
 }
 
 fn cache() -> &'static Mutex<Cache> {
@@ -95,7 +100,10 @@ fn config_home() -> PathBuf {
 /// The user's icon theme: `MOCHI_ICON_THEME`, then GTK's setting, then
 /// KDE's, and `hicolor` when none says.
 pub fn theme_name() -> String {
-    if let Some(name) = std::env::var("MOCHI_ICON_THEME").ok().filter(|v| !v.is_empty()) {
+    if let Some(name) = std::env::var("MOCHI_ICON_THEME")
+        .ok()
+        .filter(|v| !v.is_empty())
+    {
         return name;
     }
     let config = config_home();
@@ -188,12 +196,81 @@ impl Subdir {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default)]
 struct Theme {
     /// The theme's folders, one per base dir that has it.
     roots: Vec<PathBuf>,
     inherits: Vec<String>,
     subdirs: Vec<Subdir>,
+    /// What each root's subdir holds, root by root: `roots.len()` times
+    /// `subdirs.len()`.
+    listings: Vec<Listing>,
+}
+
+impl Theme {
+    fn new(roots: Vec<PathBuf>, inherits: Vec<String>, subdirs: Vec<Subdir>) -> Self {
+        let listings = (0..roots.len() * subdirs.len())
+            .map(|_| Listing::default())
+            .collect();
+        Self {
+            roots,
+            inherits,
+            subdirs,
+            listings,
+        }
+    }
+
+    /// `root/subdir/file` when the folder has it.
+    fn file(&self, root: usize, subdir: usize, file: &str) -> Option<PathBuf> {
+        let dir = self.roots[root].join(&self.subdirs[subdir].path);
+        let listing = &self.listings[root * self.subdirs.len() + subdir];
+        listing
+            .has(&dir, file)
+            .then(|| dir.join(file))
+            .filter(|path| path.is_file())
+    }
+
+    /// Reads every folder of the theme now.
+    fn list_all(&self) {
+        for (index, listing) in self.listings.iter().enumerate() {
+            let root = &self.roots[index / self.subdirs.len()];
+            listing.read(&root.join(&self.subdirs[index % self.subdirs.len()].path));
+        }
+    }
+}
+
+/// The names of the files in one folder, read once: a lookup then tests a
+/// few hashes instead of asking the file system for every folder of every
+/// theme, which took 10 ms for an icon no theme has. Hashes keep it small;
+/// a hit is still checked with one `is_file`. Like the found icons, it
+/// stays until [`forget`].
+#[derive(Debug, Default)]
+struct Listing(OnceLock<Option<HashSet<u64>>>);
+
+impl Listing {
+    fn read(&self, dir: &Path) -> Option<&HashSet<u64>> {
+        self.0
+            .get_or_init(|| {
+                let entries = std::fs::read_dir(dir).ok()?;
+                Some(
+                    entries
+                        .filter_map(Result::ok)
+                        .map(|entry| name_hash(entry.file_name().as_encoded_bytes()))
+                        .collect(),
+                )
+            })
+            .as_ref()
+    }
+
+    fn has(&self, dir: &Path, file: &str) -> bool {
+        self.read(dir)
+            .is_some_and(|names| names.contains(&name_hash(file.as_bytes())))
+    }
+}
+
+fn name_hash(name: &[u8]) -> u64 {
+    use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(name)
 }
 
 /// Reads a theme's `index.theme`.
@@ -257,7 +334,7 @@ fn parse_theme(text: &str) -> (Vec<String>, Vec<Subdir>) {
     (inherits, subdirs)
 }
 
-fn load_theme(name: &str) -> Option<Theme> {
+fn load_theme(name: &str) -> Option<Arc<Theme>> {
     if let Some(theme) = cache()
         .lock()
         .ok()
@@ -275,11 +352,7 @@ fn load_theme(name: &str) -> Option<Theme> {
         .find_map(|root| std::fs::read_to_string(root.join("index.theme")).ok());
     let theme = index.map(|text| {
         let (inherits, subdirs) = parse_theme(&text);
-        Theme {
-            roots,
-            inherits,
-            subdirs,
-        }
+        Arc::new(Theme::new(roots, inherits, subdirs))
     });
     if let Ok(mut c) = cache().lock() {
         c.themes.insert(name.to_owned(), theme.clone());
@@ -314,30 +387,30 @@ fn chain() -> Vec<String> {
 }
 
 fn find_in(theme: &Theme, name: &str, size: u32) -> Option<PathBuf> {
-    let file = |root: &Path, subdir: &Subdir| {
-        EXTENSIONS.iter().find_map(|ext| {
-            let path = root.join(&subdir.path).join(format!("{name}.{ext}"));
-            path.is_file().then_some(path)
-        })
-    };
+    let files: Vec<String> = EXTENSIONS
+        .iter()
+        .map(|ext| format!("{name}.{ext}"))
+        .collect();
+    let file =
+        |root: usize, subdir: usize| files.iter().find_map(|file| theme.file(root, subdir, file));
     // An exact fit first, then the closest size.
-    for subdir in theme.subdirs.iter().filter(|s| s.scale == 1) {
-        if subdir.matches(size) {
-            for root in &theme.roots {
-                if let Some(path) = file(root, subdir) {
+    for (index, subdir) in theme.subdirs.iter().enumerate() {
+        if subdir.scale == 1 && subdir.matches(size) {
+            for root in 0..theme.roots.len() {
+                if let Some(path) = file(root, index) {
                     return Some(path);
                 }
             }
         }
     }
     let mut best: Option<(u32, PathBuf)> = None;
-    for subdir in &theme.subdirs {
+    for (index, subdir) in theme.subdirs.iter().enumerate() {
         let distance = subdir.distance(size * subdir.scale.max(1));
         if best.as_ref().is_some_and(|(d, _)| *d <= distance) {
             continue;
         }
-        for root in &theme.roots {
-            if let Some(path) = file(root, subdir) {
+        for root in 0..theme.roots.len() {
+            if let Some(path) = file(root, index) {
                 best = Some((distance, path));
                 break;
             }
@@ -355,15 +428,45 @@ fn lookup(name: &str, size: u32) -> Option<PathBuf> {
         }
     }
     // Icons outside any theme.
-    let mut loose: Vec<PathBuf> = base_dirs();
-    loose.push(PathBuf::from("/usr/share/pixmaps"));
-    loose.extend(data_dirs().into_iter().map(|dir| dir.join("pixmaps")));
-    loose.into_iter().find_map(|dir| {
+    loose_dirs().into_iter().find_map(|(dir, listing)| {
         EXTENSIONS.iter().find_map(|ext| {
-            let path = dir.join(format!("{name}.{ext}"));
-            path.is_file().then_some(path)
+            let file = format!("{name}.{ext}");
+            listing
+                .has(&dir, &file)
+                .then(|| dir.join(&file))
+                .filter(|path| path.is_file())
         })
     })
+}
+
+/// The folders of icons outside any theme, with what they hold.
+fn loose_dirs() -> Vec<(PathBuf, Arc<Listing>)> {
+    let mut dirs: Vec<PathBuf> = base_dirs();
+    dirs.push(PathBuf::from("/usr/share/pixmaps"));
+    dirs.extend(data_dirs().into_iter().map(|dir| dir.join("pixmaps")));
+    let Ok(mut c) = cache().lock() else {
+        return Vec::new();
+    };
+    dirs.into_iter()
+        .map(|dir| {
+            let listing = c.loose.entry(dir.clone()).or_default().clone();
+            (dir, listing)
+        })
+        .collect()
+}
+
+/// Reads the icon themes and the folders they have, so the first [`path`]
+/// calls don't. Slow (tens of ms with a big theme): call it off the main
+/// thread, after startup.
+pub fn warm() {
+    for name in chain() {
+        if let Some(theme) = load_theme(&name) {
+            theme.list_all();
+        }
+    }
+    for (dir, listing) in loose_dirs() {
+        listing.read(&dir);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -538,7 +641,10 @@ pub fn parse_desktop_entry(id: &str, path: &Path, text: &str) -> Option<DesktopE
         working_dir: get("Path"),
         terminal: flag("Terminal"),
         no_display: flag("NoDisplay"),
-        keywords: values.get("Keywords").map(|v| split_list(v)).unwrap_or_default(),
+        keywords: values
+            .get("Keywords")
+            .map(|v| split_list(v))
+            .unwrap_or_default(),
         categories: values
             .get("Categories")
             .map(|v| split_list(v))
@@ -627,12 +733,11 @@ mod tests {
         .unwrap();
         std::fs::write(theme_dir.join("48x48/apps/demo.png"), b"png").unwrap();
         std::fs::write(theme_dir.join("scalable/apps/vector.svg"), b"<svg/>").unwrap();
-        let theme = Theme {
-            roots: vec![theme_dir.clone()],
-            inherits: vec![],
-            subdirs: parse_theme(&std::fs::read_to_string(theme_dir.join("index.theme")).unwrap())
-                .1,
-        };
+        let theme = Theme::new(
+            vec![theme_dir.clone()],
+            vec![],
+            parse_theme(&std::fs::read_to_string(theme_dir.join("index.theme")).unwrap()).1,
+        );
         assert_eq!(
             find_in(&theme, "demo", 48),
             Some(theme_dir.join("48x48/apps/demo.png"))
