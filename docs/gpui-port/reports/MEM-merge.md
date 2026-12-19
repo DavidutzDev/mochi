@@ -206,7 +206,7 @@ pages, so it isn't PSS. mochi-ui used 2 ticks in 10 s.
 The goal was 110 to 130 MB of PSS on the user's Hyprland, flat when panels
 open and close. On headless Sway, idle went from 159-176 MB to 98-109 MB. A
 session with every module, after five or twelve rounds of panels, is at
-128 MB. Hyprland measured about 30 to 40 MB higher than headless before the
+128 MB. Hyprland measured 30 to 55 MB higher than headless before the
 merge. That gap comes from real outputs, the wallpaper, portal connections
 and a live bus, and none of these units touched it. So Hyprland should land
 around 130 to 160 MB at idle. I can't check that here: the rules keep me off
