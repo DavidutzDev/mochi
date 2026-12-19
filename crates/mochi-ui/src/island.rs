@@ -13,8 +13,8 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
+    AnyElement, App, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
+    RetainAllImageCache, SharedString, Styled as _, Window, div, image_cache,
 };
 use mochi_ui_kit::daemon::{Activity, EventKind};
 use mochi_ui_kit::{
@@ -34,6 +34,10 @@ struct Loader {
 struct Loaded {
     view: AnyMochiView,
     measure: Measure,
+    /// The images the view draws (app icons, pictures), decoded for it
+    /// alone: they leave memory and the GPU atlas with the view, instead of
+    /// staying in GPUI's app-wide asset cache for the life of the process.
+    images: Entity<RetainAllImageCache>,
 }
 
 /// The island's state. See the module docs.
@@ -157,12 +161,14 @@ impl Island {
             window: self.info.clone(),
         };
         let view = crate::build_view(&next.module, &next.view, &next.payload, init, window, cx);
+        let images = RetainAllImageCache::new(cx);
         let theme = cx.theme();
         let now = Instant::now();
         let back = 1 - self.front;
         self.loaders[back].content = Some(Loaded {
             view,
             measure: Measure::default(),
+            images,
         });
         self.loaders[back].opacity.set_after(
             1.,
@@ -284,7 +290,11 @@ impl Island {
                         .justify_center()
                         .opacity(loader.opacity.value(now))
                         .child(measured(
-                            div().flex_none().child(loaded.view.clone()),
+                            // In place of the plain `div().flex_none()` around
+                            // the view: the same style, so the same layout.
+                            image_cache(loaded.images.clone())
+                                .flex_none()
+                                .child(loaded.view.clone()),
                             &loaded.measure,
                         ))
                         .into_any_element(),
