@@ -292,7 +292,18 @@ impl IslandWindow {
                 // start instead of half of it passing out of sight.
                 self.moving = true;
                 self.lingering = false;
-                window.on_next_frame(|_, _| {});
+                // The compositor asks for a frame once the surface shows on
+                // the new layer (`frameSwapped` in QML). The callback runs
+                // before that frame draws, so the island starts moving in it.
+                let this = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        if this.moving {
+                            this.moving = false;
+                            cx.notify();
+                        }
+                    });
+                });
                 self.after(STALLED, cx, |this, _| {
                     if this.moving {
                         log::debug!("no frame on the overlay layer yet; showing anyway");
@@ -954,6 +965,8 @@ impl IslandWindow {
             || self.island_merged.running(now);
         if running {
             window.request_animation_frame();
+        } else {
+            mochi_ui_kit::perf::end_burst(window.window_handle().window_id());
         }
 
         // The drawing, back to front.
@@ -1255,6 +1268,10 @@ pub(crate) fn open(
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
+        mochi_ui_kit::perf::watch_first_frame(
+            window.window_handle().window_id(),
+            format!("the island on {output}"),
+        );
         window.set_input_region(Some(&[]));
         cx.new(|cx| IslandWindow::new(output, window, cx))
     })

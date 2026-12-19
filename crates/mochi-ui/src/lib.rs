@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::time::Duration;
 
 use clap::Parser;
 use mochi_ui_kit::Registry;
@@ -109,6 +110,7 @@ pub fn run_with(
     args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     extra: impl FnOnce(&mut Registry),
 ) -> ExitCode {
+    mochi_ui_kit::perf::start();
     // SAFETY: `run` is what `main` calls first; no other thread exists yet.
     unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
     // SAFETY: the same.
@@ -132,8 +134,13 @@ pub fn run_with(
     for line in drivers {
         log::info!("{line}");
     }
+    if args.coverage.is_none() && !args.schema {
+        // The drivers load meanwhile, instead of in the first window.
+        gpui_platform_linux::prewarm_gpu();
+    }
+    mochi_ui_kit::perf!("{:.0} ms after exec", since_exec_ms());
 
-    let mut registry = registry();
+    let mut registry = mochi_ui_kit::perf::time("registry", Duration::ZERO, registry);
     let builtin = registry.names();
     extra(&mut registry);
     // A plugin's native views come before its own .json files, which stand
@@ -159,18 +166,26 @@ pub fn run_with(
     if let Some(dir) = &options.shell_dir {
         mochi_ui_kit::declarative::install(&mut registry, dir.clone());
     }
-    gpui_platform::application().run(move |cx| {
-        mochi_ui_kit::theme::init(options.shell_dir.as_deref(), cx);
+    let application =
+        mochi_ui_kit::perf::time("platform", Duration::ZERO, gpui_platform::application);
+    application.run(move |cx| {
+        mochi_ui_kit::perf!("app running");
+        mochi_ui_kit::perf::time("theme and fonts", Duration::ZERO, || {
+            mochi_ui_kit::theme::init(options.shell_dir.as_deref(), cx)
+        });
         // `img` with an https:// source, like a player's cover.
         cx.set_http_client(http::CurlClient::new());
-        mochi_ui_kit::outputs::init(cx);
+        mochi_ui_kit::perf::time("outputs", Duration::ZERO, || {
+            mochi_ui_kit::outputs::init(cx)
+        });
         mochi_ui_kit::daemon::connect(options.socket.as_deref(), cx);
         log_daemon(cx);
         cx.set_global(Views(Rc::new(registry)));
         if lock_face {
             lock_face::start(cx);
         } else {
-            shell::start(&options, cx);
+            mochi_ui_kit::perf::time("shell start", Duration::ZERO, || shell::start(&options, cx));
+            warm(cx);
         }
     });
     ExitCode::SUCCESS
@@ -223,4 +238,40 @@ fn init_logging() {
         .without_time()
         .with_target(false)
         .try_init();
+}
+
+/// How long the process has run, from `/proc/self/stat` (in clock ticks,
+/// 10 ms), for `MOCHI_UI_PERF`'s first line. -1 when unknown.
+fn since_exec_ms() -> f64 {
+    let read = || -> Option<f64> {
+        let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+        // The fields after the command name, which may hold spaces.
+        let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+        // Field 22, `starttime`, is the 20th after the name.
+        let start: f64 = fields.get(19)?.parse().ok()?;
+        let uptime: f64 = std::fs::read_to_string("/proc/uptime")
+            .ok()?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()?;
+        // /proc counts in USER_HZ, which is 100 on Linux.
+        Some((uptime - start / 100.) * 1000.)
+    };
+    read().unwrap_or(-1.)
+}
+
+/// Does off the main thread what the first open of a panel would otherwise
+/// do on it, like QML's `Preloader.qml`: reading the icon themes' folders,
+/// which took 10 ms per icon name that no theme has.
+fn warm(cx: &mut gpui::App) {
+    cx.background_executor()
+        .spawn(async {
+            mochi_ui_kit::perf::time(
+                "icon themes read",
+                Duration::ZERO,
+                mochi_ui_kit::icons::warm,
+            );
+        })
+        .detach();
 }

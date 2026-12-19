@@ -6,9 +6,9 @@
 outside this workspace that pulls `mochi-ui` (the plugin UI host, a plugin
 author's crate) has to repeat those `[patch]` entries.
 
-Every change is small. All but patch 9 add methods only: no existing behavior
-changes unless a new method is called. Search for `Mochi` in `vendor/` to find
-them.
+Every change is small. All but patches 9, 12 and 13 add methods only: no
+existing behavior changes unless a new method is called. 12 only rewords an
+error. Search for `Mochi` in `vendor/` to find them.
 
 ## Rust 1.99 toolchain
 
@@ -84,6 +84,30 @@ Drop these patches once the toolchain has both.
     (`crates/mochi-ui/src/process.rs`). Checked by the thread names of a
     running mochi-ui: `Worker-0` to `Worker-3`
     (`docs/gpui-port/reports/MEM-THREADS.md`).
+
+## Startup and lag (docs/gpui-port/reports/PERF-OPEN.md)
+
+11. **`gpui::set_frame_timing_hook(fn(WindowId, Duration, Duration))`.**
+    `gpui/src/window.rs`. After each frame a window draws, the hook gets the
+    time `Window::draw` took and the time `present` took. Nothing is timed
+    until a hook is set. mochi-ui sets one only with `MOCHI_UI_PERF=1`
+    (`crates/mochi-ui-kit/src/perf.rs`).
+12. **Image errors name the file.** `gpui/src/elements/img.rs`,
+    `read_local_image`: a failed `metadata` or `open` keeps its error kind
+    and gets the path in its message, so `Failed to load asset` says which
+    file is missing.
+13. **`gpui_renderer_wgpu`: one set of pipelines per device.** This changes
+    existing behavior. Upstream builds the bind group layouts and the nine
+    render pipelines again for every window, which parses and compiles the
+    WGSL shaders each time: the shell opens six windows on two monitors.
+    `WgpuContext` now keeps them (`SharedPipelines`, by surface format and
+    alpha mode), and `WgpuRendererCore::new` reuses them. They go away with
+    the context on a device recovery. `rebuild_pipelines` is unchanged.
+14. **`gpui_renderer_wgpu::prewarm_vulkan()` and
+    `gpui_platform_linux::prewarm_gpu()`.** A thread creates a Vulkan-only
+    wgpu instance, lists its adapters and drops them, so the driver's
+    libraries are loaded by the time the first window makes its renderer.
+    mochi-ui calls it right after `gpu_drivers::limit`.
 
 ## How they were tested
 

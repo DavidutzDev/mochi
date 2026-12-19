@@ -122,17 +122,43 @@ impl Island {
 
     fn present(&mut self, next: Option<Activity>, window: &mut Window, cx: &mut App) {
         let previous = self.activity.take();
+        let since = cx.daemon().presented_at().unwrap_or_else(Instant::now);
         let Some(next) = next else {
             self.leave(previous.as_ref(), None, cx);
+            if mochi_ui_kit::perf::enabled() {
+                let window_id = window.window_handle().window_id();
+                mochi_ui_kit::perf::begin_burst(
+                    window_id,
+                    format!("{} closes", self.output),
+                    since,
+                );
+            }
             return;
         };
         let front = &self.loaders[self.front];
         let continues = previous
             .as_ref()
             .is_some_and(|previous| continues(previous, &next));
-        match (&front.content, continues) {
-            (Some(loaded), true) => loaded.view.set_payload(&next.payload, window, cx),
-            _ => self.load(&next, window, cx),
+        let started = Instant::now();
+        let how = match (&front.content, continues) {
+            (Some(loaded), true) => {
+                loaded.view.set_payload(&next.payload, window, cx);
+                "new payload"
+            }
+            _ => {
+                self.load(&next, window, cx);
+                "built"
+            }
+        };
+        if mochi_ui_kit::perf::enabled() {
+            let label = format!(
+                "{} {}/{} ({how} in {:.2} ms)",
+                self.output,
+                next.module,
+                next.view,
+                mochi_ui_kit::perf::ms(started.elapsed())
+            );
+            mochi_ui_kit::perf::begin_burst(window.window_handle().window_id(), label, since);
         }
         self.activity = Some(next.clone());
         // The daemon ignores events for activities that are gone, so a new

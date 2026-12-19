@@ -174,6 +174,10 @@ pub(crate) fn open(
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
+        mochi_ui_kit::perf::watch_first_frame(
+            window.window_handle().window_id(),
+            format!("the desktop on {output}"),
+        );
         window.set_input_region(Some(&[]));
         cx.new(|cx| DesktopWindow::new(output, cx))
     })

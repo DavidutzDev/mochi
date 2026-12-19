@@ -29,7 +29,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString, Subscription,
@@ -379,8 +379,32 @@ fn error_code(code: mochi_protocol::ErrorCode) -> String {
 #[derive(Debug)]
 enum LinkEvent {
     Connected,
-    Line(Incoming),
+    Line(Incoming, Arrival),
     Disconnected,
+}
+
+/// When a line came in, for `MOCHI_UI_PERF`.
+#[derive(Debug, Clone, Copy)]
+struct Arrival {
+    at: Instant,
+    parse: Duration,
+    bytes: usize,
+}
+
+/// A message's type and, for a state, its module: what `MOCHI_UI_PERF`
+/// logs.
+fn message_kind(message: &DaemonMessage) -> String {
+    match message {
+        DaemonMessage::State { module, .. } => format!("state {module}"),
+        DaemonMessage::Live { module, .. } => format!("live {module}"),
+        DaemonMessage::Present { output, .. } => {
+            format!("present {}", output.as_deref().unwrap_or("*"))
+        }
+        other => serde_json::to_value(other)
+            .ok()
+            .and_then(|value| value.get("type")?.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "message".into()),
+    }
 }
 
 /// The write side of the connection, shared with the reader thread.
@@ -482,10 +506,17 @@ fn serve(stream: UnixStream, link: &Link, events: &async_channel::Sender<LinkEve
                 break true;
             }
             Ok(_) => {
+                let at = Instant::now();
                 let text = String::from_utf8_lossy(&line);
                 log::trace!("< {}", text.trim_end());
+                let parsed = parse_line(&text);
+                let arrival = Arrival {
+                    at,
+                    parse: at.elapsed(),
+                    bytes: line.len(),
+                };
                 if events
-                    .send_blocking(LinkEvent::Line(parse_line(&text)))
+                    .send_blocking(LinkEvent::Line(parsed, arrival))
                     .is_err()
                 {
                     break false;
@@ -558,6 +589,8 @@ pub struct Daemon {
     state: DaemonState,
     link: Option<Arc<Link>>,
     signals: Signals,
+    /// When the last `present` message arrived on the connection's thread.
+    presented: Option<Instant>,
 }
 
 impl Global for Daemon {}
@@ -637,19 +670,36 @@ fn handle(event: LinkEvent, cx: &mut App) {
             dispatch(change, cx);
             emit(DaemonEvent::Disconnected, cx);
         }
-        LinkEvent::Line(Incoming::Message(message)) => {
+        LinkEvent::Line(Incoming::Message(message), arrival) => {
             let hello = matches!(*message, DaemonMessage::Hello { .. });
+            let kind = crate::perf::enabled().then(|| message_kind(&message));
+            let started = Instant::now();
+            if matches!(*message, DaemonMessage::Present { .. }) {
+                cx.global_mut::<Daemon>().presented = Some(arrival.at);
+            }
             let change = cx.global_mut::<Daemon>().state.apply(*message);
             dispatch(change, cx);
+            if let Some(kind) = kind {
+                let took = started.elapsed();
+                if took >= Duration::from_millis(1) || arrival.parse >= Duration::from_millis(1) {
+                    crate::perf!(
+                        "daemon {kind}: {} bytes, parsed in {:.2} ms, waited {:.2} ms, handled in {:.2} ms",
+                        arrival.bytes,
+                        crate::perf::ms(arrival.parse),
+                        crate::perf::ms(started - arrival.at - arrival.parse),
+                        crate::perf::ms(took),
+                    );
+                }
+            }
             if hello {
                 let version = cx.daemon().state.version.clone().unwrap_or_default();
                 emit(DaemonEvent::Ready { version }, cx);
             }
         }
-        LinkEvent::Line(Incoming::Unknown(kind)) => {
+        LinkEvent::Line(Incoming::Unknown(kind), _) => {
             log::warn!("unknown message type {kind}");
         }
-        LinkEvent::Line(Incoming::Malformed { line, error }) => {
+        LinkEvent::Line(Incoming::Malformed { line, error }, _) => {
             let mut shown: String = line.chars().take(200).collect();
             if shown.len() < line.len() {
                 shown.push_str("...");
@@ -745,7 +795,13 @@ impl Daemon {
         &self.state
     }
 
-    /// True once the daemon answered our hello.
+    /// When the last `present` message arrived from the daemon: for
+    /// `MOCHI_UI_PERF`, the start of what an island change costs.
+    pub fn presented_at(&self) -> Option<Instant> {
+        self.presented
+    }
+
+    /// Whether the daemon answered hello.
     pub fn ready(&self) -> bool {
         self.state.ready
     }

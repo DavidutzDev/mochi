@@ -6,6 +6,7 @@
 //! windows of a new monitor and closing those of one that went away.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, Global, SharedString, Subscription, WindowHandle};
 use mochi_protocol::{Anchor, Mode};
@@ -164,10 +165,15 @@ fn open_monitor(name: SharedString, cx: &mut App) {
         return;
     };
     log::info!("opening the island on {name}");
-    let island = island_window::open(name.clone(), display.id(), display.bounds(), cx);
+    let island = mochi_ui_kit::perf::time("opening the island window", Duration::ZERO, || {
+        island_window::open(name.clone(), display.id(), display.bounds(), cx)
+    });
     let (zone, at_bottom) = reserve_for(cx);
     let width = f32::from(display.bounds().size.width);
-    let reserve = edge_reserve::open(display.id(), width, at_bottom, zone, cx);
+    let reserve =
+        mochi_ui_kit::perf::time("opening the edge reserve window", Duration::ZERO, || {
+            edge_reserve::open(display.id(), width, at_bottom, zone, cx)
+        });
     cx.spawn(async move |cx| {
         let island = island.await;
         let reserve = reserve.await;
@@ -208,7 +214,9 @@ fn open_desktop(name: SharedString, cx: &mut App) {
     if let Some(monitor) = cx.global_mut::<Shell>().monitors.get_mut(&name) {
         monitor.desktop_wanted = true;
     }
-    let task = desktop_window::open(name.clone(), display.id(), display.bounds(), cx);
+    let task = mochi_ui_kit::perf::time("opening the desktop window", Duration::ZERO, || {
+        desktop_window::open(name.clone(), display.id(), display.bounds(), cx)
+    });
     cx.spawn(async move |cx| match task.await {
         Ok(handle) => cx.update(
             |cx| match cx.global_mut::<Shell>().monitors.get_mut(&name) {

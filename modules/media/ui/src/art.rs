@@ -10,8 +10,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, EntityId, ImageSource, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
-    Size, Styled as _, StyledImage as _, Window, canvas, div, img, prelude::FluentBuilder as _,
-    px,
+    Size, Styled as _, StyledImage as _, Window, canvas, div, img, prelude::FluentBuilder as _, px,
 };
 use mochi_ui_kit::ActiveTheme as _;
 use mochi_ui_kit::symbol::symbol;
@@ -38,6 +37,17 @@ impl Art {
         self.radius = Some(radius);
         self
     }
+}
+
+/// [`source`], without a local file that isn't there: players like Firefox
+/// delete a cover file and keep naming it. The note shows then, as it would
+/// after the image failed, without an error in the log for every view that
+/// draws the cover.
+pub(crate) fn cover(url: &str) -> Option<ImageSource> {
+    source(url).filter(|source| match source {
+        ImageSource::Resource(gpui::Resource::Path(path)) => path.is_file(),
+        _ => true,
+    })
 }
 
 /// What an MPRIS `artUrl` names: a local file for `file://` URLs, with
@@ -82,10 +92,7 @@ impl RenderOnce for Art {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let size = self.size.max(0.);
-        let radius = self
-            .radius
-            .unwrap_or((size / 5.).round())
-            .min(size / 2.);
+        let radius = self.radius.unwrap_or((size / 5.).round()).min(size / 2.);
         let (muted, note_size) = (t.muted, size * 0.5);
         let note = move || {
             div()
@@ -95,7 +102,7 @@ impl RenderOnce for Art {
                 .justify_center()
                 .child(symbol("note").size(note_size).color(muted))
         };
-        let cover = source(&self.source);
+        let cover = cover(&self.source);
         div()
             .flex_none()
             .size(px(size))
@@ -159,6 +166,8 @@ mod tests {
             source("https://example.com/a.jpg"),
             Some(ImageSource::Resource(gpui::Resource::Uri(_)))
         ));
+        assert!(cover("file:///nonexistent/mochi-cover.png").is_none());
+        assert!(cover("https://example.com/a.jpg").is_some());
         assert_eq!(unescape("/a%2"), "/a%2");
         assert_eq!(unescape("/%C3%A9t%C3%A9"), "/été");
     }

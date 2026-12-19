@@ -678,8 +678,11 @@ fn read_local_image(path: &Path, max_bytes: u64) -> Result<Vec<u8>, ImageCacheEr
         )
     };
 
+    // Mochi: the error names the file, so the log says which image is missing.
+    let named =
+        |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
     // Opening a named pipe can block forever, so check the file type first.
-    let metadata = fs::metadata(path)?;
+    let metadata = fs::metadata(path).map_err(named)?;
     if !metadata.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -692,7 +695,7 @@ fn read_local_image(path: &Path, max_bytes: u64) -> Result<Vec<u8>, ImageCacheEr
     }
 
     // The file can grow after the metadata check, so cap the read too.
-    let file = fs::File::open(path)?;
+    let file = fs::File::open(path).map_err(named)?;
     let bytes = read_at_most(file, max_bytes, metadata.len() as usize)?.ok_or_else(too_large)?;
     Ok(bytes)
 }
