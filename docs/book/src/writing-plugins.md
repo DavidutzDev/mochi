@@ -6,15 +6,16 @@ A plugin is a directory, usually a git repository, with a manifest, views and a 
 my-plugin/
   mochi-plugin.toml     what it is, what it runs, what it offers
   settings.toml         its commented [module.<id>] section, for users
-  qml/                  its views
+  views/                its views, as .json files
   src/, Cargo.toml      the backend's source, for a Rust backend
+  ui/                   native GPUI views, for a Rust plugin that wants them
 ```
 
 The repository has example plugins to copy:
 
 | Example | Shows |
 |---|---|
-| `examples/plugins/pomodoro` | A Rust backend: a countdown bubble updated every second, island notices, actions with arguments, a control center card with buttons, watching the media module's state |
+| `examples/plugins/pomodoro` | Native views in `ui/` with `.json` views as their stand-ins. A Rust backend: a countdown bubble updated every second, island notices, actions with arguments, a control center card with buttons, watching the media module's state |
 | `examples/plugins/meteo` | A Rust backend fetching from the web on a timer, settings with a place and units, a control center card and a forecast view. Mochi has a [weather module](modules/weather.md) of its own; this is the same idea as a plugin |
 | `examples/plugins/emoji` | A Rust backend that is a [launcher provider](launcher-providers.md): an emoji picker with no views |
 | `examples/python/hello` | A Python backend with a small SDK of its own: see [Making an SDK](custom-sdks.md) |
@@ -31,7 +32,7 @@ source = "path:~/code/mochi-pomodoro"
 mochi plugins install pomodoro   # builds it; mochid reloads
 ```
 
-Views hot-reload as you save them. After rebuilding the backend, `mochi reload` restarts it: mochid restarts a plugin whose manifest or backend changed.
+A `.json` view saved under `mochid --dev` shows the next time the view is built. After rebuilding the backend, `mochi reload` restarts it: mochid restarts a plugin whose manifest or backend changed.
 
 ## The manifest
 
@@ -52,13 +53,19 @@ A plugin with a backend adds `[backend]` with the program and the command that b
 
 ## Views
 
-Views are QML files in the views directory, loaded the same way as a builtin module's: see [Writing views](views.md). An activity or bubble names a view by its file name without `.qml`, and a view gets the `payload` property. `import qs.island` gives the theme, `Daemon` and the controls. A view reads its plugin's state with `Daemon.state("<id>")` and runs its actions with `Daemon.command("<id>", "<action>", [args])`.
+Every plugin can ship declarative views: one `.json` file per view in `views/`, a tree of the kit's controls with properties bound to the payload. `mochi-ui` draws them with the same controls and theme as the builtin views, whatever language the backend is in. [Declarative views](declarative-views.md) has the format.
 
-A control center card or page gets the plugin's published state as its `payload`, and a card can set `hidden: true` to step aside. The control center draws the card's frame and title, so the view only draws what goes inside, filling the width it's given.
+A Rust plugin can also draw its views natively, with GPUI and the kit Mochi's own views use, in a crate `mochi plugins install` compiles into the user's `mochi-ui`. Keep a `.json` file for each native view: it shows wherever the native one isn't built in, like with a release archive. See [Native views](native-views.md).
+
+An activity or bubble names a view by its file name without `.json`, or by the name its native crate registers, and a view gets the activity's payload. A view reads its plugin's state with `state('<id>')` (in Rust, `cx.daemon().state("<id>")`) and runs its actions with a `command` action (`cx.daemon().command("<id>", "<action>", [args])`).
+
+Views written in QML for Quickshell, in `qml/`, don't draw in `mochi-ui`. `mochi plugins list` says so for each such plugin. Port each file to a `.json` view in `views/`, like the examples did.
+
+A control center card or page gets the plugin's published state as its payload. The control center draws the card's frame and title, so the view only draws what goes inside, filling the width it's given. A `.json` card steps aside through the file's `hidden` key, a native one through `MochiView::hidden`.
 
 ### Replacing builtin views
 
-`overrides = ["idle/Pill"]` puts the plugin's `qml/overrides/idle/Pill.qml` in place of the idle module's `Pill.qml`, while both modules are enabled. The file sits in the idle module's directory, so it can use that module's other files and gets the same payload as the view it replaces. Without the plugin, the builtin view is back. An override that fails to load, with a QML error for example, gives way to the builtin view, and `mochid`'s log has the error. When two plugins replace the same view, the one whose id sorts first wins.
+`overrides = ["idle/Pill"]` puts the plugin's `views/overrides/idle/Pill.json` in place of the idle module's `Pill` view, while both modules are enabled. It gets the same payload as the view it replaces. Without the plugin, the builtin view is back; mochid restarts the interface when an override comes or goes. An override that fails to load, with a misspelled property for example, gives way to the builtin view, and `mochid`'s log has the error. A Rust plugin can replace a view natively instead, see [Native views](native-views.md#replacing-builtin-views). When two plugins replace the same view, the one whose id sorts first wins.
 
 ## The backend in Rust
 
