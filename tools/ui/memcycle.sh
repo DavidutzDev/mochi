@@ -28,6 +28,11 @@
 #             (needs wl-copy), so the clipboard picker has a picture to show
 #   UI        the UI program for mochid's --ui (default: the release mochi-ui),
 #             such as a wrapper that runs it under heaptrack
+#   BIN       a directory with mochid, mochi and mochi-ui to run instead of
+#             target/release, such as result/bin of `nix build .#mochi`.
+#             mochid then runs as the package would: PATH is
+#             /run/current-system/sw/bin, with no LD_LIBRARY_PATH or
+#             MOCHI_FONTS from the dev shell.
 # XDG_DATA_DIRS passes through, so the launcher lists the installed apps
 # with their icons, as on a real desktop. Both D-Bus addresses are dead, so
 # no module reaches the real system bus (NetworkManager, BlueZ, logind).
@@ -38,7 +43,7 @@ need_dev_shell "$@"
 name=${1:-}
 cycles=${2:-5}
 dir=$(session_dir "$name")
-release=$ROOT/target/release
+release=${BIN:-$ROOT/target/release}
 open_s=${OPEN_S:-2}
 settle_s=${SETTLE_S:-3}
 steps=${STEPS:-control-center settings launcher emoji clipboard weather performance}
@@ -56,12 +61,19 @@ if [ -f "$dir/mochid.pid" ] && pid_is "$(cat "$dir/mochid.pid")" mochid; then
     die "session $name already runs a mochid ($(cat "$dir/mochid.pid")); use another name or stop it"
 fi
 
+# A package finds its libraries through RUNPATH and its fonts in share/.
+if [ -n "${BIN:-}" ]; then
+    run_path=/run/current-system/sw/bin run_ld= run_fonts=
+else
+    run_path=$PATH run_ld=${LD_LIBRARY_PATH:-} run_fonts=${MOCHI_FONTS:-}
+fi
+
 modules=()
 [ -n "${MODULES:-}" ] && modules=(--modules "$MODULES")
 
 env -i \
-    PATH="$PATH" HOME="$HOME" LANG="${LANG:-C.UTF-8}" \
-    LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" MOCHI_FONTS="${MOCHI_FONTS:-}" \
+    PATH="$run_path" HOME="$HOME" LANG="${LANG:-C.UTF-8}" \
+    ${run_ld:+LD_LIBRARY_PATH="$run_ld"} ${run_fonts:+MOCHI_FONTS="$run_fonts"} \
     RUST_LOG="${RUST_LOG:-info}" ${MOCHI_UI_TRACE:+MOCHI_UI_TRACE="$MOCHI_UI_TRACE"} \
     XDG_DATA_DIRS="${XDG_DATA_DIRS:-}" \
     XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" SWAYSOCK="$SWAYSOCK" \
