@@ -176,8 +176,9 @@ fn print_schema() {
     );
 }
 
-/// Log what the daemon says: the session at info, the island and bubbles at
-/// debug (`RUST_LOG=debug`).
+/// Log what the daemon says: its hello at info; the session, the island and
+/// bubbles at debug (`RUST_LOG=debug`), since the session changes with almost
+/// every message.
 fn log_daemon(cx: &mut gpui::App) {
     use mochi_ui_kit::daemon::{Daemon, DaemonEvent, DaemonExt as _};
     Daemon::subscribe(cx, |event, _| {
@@ -186,7 +187,7 @@ fn log_daemon(cx: &mut gpui::App) {
         }
     })
     .detach();
-    Daemon::observe_session(cx, |cx| log::info!("daemon: {}", cx.daemon().summary())).detach();
+    Daemon::observe_session(cx, |cx| log::debug!("daemon: {}", cx.daemon().summary())).detach();
     Daemon::observe_activity("", cx, |cx| {
         log::debug!("daemon: {}", cx.daemon().summary())
     })
