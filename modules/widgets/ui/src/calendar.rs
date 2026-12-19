@@ -245,62 +245,68 @@ fn body(shown: Shown, width: f32, height: f32, entity: Entity<Calendar>, t: &The
             )
     });
     let side = s.cell_width.min(s.cell_height) * 0.9;
-    let cells = days.iter().map(|day| {
-        // On the strip, every day is this week's.
-        let in_month = week || day.month() == shown.month();
-        let is_today = *day == today;
-        let color = if is_today {
-            t.on_accent
-        } else if in_month {
-            t.foreground
-        } else {
-            t.muted
-        };
-        div()
-            .flex_none()
-            .relative()
-            .w(px(s.cell_width))
-            .h(px(s.cell_height))
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(is_today, |cell| {
-                cell.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            expressive_shape(ShapeKind::Pentagon)
-                                .size(side.max(0.))
-                                .color(t.accent),
-                        ),
+    let cells: Vec<gpui::Div> = days
+        .iter()
+        .map(|day| {
+            // On the strip, every day is this week's.
+            let in_month = week || day.month() == shown.month();
+            let is_today = *day == today;
+            let color = if is_today {
+                t.on_accent
+            } else if in_month {
+                t.foreground
+            } else {
+                t.muted
+            };
+            div()
+                .flex_none()
+                .relative()
+                .w(px(s.cell_width))
+                .h(px(s.cell_height))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(is_today, |cell| {
+                    cell.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                expressive_shape(ShapeKind::Pentagon)
+                                    .size(side.max(0.))
+                                    .color(t.accent),
+                            ),
+                    )
+                })
+                .child(
+                    t.text(day.day().to_string())
+                        .text_size(px(s.text))
+                        .text_color(color)
+                        .font_features(tabular())
+                        .font_weight(if is_today {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .when(!(in_month || is_today), |text| text.opacity(0.5)),
                 )
-            })
-            .child(
-                t.text(day.day().to_string())
-                    .text_size(px(s.text))
-                    .text_color(color)
-                    .font_features(tabular())
-                    .font_weight(if is_today {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .when(!(in_month || is_today), |text| text.opacity(0.5)),
-            )
-    });
-    let grid_width = s.cell_width * 7.;
+        })
+        .collect();
+    // Seven to a row: a wrapping row would break early on rounding.
+    let mut rows = vec![div().flex().children(names)];
+    let mut cells = cells.into_iter().peekable();
+    while cells.peek().is_some() {
+        rows.push(div().flex().children(cells.by_ref().take(7)));
+    }
     let grid = div()
         .flex_none()
         .mt(t.space_small)
-        .w(px(grid_width))
         .flex()
-        .flex_wrap()
-        .children(names)
-        .children(cells);
+        .flex_col()
+        .children(rows);
     div()
         .size_full()
         .flex()
