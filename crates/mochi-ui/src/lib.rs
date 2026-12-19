@@ -22,6 +22,7 @@ mod desktop_window;
 pub mod drag;
 mod edge_reserve;
 mod frame_counter;
+mod heap;
 pub mod http;
 mod island;
 mod island_window;
@@ -106,6 +107,7 @@ pub fn run_with(
 ) -> ExitCode {
     // SAFETY: `run` is what `main` calls first; no other thread exists yet.
     unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
+    heap::tune();
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         // --help and --version land here too, with exit code 0.

@@ -59,6 +59,9 @@ pub(crate) struct Island {
     /// The views' focus scope: Escape that no view takes closes the
     /// activity.
     pub(crate) focus: FocusHandle,
+    /// A view was dropped since the window last asked: see
+    /// [`Island::take_released`].
+    released: bool,
 }
 
 impl Island {
@@ -80,7 +83,14 @@ impl Island {
             hovered: false,
             drop_hover: false,
             focus: cx.focus_handle(),
+            released: false,
         }
+    }
+
+    /// Whether a view was dropped since the last call, so the window can
+    /// give the memory it freed back to the system.
+    pub(crate) fn take_released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 
     pub(crate) fn activity(&self) -> Option<&Activity> {
@@ -213,6 +223,7 @@ impl Island {
         let back = 1 - self.front;
         if self.loaders[back].content.is_some() && self.loaders[back].opacity.value(now) <= 0. {
             self.loaders[back].content = None;
+            self.released = true;
         }
         self.width.running()
             || self.height.running()
