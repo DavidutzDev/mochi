@@ -16,14 +16,13 @@
 // the panel's page view does. Drop this then.
 #![allow(dead_code)]
 
-
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task,
-    Window, canvas, div, px,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, Window, canvas,
+    div, px,
 };
 use mochi_ui_kit::button::{Tone, action_button};
 use mochi_ui_kit::shapes::{Outline, Stroke};
@@ -408,7 +407,11 @@ fn group(
         .flex()
         .items_center()
         .justify_between()
-        .child(div().pl(t.space_medium).child(section_label(group.title, cx)));
+        .child(
+            div()
+                .pl(t.space_medium)
+                .child(section_label(group.title, cx)),
+        );
     // The figures change: read them again.
     let header = header.when(group.title == "Running", |d| {
         let focused = refresh.is_focused(window);
@@ -431,7 +434,11 @@ fn group(
                         read(cx);
                     }
                 })
-                .child(if reading { "Reading\u{2026}" } else { "Read again" }),
+                .child(if reading {
+                    "Reading\u{2026}"
+                } else {
+                    "Read again"
+                }),
         )
     });
     let rows = group.lines.iter().map(|line| {
@@ -547,20 +554,15 @@ impl Render for About {
                     .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
             );
 
-        let mut root = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(t.space_large)
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_medium)
-                    .child(heading)
-                    .child(actions),
-            );
+        let mut root = div().w_full().flex().flex_col().gap(t.space_large).child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(t.space_medium)
+                .child(heading)
+                .child(actions),
+        );
 
         // While it's read the first time, or when it couldn't be.
         let degrees = spinner_degrees(&mut self.ticker, !known && reading, cx);
@@ -669,10 +671,20 @@ mod tests {
             ]
         );
         assert!(!groups[0].lines[2].danger, "0.3.1 is of the 0.3 series");
-        let system: Vec<&str> = groups[1].lines.iter().map(|line| line.value.as_str()).collect();
+        let system: Vec<&str> = groups[1]
+            .lines
+            .iter()
+            .map(|line| line.value.as_str())
+            .collect();
         assert_eq!(
             system,
-            ["NixOS 26.05", "Linux 7.2.9", "x86_64", "Ryzen, 16 threads", "32.0 GiB"]
+            [
+                "NixOS 26.05",
+                "Linux 7.2.9",
+                "x86_64",
+                "Ryzen, 16 threads",
+                "32.0 GiB"
+            ]
         );
         let session: Vec<(&str, &str, bool)> = groups[2]
             .lines
@@ -716,11 +728,11 @@ mod tests {
         about["status_error"] = json!("timed out");
         let session = &groups(&about)[2];
         let daemon = session.lines.last().cloned();
-        assert_eq!(
-            daemon,
-            Some(line("Daemon", "No status: timed out", true))
-        );
+        assert_eq!(daemon, Some(line("Daemon", "No status: timed out", true)));
         assert!(groups(&Value::Null).is_empty());
-        assert_eq!(build_note(&json!({ "build": "debug" })), "A debug build, from the source tree");
+        assert_eq!(
+            build_note(&json!({ "build": "debug" })),
+            "A debug build, from the source tree"
+        );
     }
 }

@@ -23,20 +23,19 @@
 // the panel's page view does. Drop this then.
 #![allow(dead_code)]
 
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Anchor, AnyView, App, AppContext as _, Bounds, Context, Div, DragMoveEvent,
+    Anchor, AnyElement, AnyView, App, AppContext as _, Bounds, Context, Div, DragMoveEvent,
     ElementId, FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     anchored, canvas, deferred, div, px,
 };
-use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::button::{Tone, icon_button};
+use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::small::look::{self, Look, Turn};
 use mochi_ui_kit::switch::switch;
 use mochi_ui_kit::symbol::symbol;
@@ -250,7 +249,15 @@ pub(crate) fn place(chips: &[Chip], id: &str, area: &str, index: usize) -> Place
 /// `setHidden`.
 pub(crate) fn set_hidden(id: &str, hide: bool) -> Placements {
     let mut placements = Placements::default();
-    placements.set(id, "show", if hide { Value::Bool(false) } else { Value::Null });
+    placements.set(
+        id,
+        "show",
+        if hide {
+            Value::Bool(false)
+        } else {
+            Value::Null
+        },
+    );
     placements
 }
 
@@ -277,7 +284,11 @@ pub(crate) fn step(chips: &[Chip], id: &str, by: i32, across_areas: bool) -> Opt
     }
     let here = AREAS.iter().position(|area| *area == chip.area)? as i32;
     let area = AREAS.get(usize::try_from(here + by).ok()?)?;
-    let index = if by < 0 { in_area(chips, area).len() } else { 0 };
+    let index = if by < 0 {
+        in_area(chips, area).len()
+    } else {
+        0
+    };
     Some(place(chips, id, area, index))
 }
 
@@ -341,7 +352,11 @@ pub(crate) fn pill_pick(chips: &[Chip], current: &Chip, value: &str) -> Option<P
         placements.set(
             &current.id,
             "group",
-            if home_group { Value::from("") } else { Value::Null },
+            if home_group {
+                Value::from("")
+            } else {
+                Value::Null
+            },
         );
         return Some(placements);
     }
@@ -376,7 +391,12 @@ pub(crate) struct Layout {
 
 /// `target`: what a point is over: the tray, the area nearest to it along
 /// the edge, or nothing when it's well above or below the edge.
-pub(crate) fn target(at: Point<Pixels>, layout: &Layout, huge: Pixels, small: Pixels) -> Option<Over> {
+pub(crate) fn target(
+    at: Point<Pixels>,
+    layout: &Layout,
+    huge: Pixels,
+    small: Pixels,
+) -> Option<Over> {
     if let Some(tray) = layout.tray
         && at.y >= tray.top()
         && at.y <= tray.bottom()
@@ -391,7 +411,9 @@ pub(crate) fn target(at: Point<Pixels>, layout: &Layout, huge: Pixels, small: Pi
         .zones
         .iter()
         .enumerate()
-        .filter_map(|(index, zone)| zone.map(|zone| (index, f32::from((at.x - zone.center().x).abs()))))
+        .filter_map(|(index, zone)| {
+            zone.map(|zone| (index, f32::from((at.x - zone.center().x).abs())))
+        })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(index, _)| Over::Zone(index))
 }
@@ -567,7 +589,10 @@ impl Bubbles {
     fn key(&mut self, id: &str, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
         let chips = Self::chips(cx);
         let across = event.keystroke.modifiers.shift;
-        let shown = chips.iter().find(|chip| chip.id == id).map(|chip| chip.shown);
+        let shown = chips
+            .iter()
+            .find(|chip| chip.id == id)
+            .map(|chip| chip.shown);
         match event.keystroke.key.as_str() {
             "left" | "right" => {
                 let by = if event.keystroke.key == "left" { -1 } else { 1 };
@@ -594,7 +619,13 @@ impl Bubbles {
     }
 
     /// A chip, round like a bubble.
-    fn chip(&mut self, chip: &Chip, area: Option<&str>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn chip(
+        &mut self,
+        chip: &Chip,
+        area: Option<&str>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme().clone();
         let focus = self.focus_of(&chip.id, cx);
         let focused = focus.is_focused(window);
@@ -691,7 +722,8 @@ impl Bubbles {
             })
             .on_drag(drag, move |drag, _, _, cx| {
                 let id = drag.id.clone();
-                this.update(cx, |bubbles, _| bubbles.dragging = Some(id)).ok();
+                this.update(cx, |bubbles, _| bubbles.dragging = Some(id))
+                    .ok();
                 let icon = drag.icon.clone();
                 cx.new(|_| Ghost { icon })
             })
@@ -722,7 +754,13 @@ impl Bubbles {
             )
     }
 
-    fn zone(&mut self, index: usize, chips: &[Chip], window: &Window, cx: &mut Context<Self>) -> Div {
+    fn zone(
+        &mut self,
+        index: usize,
+        chips: &[Chip],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let t = cx.theme().clone();
         let area = AREAS[index];
         let hosts_island = area_key(t.island_area) == area;
@@ -826,7 +864,13 @@ impl Bubbles {
     }
 
     /// The options of the chip clicked.
-    fn options(&mut self, chips: &[Chip], current: &Chip, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn options(
+        &mut self,
+        chips: &[Chip],
+        current: &Chip,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let t = cx.theme().clone();
         let id = current.id.clone();
         let close = icon_button("bubbles-close", "close")
@@ -843,8 +887,24 @@ impl Bubbles {
                 move |checked, _, cx| {
                     let placements = match key {
                         "show" => set_hidden(&id, !checked),
-                        "wide" => set_key(&id, "wide", if checked { Value::Bool(true) } else { Value::Null }),
-                        _ => set_key(&id, "merge", if checked { Value::Null } else { Value::Bool(false) }),
+                        "wide" => set_key(
+                            &id,
+                            "wide",
+                            if checked {
+                                Value::Bool(true)
+                            } else {
+                                Value::Null
+                            },
+                        ),
+                        _ => set_key(
+                            &id,
+                            "merge",
+                            if checked {
+                                Value::Null
+                            } else {
+                                Value::Bool(false)
+                            },
+                        ),
                     };
                     Self::arrange(&placements, cx);
                 },
@@ -880,7 +940,11 @@ impl Bubbles {
             .pr(t.space_medium)
             .gap(t.space_small)
             .rounded_full()
-            .bg(if pill_focused || self.menu_open { t.highlight } else { t.raised })
+            .bg(if pill_focused || self.menu_open {
+                t.highlight
+            } else {
+                t.raised
+            })
             .hover(|style| style.bg(t.highlight))
             .when(pill_focused, |d| d.border_2().border_color(t.foreground))
             .track_focus(&self.pill_focus.clone().tab_stop(true))
@@ -936,13 +1000,21 @@ impl Bubbles {
                     .trailing(close),
             )
             .child(
-                row("show", "Show", "Off keeps its bubbles from showing, wherever they are.")
-                    .trailing(switch_to("show", current.shown)),
+                row(
+                    "show",
+                    "Show",
+                    "Off keeps its bubbles from showing, wherever they are.",
+                )
+                .trailing(switch_to("show", current.shown)),
             );
         if current.has_wide {
             column = column.child(
-                row("wide", "With text", "A wider pill that says what the bubble is about.")
-                    .trailing(switch_to("wide", current.wide)),
+                row(
+                    "wide",
+                    "With text",
+                    "A wider pill that says what the bubble is about.",
+                )
+                .trailing(switch_to("wide", current.wide)),
             );
         }
         column
@@ -966,7 +1038,12 @@ impl Bubbles {
 
     /// The panel's menu of choices, under the pill button: its own pill,
     /// or any other bubble in the same area.
-    fn menu(&self, chips: &[Chip], current: &Chip, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn menu(
+        &self,
+        chips: &[Chip],
+        current: &Chip,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let t = cx.theme().clone();
         let rows: Vec<AnyElement> = pill_choices(chips, current)
             .into_iter()
@@ -977,7 +1054,11 @@ impl Bubbles {
                 div()
                     .id(("bubbles-choice", index))
                     .w_full()
-                    .h(if has_detail { px(MENU_DETAIL_ROW) } else { t.control_height })
+                    .h(if has_detail {
+                        px(MENU_DETAIL_ROW)
+                    } else {
+                        t.control_height
+                    })
                     .flex()
                     .items_center()
                     .gap(t.space_small)
@@ -1040,14 +1121,17 @@ impl Bubbles {
                                 .rounded(t.radius_field)
                                 .bg(t.raised)
                                 .occlude()
-                                .on_mouse_down_out(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                                    // A click beside the menu closes it; on the
-                                    // pill, that click is spent.
-                                    let pill = this.layout.borrow().pill;
-                                    this.swallow_click = pill.is_some_and(|pill| pill.contains(&event.position));
-                                    this.menu_open = false;
-                                    cx.notify();
-                                }))
+                                .on_mouse_down_out(cx.listener(
+                                    |this, event: &gpui::MouseDownEvent, _, cx| {
+                                        // A click beside the menu closes it; on the
+                                        // pill, that click is spent.
+                                        let pill = this.layout.borrow().pill;
+                                        this.swallow_click =
+                                            pill.is_some_and(|pill| pill.contains(&event.position));
+                                        this.menu_open = false;
+                                        cx.notify();
+                                    },
+                                ))
                                 .children(rows),
                         ),
                 )
@@ -1070,19 +1154,14 @@ impl Render for Bubbles {
             self.menu_open = false;
         }
         let layout = self.layout.clone();
-        let mut edge = div()
-            .relative()
-            .w_full()
-            .flex()
-            .gap(t.space_small)
-            .child(
-                canvas(
-                    move |bounds, _, _| layout.borrow_mut().edge = Some(bounds),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            );
+        let mut edge = div().relative().w_full().flex().gap(t.space_small).child(
+            canvas(
+                move |bounds, _, _| layout.borrow_mut().edge = Some(bounds),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        );
         for index in 0..AREAS.len() {
             let zone = self.zone(index, &chips, window, cx);
             edge = edge.child(zone);
@@ -1212,8 +1291,14 @@ mod tests {
             place(&chips, "network", "right", 9).to_json(),
             r#"{"network":{"order":0,"area":null,"show":null}}"#
         );
-        assert_eq!(set_hidden("media", true).to_json(), r#"{"media":{"show":false}}"#);
-        assert_eq!(set_hidden("media", false).to_json(), r#"{"media":{"show":null}}"#);
+        assert_eq!(
+            set_hidden("media", true).to_json(),
+            r#"{"media":{"show":false}}"#
+        );
+        assert_eq!(
+            set_hidden("media", false).to_json(),
+            r#"{"media":{"show":null}}"#
+        );
         assert_eq!(
             set_key("media", "wide", Value::Bool(true)).to_json(),
             r#"{"media":{"wide":true}}"#
@@ -1227,7 +1312,10 @@ mod tests {
         // first; left has nowhere to go.
         assert_eq!(
             step(&chips, "network", 1, false).map(|p| p.to_json()),
-            Some(r#"{"network":{"order":0,"area":"center-left","show":null},"media":{"order":1}}"#.into())
+            Some(
+                r#"{"network":{"order":0,"area":"center-left","show":null},"media":{"order":1}}"#
+                    .into()
+            )
         );
         assert_eq!(step(&chips, "network", -1, false), None);
         // Shift moves media left into the left area, at its end.
@@ -1253,10 +1341,7 @@ mod tests {
         };
         assert_eq!(pill_label(&chips, &network), "Battery");
         let choices = pill_choices(&chips, &network);
-        let choices: Vec<&str> = choices
-            .iter()
-            .map(|choice| choice.value.as_str())
-            .collect();
+        let choices: Vec<&str> = choices.iter().map(|choice| choice.value.as_str()).collect();
         assert_eq!(choices, ["", "battery"]);
         assert_eq!(
             pill_pick(&chips, &network, "").map(|p| p.to_json()),
@@ -1304,12 +1389,28 @@ mod tests {
         }
         let (huge, small) = (px(28.), px(8.));
         let at = |x: f32, y: f32| point(px(x), px(y));
-        assert_eq!(target(at(10., 210.), &layout, huge, small), Some(Over::Tray));
-        assert_eq!(target(at(260., 120.), &layout, huge, small), Some(Over::Zone(2)));
-        assert_eq!(target(at(260., 80.), &layout, huge, small), Some(Over::Zone(2)));
+        assert_eq!(
+            target(at(10., 210.), &layout, huge, small),
+            Some(Over::Tray)
+        );
+        assert_eq!(
+            target(at(260., 120.), &layout, huge, small),
+            Some(Over::Zone(2))
+        );
+        assert_eq!(
+            target(at(260., 80.), &layout, huge, small),
+            Some(Over::Zone(2))
+        );
         assert_eq!(target(at(260., 60.), &layout, huge, small), None);
-        assert_eq!(target(at(490., 185.), &layout, huge, small), Some(Over::Zone(4)));
-        let row = [bounds(0., 0., 34., 34.), bounds(38., 0., 34., 34.), bounds(0., 38., 34., 34.)];
+        assert_eq!(
+            target(at(490., 185.), &layout, huge, small),
+            Some(Over::Zone(4))
+        );
+        let row = [
+            bounds(0., 0., 34., 34.),
+            bounds(38., 0., 34., 34.),
+            bounds(0., 38., 34., 34.),
+        ];
         assert_eq!(drop_index(at(20., 17.), &row), 1);
         assert_eq!(drop_index(at(80., 17.), &row), 2);
         assert_eq!(drop_index(at(0., 55.), &row), 2);

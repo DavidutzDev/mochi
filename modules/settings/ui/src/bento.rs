@@ -19,7 +19,6 @@
 // the panel's page view does. Drop this then.
 #![allow(dead_code)]
 
-
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
@@ -215,9 +214,7 @@ pub(crate) fn shown(entry: &Value, kind: &str, query: &str) -> bool {
     )
     .to_lowercase();
     let query = query.trim().to_lowercase();
-    fits && query
-        .split_whitespace()
-        .all(|word| haystack.contains(word))
+    fits && query.split_whitespace().all(|word| haystack.contains(word))
 }
 
 /// What the job line says: how the last install, removal, update or
@@ -281,12 +278,18 @@ pub(crate) fn plugin_facts(facts: &Value) -> Vec<Fact> {
         ));
     }
     if yes(&facts["downloads"]) {
-        out.push(Fact::new("download", "Downloads its release, built already"));
+        out.push(Fact::new(
+            "download",
+            "Downloads its release, built already",
+        ));
     }
     out.push(Fact::new(
         "play_arrow",
         if set(&facts["starts"]) {
-            format!("Starts {} with mochid, as you", js::show(facts.get("starts")))
+            format!(
+                "Starts {} with mochid, as you",
+                js::show(facts.get("starts"))
+            )
         } else {
             "Views only, no program of its own".into()
         },
@@ -357,10 +360,16 @@ pub(crate) fn bento_facts(details: &Value) -> Vec<Fact> {
         out.push(Fact::new("widgets", line).warn(hidden));
     }
     if yes(&details["wallpaper"]) {
-        out.push(Fact::new("wallpaper", "Sets its wallpaper, with awww or swww"));
+        out.push(Fact::new(
+            "wallpaper",
+            "Sets its wallpaper, with awww or swww",
+        ));
     }
     if yes(&details["installed"]) {
-        out.push(Fact::new("update", "It's installed already: this updates it"));
+        out.push(Fact::new(
+            "update",
+            "It's installed already: this updates it",
+        ));
     }
     if set(&details["problem"]) {
         out.push(Fact::new("error", js::show(details.get("problem"))).warn(true));
@@ -397,11 +406,7 @@ pub(crate) fn needed_plugin(plugin: &Value) -> Fact {
 
 /// The line under a plan's name: its kind, id and authors.
 pub(crate) fn plan_byline(plan: &Value) -> String {
-    let mut line = format!(
-        "{} {}",
-        kind_name(text(&plan["kind"])),
-        text(&plan["id"])
-    );
+    let mut line = format!("{} {}", kind_name(text(&plan["kind"])), text(&plan["id"]));
     let authors = strings(&plan["authors"]);
     if !authors.is_empty() {
         line.push_str(&format!(", by {}", authors.join(", ")));
@@ -535,7 +540,12 @@ impl Focusable for Field {
 }
 
 impl Field {
-    pub(crate) fn new(hint: &str, value: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        hint: &str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let hint = SharedString::from(hint.to_owned());
         let value = value.to_owned();
         let input = cx.new(|cx| {
@@ -591,7 +601,13 @@ impl Render for Field {
             .on_click(move |_, window, cx| {
                 input.update(cx, |input, cx| input.focus(window, cx));
             })
-            .child(div().flex_1().min_w_0().overflow_hidden().child(self.input.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(self.input.clone()),
+            )
     }
 }
 
@@ -672,7 +688,8 @@ impl Bento {
 
     fn load(refresh: bool, cx: &App) {
         let args: &[&str] = if refresh { &["refresh"] } else { &[] };
-        cx.daemon().command(MODULE, "bento-catalog", args.iter().copied());
+        cx.daemon()
+            .command(MODULE, "bento-catalog", args.iter().copied());
     }
 
     /// The registry is read when a page shows, not when the panel opens.
@@ -701,7 +718,10 @@ impl Bento {
         }
     }
 
-    fn command(action: &'static str, args: Vec<String>) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) {
+    fn command(
+        action: &'static str,
+        args: Vec<String>,
+    ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) {
         move |_, _, cx| cx.daemon().command(MODULE, action, args.clone())
     }
 }
@@ -732,11 +752,7 @@ fn fact(item: &Fact, t: &Theme) -> Div {
         .items_start()
         .gap(t.space_small)
         .px(t.space_medium)
-        .child(
-            symbol(item.icon)
-                .size(f32::from(t.text_body))
-                .color(color),
-        )
+        .child(symbol(item.icon).size(f32::from(t.text_body)).color(color))
         .child(
             t.text(item.text.clone())
                 .flex_1()
@@ -763,8 +779,8 @@ fn swatches(colors: &Value, t: &Theme) -> Div {
         .flex()
         .flex_none()
         .children(SWATCHES.iter().enumerate().map(|(index, key)| {
-            let color = parse_color(text(&colors[*key]))
-                .map_or(gpui::transparent_black(), Into::into);
+            let color =
+                parse_color(text(&colors[*key])).map_or(gpui::transparent_black(), Into::into);
             div()
                 .flex_none()
                 .size(px(SWATCH))
@@ -816,12 +832,7 @@ impl Bento {
             .rounded(t.radius_field)
             .bg(t.surface)
             .child(mark)
-            .child(
-                t.text(job_text(job))
-                    .flex_1()
-                    .min_w_0()
-                    .whitespace_normal(),
-            )
+            .child(t.text(job_text(job)).flex_1().min_w_0().whitespace_normal())
             .when(!busy, |d| {
                 d.child(
                     icon_button("bento-job-close", "close")
@@ -897,9 +908,13 @@ impl Bento {
                         .flex()
                         .flex_col()
                         .child(
-                            t.text(format!("{} {}", text(&plan["name"]), text(&plan["version"])))
-                                .text_size(t.text_title)
-                                .font_weight(t.weight_title),
+                            t.text(format!(
+                                "{} {}",
+                                text(&plan["name"]),
+                                text(&plan["version"])
+                            ))
+                            .text_size(t.text_title)
+                            .font_weight(t.weight_title),
                         )
                         .child(
                             t.text(plan_byline(plan))
@@ -990,23 +1005,18 @@ impl Bento {
         let kind = text(&chosen["kind"]);
         let problem = set(&chosen["problem"]);
         let id_text = text(&chosen["id"]).to_owned();
-        let mut column = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(t.space_small)
-            .child(
-                div().flex().child(
-                    button("bento-back")
-                        .text("All packages")
-                        .icon("arrow_back")
-                        .tone(Tone::Ghost)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.selected.clear();
-                            cx.notify();
-                        })),
-                ),
-            );
+        let mut column = div().w_full().flex().flex_col().gap(t.space_small).child(
+            div().flex().child(
+                button("bento-back")
+                    .text("All packages")
+                    .icon("arrow_back")
+                    .tone(Tone::Ghost)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.selected.clear();
+                        cx.notify();
+                    })),
+            ),
+        );
         if !shots.is_empty() {
             column = column.child(
                 scroll_area("bento-shots")
@@ -1076,10 +1086,14 @@ impl Bento {
         }
         column = column
             .child(
-                t.text(format!("{} {}", text(&chosen["name"]), text(&chosen["version"])))
-                    .px(t.space_medium)
-                    .text_size(t.text_headline)
-                    .font_weight(t.weight_title),
+                t.text(format!(
+                    "{} {}",
+                    text(&chosen["name"]),
+                    text(&chosen["version"])
+                ))
+                .px(t.space_medium)
+                .text_size(t.text_headline)
+                .font_weight(t.weight_title),
             )
             .child(note(text(&chosen["description"]).to_owned(), t).text_color(t.foreground))
             .children(lines.iter().map(|line| fact(line, t)))
@@ -1091,7 +1105,9 @@ impl Bento {
     fn card(&self, entry: &Value, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let key = text(&entry["id"]).to_owned();
-        let shot = strings(&entry["screenshots"]).first().map(|shot| (*shot).to_owned());
+        let shot = strings(&entry["screenshots"])
+            .first()
+            .map(|shot| (*shot).to_owned());
         let installed = truthy(&entry["installed"]);
         let kind = text(&entry["kind"]);
         let description = text(&entry["description"]);
@@ -1112,11 +1128,7 @@ impl Bento {
                         .rounded_t(t.radius_field)
                         .object_fit(ObjectFit::Cover),
                 ),
-                None => d.child(
-                    symbol(kind_icon(kind))
-                        .size(CARD_ICON)
-                        .color(t.muted),
-                ),
+                None => d.child(symbol(kind_icon(kind)).size(CARD_ICON).color(t.muted)),
             });
         let open = key.clone();
         div()
@@ -1162,10 +1174,18 @@ impl Bento {
                                 .font_weight(t.weight_title),
                             )
                             .child(
-                                t.text(if installed { "Installed" } else { kind_name(kind) })
-                                    .flex_none()
-                                    .text_size(t.text_caption)
-                                    .text_color(if installed { t.accent } else { t.muted }),
+                                t.text(if installed {
+                                    "Installed"
+                                } else {
+                                    kind_name(kind)
+                                })
+                                .flex_none()
+                                .text_size(t.text_caption)
+                                .text_color(if installed {
+                                    t.accent
+                                } else {
+                                    t.muted
+                                }),
                             ),
                     )
                     .child(
@@ -1242,7 +1262,10 @@ impl Bento {
         if error {
             column = column.child(
                 note(
-                    format!("The registry can't be read: {}", js::show(catalog.get("error"))),
+                    format!(
+                        "The registry can't be read: {}",
+                        js::show(catalog.get("error"))
+                    ),
                     &t,
                 )
                 .text_color(t.danger),
@@ -1317,11 +1340,7 @@ impl Bento {
         let installed = items(&catalog["installed"]);
         let loading = yes(&bento["loading"]);
         let error = set(&catalog["error"]);
-        let mut column = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(2.)); // design: Bento.qml's Installed column spacing
+        let mut column = div().w_full().flex().flex_col().gap(px(2.)); // design: Bento.qml's Installed column spacing
         if !on {
             column = column.child(
                 note("Bento is off: you can switch back to your own setup, change themes and remove what's installed, but not install, update or switch to a bento.", &t)
@@ -1359,7 +1378,13 @@ impl Bento {
         column
     }
 
-    fn installed_row(&self, entry: &Value, on: bool, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn installed_row(
+        &self,
+        entry: &Value,
+        on: bool,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme().clone();
         let key = text(&entry["id"]).to_owned();
         let kind = text(&entry["kind"]);
@@ -1372,7 +1397,11 @@ impl Bento {
         let title = if mine {
             text(&entry["name"]).to_owned()
         } else {
-            format!("{} {}", js::show(entry.get("name")), text(&entry["version"]))
+            format!(
+                "{} {}",
+                js::show(entry.get("name")),
+                text(&entry["version"])
+            )
         };
         let mut trailing: Vec<AnyElement> = Vec::new();
         if in_use {
@@ -1407,11 +1436,16 @@ impl Bento {
             trailing.push(
                 button(id("remove", &key))
                     .text(if confirming { "Remove it?" } else { "Remove" })
-                    .tone(if confirming { Tone::Danger } else { Tone::Ghost })
+                    .tone(if confirming {
+                        Tone::Danger
+                    } else {
+                        Tone::Ghost
+                    })
                     .disabled(busy)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.confirming.contains(&remove) {
-                            cx.daemon().command(MODULE, "bento-remove", [remove.clone()]);
+                            cx.daemon()
+                                .command(MODULE, "bento-remove", [remove.clone()]);
                             this.confirming.remove(&remove);
                         } else {
                             this.confirming.insert(remove.clone());
@@ -1424,7 +1458,12 @@ impl Bento {
         let calm = key.clone();
         let mut row = list_row(id("row", &key))
             .w_full()
-            .h(t.row_height + if withdrawn { px(WITHDRAWN_EXTRA) } else { px(0.) })
+            .h(t.row_height
+                + if withdrawn {
+                    px(WITHDRAWN_EXTRA)
+                } else {
+                    px(0.)
+                })
             .flat(true)
             .selected(in_use && kind != "theme")
             .leading_size(ROW_LEADING)
@@ -1497,8 +1536,13 @@ impl Bento {
             move |value, _, cx| {
                 let value = value.to_owned();
                 this.update(cx, |this, cx| {
-                    let folder = if value == "theme" { "~/my-theme" } else { "~/my-bento" };
-                    this.folder.update(cx, |field, cx| field.set_text(folder, cx));
+                    let folder = if value == "theme" {
+                        "~/my-theme"
+                    } else {
+                        "~/my-bento"
+                    };
+                    this.folder
+                        .update(cx, |field, cx| field.set_text(folder, cx));
                     this.share_kind = value;
                     cx.notify();
                 });
@@ -1545,7 +1589,10 @@ impl Bento {
                     "theme".into(),
                     "palette".into(),
                     "The theme".into(),
-                    format!("{}, with the colors and fonts you set", text(&parts["preset"])),
+                    format!(
+                        "{}, with the colors and fonts you set",
+                        text(&parts["preset"])
+                    ),
                 ));
             }
             if yes(&parts["shell"]) {
@@ -1614,7 +1661,11 @@ impl Bento {
         let folder_text = self.folder.read(cx).text(cx);
         let name_text = self.title.read(cx).text(cx);
         let sharing = yes(&bento["sharing"]);
-        let what = if theme { "theme".to_owned() } else { picked.clone() };
+        let what = if theme {
+            "theme".to_owned()
+        } else {
+            picked.clone()
+        };
         let ready = !sharing && !folder_text.trim().is_empty() && (theme || !picked.is_empty());
         column = column
             .child(
@@ -1776,7 +1827,11 @@ mod tests {
         assert!(!shown(&cozy, "bento", "warm light"));
         assert!(!shown(&cozy, "theme", ""));
         // A missing description reads as "undefined" in QML's template.
-        assert!(shown(&json!({ "id": "x", "kind": "theme" }), "theme", "undefined"));
+        assert!(shown(
+            &json!({ "id": "x", "kind": "theme" }),
+            "theme",
+            "undefined"
+        ));
     }
 
     #[test]
@@ -1786,11 +1841,15 @@ mod tests {
             "Installing cozy\u{2026}"
         );
         assert_eq!(
-            job_text(&json!({ "action": "use", "target": "mine", "running": false, "error": null })),
+            job_text(
+                &json!({ "action": "use", "target": "mine", "running": false, "error": null })
+            ),
             "Switched to your own setup."
         );
         assert_eq!(
-            job_text(&json!({ "action": "update", "target": "", "running": false, "error": "no network" })),
+            job_text(
+                &json!({ "action": "update", "target": "", "running": false, "error": "no network" })
+            ),
             "everything: no network"
         );
         assert_eq!(
@@ -1858,7 +1917,10 @@ mod tests {
             "source": "github.com/ana/cozy", "at": "2026-05-01T10:00:00Z" });
         assert_eq!(plan_byline(&plan), "Theme cozy, by Ana, Bo");
         assert_eq!(plan_source(&plan), "From github.com/ana/cozy at 2026-05-01");
-        assert_eq!(add_args(&plan), ["github.com/ana/cozy", "2026-05-01T10:00:00Z"]);
+        assert_eq!(
+            add_args(&plan),
+            ["github.com/ana/cozy", "2026-05-01T10:00:00Z"]
+        );
         let bare = json!({ "kind": "plugin", "source": "/home/me/meteo" });
         assert_eq!(plan_byline(&bare), "Plugin ");
         assert_eq!(plan_source(&bare), "From /home/me/meteo");
@@ -1891,7 +1953,14 @@ mod tests {
             "plugins": [], "widgets": 2, "wallpaper": true });
         assert_eq!(
             share_keys(&parts),
-            ["theme", "modules", "module:clock", "module:weather", "widgets", "wallpaper"]
+            [
+                "theme",
+                "modules",
+                "module:clock",
+                "module:weather",
+                "widgets",
+                "wallpaper"
+            ]
         );
         assert_eq!(
             share_args(" ~/my-bento ", "theme,modules", "  "),
