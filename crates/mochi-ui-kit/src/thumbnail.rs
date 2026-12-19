@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, EntityId, Global, ImageCacheError, ImageSource, RenderImage, Window};
-use image::{Frame, RgbaImage};
+use image::{Frame, ImageDecoder as _, RgbaImage};
 
 /// How the picture meets its box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -257,8 +257,14 @@ fn decode(key: &Key, svg: impl FnOnce(&[u8]) -> Result<Arc<RenderImage>, String>
     let Ok(format) = image::guess_format(&bytes) else {
         return svg(&bytes).map_err(|error| other(format!("{}: {error}", path.display())));
     };
-    let picture = image::load_from_memory_with_format(&bytes, format)
-        .map_err(|error| other(format!("{}: {error}", path.display())))?;
+    let bad = |error: image::ImageError| other(format!("{}: {error}", path.display()));
+    // As GPUI's own loader: turned the way its EXIF orientation says.
+    let mut decoder = image::ImageReader::with_format(std::io::Cursor::new(&bytes), format)
+        .into_decoder()
+        .map_err(bad)?;
+    let orientation = decoder.orientation().map_err(bad)?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).map_err(bad)?;
+    picture.apply_orientation(orientation);
     drop(bytes);
     let rgba = shrink(picture.into_rgba8(), key.width, key.height, key.fit);
     Ok(Arc::new(RenderImage::new([Frame::new(bgra(rgba))])))
