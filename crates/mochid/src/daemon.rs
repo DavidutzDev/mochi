@@ -129,6 +129,9 @@ pub struct Daemon {
     /// The builtin views plugins replace, by module: file name and the
     /// plugin's file.
     overrides: BTreeMap<&'static str, Vec<(String, PathBuf)>>,
+    /// Which plugin replaces each builtin view, as `module/view`, by a
+    /// file or natively.
+    override_owners: BTreeMap<String, &'static str>,
     /// Each running plugin's revision, to restart it when its files change.
     revisions: BTreeMap<&'static str, String>,
     /// The plugins plugins.toml lists, for `mochi status`.
@@ -203,6 +206,7 @@ impl Daemon {
             supervisor: None,
             shell: Vec::new(),
             overrides: BTreeMap::new(),
+            override_owners: BTreeMap::new(),
             revisions: BTreeMap::new(),
             listed: Vec::new(),
             failed: BTreeMap::new(),
@@ -300,7 +304,7 @@ impl Daemon {
             }
         }
 
-        let overrides = overrides(&catalog.plugins, &wanted, &builtin);
+        let (overrides, owners) = overrides(&catalog.plugins, &wanted, &builtin);
         let views: Vec<&dyn Module> = wanted
             .iter()
             .filter_map(|id| builtin.iter().find(|module| module.id() == *id))
@@ -312,13 +316,18 @@ impl Daemon {
         // At startup none runs yet.
         let added = wanted.iter().any(|id| !self.shell.contains(id));
         let reload = added || updated || overrides != self.overrides;
+        // mochi-ui builds a view once and keeps it while it shows, so a
+        // view replaced or given back only shows in a fresh process.
+        let replaced = owners != self.override_owners;
         self.shell = wanted.clone();
         self.overrides = overrides;
-        // A new mochi-ui with native plugin views is a new process, not a
-        // reload of the running one.
-        if self.pick_ui_host(&catalog.plugins) {
+        self.override_owners = owners;
+        // So does a mochi-ui with native plugin views, or the stock one
+        // after it.
+        let new_host = self.pick_ui_host(&catalog.plugins);
+        if new_host || replaced {
             if let Some(supervisor) = &self.supervisor {
-                tracing::info!("restarting the UI for the plugins' native views");
+                tracing::info!(new_host, replaced, "restarting the UI for other views");
                 supervisor.reload();
             }
         } else if reload {
@@ -1638,7 +1647,10 @@ fn overrides(
     plugins: &BTreeMap<&'static str, crate::plugins::PluginModule>,
     enabled: &[&'static str],
     modules: &[Box<dyn Module>],
-) -> BTreeMap<&'static str, Vec<(String, PathBuf)>> {
+) -> (
+    BTreeMap<&'static str, Vec<(String, PathBuf)>>,
+    BTreeMap<String, &'static str>,
+) {
     let mut overrides: BTreeMap<&'static str, Vec<(String, PathBuf)>> = BTreeMap::new();
     let mut owners: BTreeMap<String, &'static str> = BTreeMap::new();
     for (id, plugin) in plugins {
@@ -1684,7 +1696,7 @@ fn overrides(
                 .push((format!("{view}.{extension}"), file));
         }
     }
-    overrides
+    (overrides, owners)
 }
 
 /// Whether `new` differs from `old` only in `live` keys.
