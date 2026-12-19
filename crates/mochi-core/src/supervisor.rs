@@ -234,6 +234,20 @@ fn supervise(
         {
             exits.pop_front();
         }
+        // A plugins' host that keeps exiting, like one built for another
+        // system's libraries, gives way to the stock mochi-ui: the plugins'
+        // .json views still draw, where giving up would leave no UI at all.
+        if exits.len() >= MAX_CRASHES && program != command.program {
+            tracing::error!(
+                host = %program.to_string_lossy(),
+                "the plugins' host exited {MAX_CRASHES} times in {}s; running {} without their native views",
+                CRASH_WINDOW.as_secs(),
+                command.program.to_string_lossy()
+            );
+            *command.host.lock().expect("host lock") = None;
+            exits.clear();
+            continue;
+        }
         if exits.len() >= MAX_CRASHES {
             tracing::error!(
                 "the UI exited {MAX_CRASHES} times in {}s, giving up",
@@ -341,6 +355,37 @@ mod tests {
             }
         }
         check_version(program)
+    }
+
+    #[test]
+    fn a_host_that_keeps_exiting_gives_way_to_the_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("mochi-ui-host-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let ran = dir.join("ran");
+        let _ = std::fs::remove_file(&ran);
+        let host = script("host", "exit 1");
+        let program = script("program", &format!("touch '{}'\nexec sleep 30", ran.display()));
+        let mut command = command(false, None);
+        command.program = program.into_os_string();
+        *command.host.lock().unwrap() = Some(host);
+
+        let (events, _receiver) = tokio::sync::mpsc::unbounded_channel();
+        let supervisor = Supervisor::spawn(command.clone(), events).unwrap();
+        // Five exits take the backoffs 0.25 + 0.5 + 1 + 2 s.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !ran.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        supervisor.stop();
+        assert!(ran.exists(), "the program never ran");
+        assert_eq!(*command.host.lock().unwrap(), None);
     }
 
     #[test]
