@@ -1643,16 +1643,19 @@ fn hidden_payload(area: Area, bubbles: &[mochi_protocol::Bubble]) -> Value {
     serde_json::json!({ "area": area, "bubbles": bubbles })
 }
 
+/// The files that replace builtin views, by module: file name and the
+/// plugin's file.
+type OverrideFiles = BTreeMap<&'static str, Vec<(String, PathBuf)>>;
+/// Which plugin replaces each builtin view, as `module/view`.
+type OverrideOwners = BTreeMap<String, &'static str>;
+
 fn overrides(
     plugins: &BTreeMap<&'static str, crate::plugins::PluginModule>,
     enabled: &[&'static str],
     modules: &[Box<dyn Module>],
-) -> (
-    BTreeMap<&'static str, Vec<(String, PathBuf)>>,
-    BTreeMap<String, &'static str>,
-) {
-    let mut overrides: BTreeMap<&'static str, Vec<(String, PathBuf)>> = BTreeMap::new();
-    let mut owners: BTreeMap<String, &'static str> = BTreeMap::new();
+) -> (OverrideFiles, OverrideOwners) {
+    let mut overrides = OverrideFiles::new();
+    let mut owners = OverrideOwners::new();
     for (id, plugin) in plugins {
         if !enabled.contains(id) {
             continue;
