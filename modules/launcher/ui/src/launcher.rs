@@ -27,6 +27,7 @@ use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
 use mochi_ui_kit::theme::LINE_HEIGHT;
 use mochi_ui_kit::theme::parse_color;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::{
     ActiveTheme as _, DaemonExt as _, MochiView, Registry, Value, ViewInit, payload,
 };
@@ -387,7 +388,8 @@ impl Launcher {
         frame
             .child(
                 div().absolute().inset(inset).child(
-                    img(file)
+                    // Kept app-wide at twice the size, so the icons are there at once next time.
+                    img(thumbnail(file, size * 2., size * 2.).contain())
                         .size_full()
                         .object_fit(ObjectFit::Contain)
                         .with_fallback(fallback_tile),

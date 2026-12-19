@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui::{App, IntoElement, ObjectFit, ParentElement as _, Styled as _, StyledImage as _, div, img, px};
 use mochi_ui_kit::icons;
 use mochi_ui_kit::symbol::symbol;
+use mochi_ui_kit::thumbnail::thumbnail;
 use mochi_ui_kit::{ActiveTheme as _, Registry, ease};
 
 /// The icon `icon` names, `size` pixels square.
@@ -32,7 +33,7 @@ pub(crate) fn app_icon(icon: &str, size: f32, cx: &App) -> impl IntoElement + us
         .flex_none()
         .size(px(size))
         .child(match found {
-            Some(path) => img(path)
+            Some(path) => img(thumbnail(path, size * 2., size * 2.).contain())
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .with_fallback(fallback)
