@@ -94,10 +94,24 @@ rustPlatform.buildRustPackage {
     python3
   ];
 
+  # mochi-ui again, in a cargo run of its own with the release-ui profile
+  # (root Cargo.toml): smaller code, so less of it resident, and without
+  # features only the backend asks for, like zbus on tokio's runtime with
+  # its worker threads. The first run built a release mochi-ui as well, for
+  # the tests. Packed relative relocations leave ld.so 20 KB to read instead
+  # of 1.2 MB; glibc has them since 2.36.
+  postBuild = ''
+    cargo rustc -j "$NIX_BUILD_CORES" --offline --target ${stdenv.hostPlatform.rust.rustcTargetSpec} \
+      --profile release-ui -p mochi-ui --bin mochi-ui \
+      -- -C link-arg=-Wl,-z,pack-relative-relocs
+  '';
+
   # The unit ships with /usr/bin paths; point them at this package. mochid
   # starts the mochi-ui next to it, and gets gpu-screen-recorder after the
   # user's PATH, so one installed system-wide wins.
   postInstall = ''
+    # The release-ui mochi-ui from postBuild, over the release one.
+    install -m755 target/${stdenv.hostPlatform.rust.cargoShortTarget}/release-ui/mochi-ui $out/bin/mochi-ui
     # Inter and the icon fonts, where mochi-ui and mochid look beside their
     # binaries.
     mkdir -p $out/share/mochi/fonts
