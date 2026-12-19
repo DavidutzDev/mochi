@@ -45,6 +45,10 @@ pub struct Registry {
     overrides: HashMap<(String, String), BTreeMap<String, Builder>>,
     plugin_active: Option<PluginFilter>,
     declarative: Option<Declarative>,
+    /// Native views that come before a declarative file of the same name: a
+    /// plugin's own views, whose `.json` files only stand in for them in a
+    /// `mochi-ui` built without them.
+    native_first: BTreeSet<(String, String)>,
 }
 
 impl fmt::Debug for Registry {
@@ -101,6 +105,16 @@ impl Registry {
         self.declarative = Some(Box::new(load));
     }
 
+    /// Build `(module, view)` from its native view even when a declarative
+    /// file for it exists. `mochi_ui::run` marks this way every view its
+    /// `extra` registers, so a plugin's native views win over its own
+    /// `.json` fallbacks, while a declarative override of a builtin still
+    /// wins over the builtin.
+    pub fn prefer_native(&mut self, module: &str, view: &str) {
+        self.native_first
+            .insert((module.to_owned(), view.to_owned()));
+    }
+
     /// Build `(module, view)` with its first payload.
     pub fn build(
         &self,
@@ -111,7 +125,9 @@ impl Registry {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyMochiView {
-        if let Some(load) = &self.declarative {
+        let key = (module.to_owned(), view.to_owned());
+        let native_first = self.native_first.contains(&key) && self.builtins.contains_key(&key);
+        if let Some(load) = self.declarative.as_ref().filter(|_| !native_first) {
             match load(module, view, payload, init.clone(), window, cx) {
                 DeclarativeLoad::Loaded(built) => return built,
                 DeclarativeLoad::Missing => {}
@@ -120,7 +136,6 @@ impl Registry {
                 }
             }
         }
-        let key = (module.to_owned(), view.to_owned());
         if let Some(overrides) = self.overrides.get(&key) {
             let active = overrides
                 .iter()

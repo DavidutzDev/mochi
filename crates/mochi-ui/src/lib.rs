@@ -121,7 +121,15 @@ pub fn run_with(
     init_logging();
 
     let mut registry = registry();
+    let builtin = registry.names();
     extra(&mut registry);
+    // A plugin's native views come before its own .json files, which stand
+    // in for them only in a mochi-ui built without them.
+    let added: Vec<(String, String)> = registry.names().difference(&builtin).cloned().collect();
+    for (module, view) in added {
+        log::info!("native plugin view {module}/{view}");
+        registry.prefer_native(&module, &view);
+    }
 
     if let Some(module) = &args.coverage {
         let module = (!module.is_empty()).then_some(module.as_str());

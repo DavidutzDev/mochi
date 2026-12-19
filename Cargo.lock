@@ -3922,6 +3922,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi-plugin-pomodoro-ui"
+version = "0.1.0"
+dependencies = [
+ "mochi-sdk",
+ "serde",
+]
+
+[[package]]
 name = "mochi-plugins"
 version = "0.4.8"
 dependencies = [
@@ -3948,7 +3956,9 @@ dependencies = [
 name = "mochi-sdk"
 version = "0.4.8"
 dependencies = [
+ "gpui",
  "mochi-protocol",
+ "mochi-ui-kit",
  "serde",
  "serde_json",
  "tokio",

@@ -12,6 +12,14 @@ mochi-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# `ui`: what a native view crate needs, the kit and GPUI, as
+# `mochi_sdk::ui` and `mochi_sdk::gpui`. A backend leaves it off and never
+# links GPUI.
+mochi-ui-kit = { workspace = true, optional = true }
+gpui = { workspace = true, optional = true }
+
+[features]
+ui = ["dep:mochi-ui-kit", "dep:gpui"]
 
 [lints]
 workspace = true
