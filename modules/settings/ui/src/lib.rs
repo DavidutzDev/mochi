@@ -27,6 +27,9 @@ pub const MODULE: &str = "settings";
 pub const COMPONENTS: &[&str] = &[
     // U15
     "Editor", "Entry", "Skeleton",
+    // U16: helper components the panel builds.
+    "ColorPopover",
+    "Option",
 ];
 
 pub fn register(reg: &mut Registry) {

@@ -1,0 +1,191 @@
+{
+ "fields": [
+  {
+   "path": "config.module.idle.format",
+   "title": "Format",
+   "description": "How the clock shows the time.",
+   "kind": "text",
+   "suggestions": [
+    {
+     "value": "HH:mm",
+     "label": "24-hour, like 14:05"
+    },
+    {
+     "value": "h:mm AP",
+     "label": "12-hour, like 2:05 PM"
+    },
+    {
+     "value": "HH:mm:ss",
+     "label": "24-hour with seconds, like 14:05:09"
+    },
+    {
+     "value": "h:mm:ss AP",
+     "label": "12-hour with seconds, like 2:05:09 PM"
+    }
+   ],
+   "optional": false,
+   "default": "HH:mm",
+   "value": "HH:mm",
+   "saved": "HH:mm",
+   "changed": false,
+   "previewed": false
+  },
+  {
+   "path": "config.module.idle.click",
+   "title": "Click",
+   "description": "What a click on the clock does. None does nothing.",
+   "kind": "list",
+   "items": "text",
+   "source": "command",
+   "optional": false,
+   "default": [
+    "control-center",
+    "toggle"
+   ],
+   "value": [
+    "control-center",
+    "toggle"
+   ],
+   "saved": [
+    "control-center",
+    "toggle"
+   ],
+   "changed": false,
+   "previewed": false
+  },
+  {
+   "path": "config.module.idle.hover",
+   "title": "Hover",
+   "description": "What resting the pointer on it does, like showing the workspace dots. None does nothing.",
+   "kind": "list",
+   "items": "text",
+   "source": "command",
+   "optional": false,
+   "default": [],
+   "value": [],
+   "saved": [],
+   "changed": false,
+   "previewed": false
+  },
+  {
+   "path": "config.module.idle.hover_delay_ms",
+   "title": "Hover delay (ms)",
+   "description": "How long the pointer rests on it before that happens, in milliseconds, so passing over it or clicking it doesn't.",
+   "kind": "int",
+   "min": 0.0,
+   "optional": false,
+   "default": 350,
+   "value": 350,
+   "saved": 350,
+   "changed": false,
+   "previewed": false
+  },
+  {
+   "path": "config.module.workspaces.labels",
+   "title": "Labels",
+   "description": "Names for the monitors, shown when two or more are connected; without one the connector's name, like DP-3, shows.",
+   "kind": "map",
+   "entry": [
+    {
+     "path": "",
+     "title": "",
+     "description": "",
+     "kind": "text",
+     "optional": false,
+     "default": null
+    }
+   ],
+   "keys": "output",
+   "remove": "",
+   "optional": false,
+   "default": {},
+   "value": {},
+   "saved": {},
+   "changed": false,
+   "previewed": false
+  }
+ ],
+ "actions": {
+  "control-center": [
+   {
+    "name": "toggle",
+    "help": "Open the control center, or close it when open",
+    "args": []
+   },
+   {
+    "name": "open",
+    "help": "Open the control center",
+    "args": [
+     {
+      "name": "page",
+      "help": "A page as module/id, like notifications/history",
+      "kind": {
+       "type": "string"
+      },
+      "optional": true,
+      "rest": false,
+      "source": "control-center-page"
+     }
+    ]
+   },
+   {
+    "name": "close",
+    "help": "Close the control center",
+    "args": []
+   },
+   {
+    "name": "edit",
+    "help": "Open the control center arranging its cards and pages",
+    "args": []
+   },
+   {
+    "name": "arrange",
+    "help": "Keep the home's cards in an order, and hide some",
+    "args": [
+     {
+      "name": "order",
+      "help": "Cards as module/id, separated by commas, like network/status,clock/clock",
+      "kind": {
+       "type": "string"
+      },
+      "optional": false,
+      "rest": false
+     },
+     {
+      "name": "hidden",
+      "help": "Cards to hide, the same way",
+      "kind": {
+       "type": "string"
+      },
+      "optional": true,
+      "rest": false
+     }
+    ]
+   },
+   {
+    "name": "arrange-pages",
+    "help": "Keep the navbar's pages in an order, and hide some",
+    "args": [
+     {
+      "name": "pages",
+      "help": "Pages as module/id, separated by commas, like weather/page,network/page",
+      "kind": {
+       "type": "string"
+      },
+      "optional": false,
+      "rest": false
+     },
+     {
+      "name": "hidden",
+      "help": "Pages to hide, the same way",
+      "kind": {
+       "type": "string"
+      },
+      "optional": true,
+      "rest": false
+     }
+    ]
+   }
+  ]
+ }
+}
