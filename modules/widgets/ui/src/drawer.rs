@@ -1634,10 +1634,12 @@ impl Drawer {
         let error = self.layout.error.clone().filter(|error| !error.is_empty());
         let this = cx.entity();
         // Copy the layout as widgets.toml; the arrow has the other formats.
-        let copy = copy_button("drawer-copy").on_copy(move |format, _, cx| {
-            cx.daemon().command(MODULE, "copy", [format.to_owned()]);
-            this.update(cx, |this, cx| this.flash(cx));
-        });
+        let copy = copy_button("drawer-copy")
+            .w_full()
+            .on_copy(move |format, _, cx| {
+                cx.daemon().command(MODULE, "copy", [format.to_owned()]);
+                this.update(cx, |this, cx| this.flash(cx));
+            });
         // The one accent: arranging ends here.
         let done = action_button("drawer-done", window, cx)
             .w_full()
@@ -1665,7 +1667,7 @@ impl Drawer {
                     .w_full()
                     .flex()
                     .gap(t.space_small)
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(copy))
+                    .child(div().flex_1().min_w_0().child(copy))
                     .child(div().flex_1().min_w_0().child(done)),
             )
             .into_any_element()

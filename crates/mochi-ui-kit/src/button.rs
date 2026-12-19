@@ -297,6 +297,7 @@ pub struct CopyButton {
     formats: Vec<CopyFormat>,
     down: bool,
     on_copy: Option<OnText>,
+    style: StyleRefinement,
 }
 
 /// A [`CopyButton`] with QML's default formats, TOML and Nix.
@@ -309,6 +310,7 @@ pub fn copy_button(id: impl Into<ElementId>) -> CopyButton {
         ],
         down: false,
         on_copy: None,
+        style: StyleRefinement::default(),
     }
 }
 
@@ -331,9 +333,18 @@ impl CopyButton {
     }
 }
 
+/// Sizes go onto the button, like `width: parent.width / 2` in QML: the
+/// "Copy" half then takes the room the arrow leaves, its label centered.
+impl Styled for CopyButton {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
 impl RenderOnce for CopyButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Look::get(cx);
+        let sized = self.style.size.width.is_some() || self.style.flex_grow.is_some();
         let state =
             window.use_keyed_state(child_id(&self.id, "state"), cx, |_, _| CopyState::default());
         let (open, done) = {
@@ -373,6 +384,7 @@ impl RenderOnce for CopyButton {
         let main = div()
             .id(child_id(&self.id, "main"))
             .flex()
+            .when(sized, |d| d.flex_1())
             .items_center()
             .justify_center()
             .gap(px(t.space_small))
@@ -451,6 +463,7 @@ impl RenderOnce for CopyButton {
         let pill = div()
             .flex()
             .items_center()
+            .when(sized, |d| d.w_full())
             .h(px(height))
             .rounded(px(height / 2.))
             .bg(t.raised)
@@ -512,11 +525,9 @@ impl RenderOnce for CopyButton {
             deferred(body).with_priority(10)
         });
 
-        div()
-            .relative()
-            .flex_none()
-            .child(pill)
-            .when_some(menu, |d, menu| d.child(menu))
+        let mut root = div().relative().flex_none().child(pill);
+        root.style().refine(&self.style);
+        root.when_some(menu, |d, menu| d.child(menu))
     }
 }
 
