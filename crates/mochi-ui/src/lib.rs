@@ -23,6 +23,7 @@ pub mod drag;
 mod edge_reserve;
 mod frame_counter;
 mod gpu_drivers;
+mod heap;
 pub mod http;
 mod island;
 mod island_window;
@@ -101,8 +102,9 @@ pub fn run(extra: impl FnOnce(&mut Registry)) -> ExitCode {
 
 /// [`run`] with a given command line. Like [`run`], call it at the start of
 /// `main`, before starting threads: it sets the text renderer's environment
-/// (`mochi_ui_kit::theme::use_qt_text_blending`) and the GPU drivers the
-/// shell loads (`gpu_drivers::limit`).
+/// (`mochi_ui_kit::theme::use_qt_text_blending`), the thread counts
+/// (`process::limit`), malloc's settings (`heap::tune`) and the GPU drivers
+/// the shell loads (`gpu_drivers::limit`).
 pub fn run_with(
     args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     extra: impl FnOnce(&mut Registry),
@@ -111,6 +113,7 @@ pub fn run_with(
     unsafe { mochi_ui_kit::theme::use_qt_text_blending() };
     // SAFETY: the same.
     unsafe { process::limit() };
+    heap::tune();
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         // --help and --version land here too, with exit code 0.

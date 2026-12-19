@@ -13,8 +13,8 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
+    AnyElement, App, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
+    RetainAllImageCache, SharedString, Styled as _, Window, div, image_cache,
 };
 use mochi_ui_kit::daemon::{Activity, EventKind};
 use mochi_ui_kit::{
@@ -34,6 +34,10 @@ struct Loader {
 struct Loaded {
     view: AnyMochiView,
     measure: Measure,
+    /// The images the view draws (app icons, pictures), decoded for it
+    /// alone: they leave memory and the GPU atlas with the view, instead of
+    /// staying in GPUI's app-wide asset cache for the life of the process.
+    images: Entity<RetainAllImageCache>,
 }
 
 /// The island's state. See the module docs.
@@ -55,6 +59,9 @@ pub(crate) struct Island {
     /// The views' focus scope: Escape that no view takes closes the
     /// activity.
     pub(crate) focus: FocusHandle,
+    /// A view was dropped since the window last asked: see
+    /// [`Island::take_released`].
+    released: bool,
 }
 
 impl Island {
@@ -76,7 +83,14 @@ impl Island {
             hovered: false,
             drop_hover: false,
             focus: cx.focus_handle(),
+            released: false,
         }
+    }
+
+    /// Whether a view was dropped since the last call, so the window can
+    /// give the memory it freed back to the system.
+    pub(crate) fn take_released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 
     pub(crate) fn activity(&self) -> Option<&Activity> {
@@ -157,12 +171,14 @@ impl Island {
             window: self.info.clone(),
         };
         let view = crate::build_view(&next.module, &next.view, &next.payload, init, window, cx);
+        let images = RetainAllImageCache::new(cx);
         let theme = cx.theme();
         let now = Instant::now();
         let back = 1 - self.front;
         self.loaders[back].content = Some(Loaded {
             view,
             measure: Measure::default(),
+            images,
         });
         self.loaders[back].opacity.set_after(
             1.,
@@ -207,6 +223,7 @@ impl Island {
         let back = 1 - self.front;
         if self.loaders[back].content.is_some() && self.loaders[back].opacity.value(now) <= 0. {
             self.loaders[back].content = None;
+            self.released = true;
         }
         self.width.running()
             || self.height.running()
@@ -284,7 +301,11 @@ impl Island {
                         .justify_center()
                         .opacity(loader.opacity.value(now))
                         .child(measured(
-                            div().flex_none().child(loaded.view.clone()),
+                            // In place of the plain `div().flex_none()` around
+                            // the view: the same style, so the same layout.
+                            image_cache(loaded.images.clone())
+                                .flex_none()
+                                .child(loaded.view.clone()),
                             &loaded.measure,
                         ))
                         .into_any_element(),

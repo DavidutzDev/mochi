@@ -679,6 +679,9 @@ impl IslandWindow {
 
         let mut running = self.follow_bubbles(&theme, now, window, cx);
         running |= self.island.advance(&theme, now);
+        if self.island.take_released() {
+            crate::heap::trim_soon(cx);
+        }
 
         // The areas' rows, then where each sits.
         let host = area_index(theme.island_area);
