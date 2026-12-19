@@ -1,5 +1,5 @@
-//! The lock screen's renderer: a Quickshell instance that draws the lock
-//! screen's views on the private display, and its control socket.
+//! The lock screen's renderer: `mochi-ui --lock-face`, which draws the lock
+//! screen on the private display, and its control socket.
 //!
 //! The renderer can draw and gets the pointer, nothing else. It sees the
 //! lock's state as a module state, `lock`: how many characters are typed,
@@ -142,8 +142,9 @@ impl Renderer {
         self.client = None;
         self.ready.clear();
         self.display.server.frames.clear();
-        let mut command = Command::new(&self.settings.quickshell);
+        let mut command = Command::new(&self.settings.mochi_ui);
         command
+            .arg("--lock-face")
             .arg("--path")
             .arg(&self.settings.shell)
             .arg("--no-color")
@@ -167,15 +168,18 @@ impl Renderer {
         let nobus = format!("unix:path={}", self.dir.join("nobus").display());
         command
             .env("WAYLAND_DISPLAY", self.dir.join("display"))
-            .env("QT_QPA_PLATFORM", "wayland")
-            .env("QT_QUICK_BACKEND", "software")
-            .env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
             .env("MOCHI_SOCKET", self.dir.join("control"))
             .env("MOCHI_WATCH", "0")
-            // No bus: the lock screen's views need none, and Qt would
-            // start one of its own without a dead address.
+            // No bus: the lock face needs none. GPUI asks logind and the
+            // portal, and gives up quietly on a dead address.
             .env("DBUS_SESSION_BUS_ADDRESS", &nobus)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &nobus);
+        // Lavapipe only: never load a GPU driver, which can't present here,
+        // and skip probing one. Without it, wgpu falls back to OpenGL on
+        // llvmpipe.
+        if let Some(icd) = self.settings.vulkan_icd.as_ref().filter(|icd| icd.is_file()) {
+            command.env("VK_DRIVER_FILES", icd);
+        }
         match command.spawn() {
             Ok(child) => {
                 self.display.server.allow(Some(child.id()));
@@ -191,6 +195,12 @@ impl Renderer {
                 self.schedule();
             }
         }
+    }
+
+    /// Takes clients waiting at the display, and handles what they sent.
+    pub fn serve(&mut self) {
+        let _ = self.display.accept();
+        self.display.dispatch();
     }
 
     /// Whether it said a monitor is drawn as it should be.
@@ -215,9 +225,11 @@ impl Renderer {
     /// asked for.
     pub fn poll(&mut self) -> Vec<Asked> {
         let mut asked = Vec::new();
-        let _ = self.display.accept();
-        self.display.dispatch();
+        self.serve();
         self.display.server.tick();
+        // The frame callbacks now, not at the next frame: else a renderer
+        // draws at most every other frame.
+        self.display.flush();
 
         while let Ok((stream, _)) = self.control.accept() {
             let pid = self.child.as_ref().map(Child::id);
@@ -286,7 +298,8 @@ impl Renderer {
 
     fn greet(&mut self) {
         let mut lines = vec![
-            json!({ "type": "hello", "api": 1 }),
+            // The version mochi-ui's daemon client needs to take the hello.
+            json!({ "type": "hello", "api": 1, "version": env!("CARGO_PKG_VERSION") }),
             json!({ "type": "theme", "theme": self.theme }),
             json!({ "type": "modules", "modules": self.states.keys().collect::<Vec<_>>() }),
         ];
@@ -393,14 +406,43 @@ fn allowed(line: &str) -> Option<Asked> {
         })
 }
 
-/// Whether `path` holds a shell for the renderer.
+/// Whether the renderer can run: mochi-ui is there, and its shell with
+/// the fonts. A lock.json from before mochi-ui names Quickshell, which
+/// has no lock face any more: the lock draws its own until mochid writes a
+/// new one.
 pub fn usable(settings: &Settings) -> bool {
-    Path::new(&settings.shell).join("shell.qml").is_file()
+    let program = &settings.mochi_ui;
+    program.is_file()
+        && program
+            .file_name()
+            .is_some_and(|name| !name.to_string_lossy().contains("quickshell"))
+        && settings.shell.join("fonts").is_dir()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn needs_mochi_ui_and_the_fonts() {
+        let dir = std::env::temp_dir().join(format!("mochi-lock-usable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shell")).unwrap();
+        for name in ["mochi-ui", "quickshell"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        let settings = |program: &str| Settings {
+            mochi_ui: dir.join(program),
+            shell: dir.join("shell"),
+            vulkan_icd: None,
+        };
+        assert!(!usable(&settings("mochi-ui")));
+        std::fs::create_dir_all(dir.join("shell/fonts")).unwrap();
+        assert!(usable(&settings("mochi-ui")));
+        assert!(!usable(&settings("quickshell")));
+        assert!(!usable(&settings("missing")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn only_the_allowed_commands_get_through() {

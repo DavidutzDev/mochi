@@ -18,6 +18,8 @@ mod logind;
 
 mod screen;
 
+pub use screen::lavapipe;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -473,10 +475,12 @@ impl Locker {
     }
 
     fn write_config(&self, settings: &Settings, ctx: &ModuleCtx) {
-        let renderer = match (screen::quickshell(), &self.shell) {
-            (Some(quickshell), Some(shell)) => {
-                Some(json!({ "quickshell": quickshell, "shell": shell }))
-            }
+        let renderer = match (screen::mochi_ui(), &self.shell) {
+            (Some(mochi_ui), Some(shell)) => Some(json!({
+                "mochi_ui": mochi_ui,
+                "shell": shell,
+                "vulkan_icd": lavapipe(),
+            })),
             _ => None,
         };
         if let Err(error) = write_config(

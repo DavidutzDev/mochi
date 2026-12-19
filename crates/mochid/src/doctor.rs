@@ -538,6 +538,14 @@ fn lock(report: &mut Report, config: &mochi_core::Config) {
         .get("pam_service")
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_else(|| "mochi".into());
+    if mochi_module_lock::lavapipe().is_some() {
+        report.ok("lavapipe, Mesa's software Vulkan driver, draws the lock screen");
+    } else {
+        report.warn(
+            "no lavapipe: the lock screen draws with OpenGL on llvmpipe, or with its plain face",
+            "Install Mesa's Vulkan drivers (vulkan-swrast on Arch).",
+        );
+    }
     if Path::new("/etc/pam.d").join(&service).is_file() {
         report.ok(format!("the PAM service {service} checks the password"));
     } else {
