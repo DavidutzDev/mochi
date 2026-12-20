@@ -1,0 +1,28 @@
+{
+  "root": {
+    "type": "row",
+    "height": 26,
+    "padding-x": "small",
+    "gap": "tiny",
+    "justify": "center",
+    "children": [
+      {
+        "type": "wavy-ring",
+        "size": 15,
+        "wavy": false,
+        "thickness": 2,
+        "track": "muted",
+        "track-opacity": 0.35,
+        "color": "=payload.paused ? 'muted' : payload.phase == 'break' ? 'foreground' : 'accent'",
+        "value": "=(payload.left ?? 0) / max(1, payload.total ?? 1)"
+      },
+      {
+        "type": "rolling-text",
+        "text": "=format('{}:{}{}', round(max(0, payload.left ?? 0) / 60 - 0.5), max(0, payload.left ?? 0) % 60 < 10 ? '0' : '', max(0, payload.left ?? 0) % 60)",
+        "color": "=payload.paused ? 'muted' : payload.phase == 'break' ? 'foreground' : 'accent'",
+        "size": "caption",
+        "weight": "title"
+      }
+    ]
+  }
+}

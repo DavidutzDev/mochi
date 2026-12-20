@@ -13,17 +13,17 @@ While it records, use the computer as when the problem shows: play the game, pla
 
 The report has:
 
-- **CPU** over time, every half second, for mochid, Quickshell and the programs they start, like `nvidia-smi` or `curl`, in percent of one core: 100% is one core busy.
+- **CPU** over time, every half second, for mochid, mochi-ui and the programs they start, like `nvidia-smi` or `curl`, in percent of one core: 100% is one core busy.
 - **Frames drawn**: how many frames each of the shell's windows drew each second, the island and the desktop of each monitor. Idle, it's close to 0. Something that moves draws up to the monitor's refresh rate, 144 times a second on a 144 Hz monitor, which is what costs on a gaming setup.
 - **Wake-ups**: how often each process woke up. Many wake-ups with little CPU still keep a core from resting.
 - **mochid's flame graph**: where mochid's own time went, function by function. Click a box to zoom in.
 - The busiest threads, each module's time in its own task, memory, and the machine: Mochi's version, the compositor, the monitors, the CPU and the kernel.
 
-Quickshell's QML has no flame graph: that needs a Quickshell built with Qt's QML profiler. Its threads, frames and wake-ups usually tell enough: a window drawing every frame while nothing should move points at an animation.
+mochi-ui has no flame graph. Its threads, frames and wake-ups usually tell enough. A window that draws every frame while nothing should move points at an animation.
 
 ## Live, in dev mode
 
-`mochid --dev`, which `cargo run -p mochid` starts, shows a bubble with its revision. Click it for the profiler: what mochid, Quickshell and the helpers cost now, the last minute of CPU, the frames each window draws, and the busiest threads and modules, twice a second. Record 30 s writes the same report as `mochi profile`, and Open the report opens it. Close, or a click on the bubble, stops it.
+`mochid --dev`, which `cargo run -p mochid` starts, shows a bubble with its revision. Click it for the profiler: what mochid, mochi-ui and the helpers cost now, the last minute of CPU, the frames each window draws, and the busiest threads and modules, twice a second. Record 30 s writes the same report as `mochi profile`, and Open the report opens it. Close, or a click on the bubble, stops it.
 
 ## What it costs
 

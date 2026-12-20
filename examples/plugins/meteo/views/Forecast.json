@@ -1,0 +1,62 @@
+{
+  "root": {
+    "type": "column",
+    "padding": "padding",
+    "gap": "medium",
+    "align": "center",
+    "children": [
+      {
+        "type": "row",
+        "gap": "medium",
+        "children": [
+          {"type": "symbol", "size": 34, "color": "accent", "name": "=payload.kind == 'clear' ? ((payload.day ?? true) ? 'clear_day' : 'clear_night') : payload.kind == 'fog' ? 'foggy' : payload.kind == 'rain' ? 'rainy' : payload.kind == 'snow' ? 'weather_snowy' : payload.kind == 'storm' ? 'thunderstorm' : 'cloud'"},
+          {
+            "type": "column",
+            "children": [
+              {
+                "type": "text",
+                "size": "title",
+                "weight": "title",
+                "text": "=format('{}{} · {}', payload.temperature, payload.unit ?? '', payload.description ?? '')"
+              },
+              {
+                "type": "text",
+                "size": "caption",
+                "color": "muted",
+                "text": "=format('{} · feels like {}° · wind {} {}', payload.place ?? '', payload.feels_like, payload.wind, payload.wind_unit ?? '')"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "gap": "huge",
+        "align": "start",
+        "children": [
+          {
+            "type": "column",
+            "for": "=payload.days ?? []",
+            "key": "=item.date",
+            "gap": "tiny",
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "size": "caption",
+                "color": "muted",
+                "text": "=index == 0 ? 'Today' : index == 1 ? 'Tomorrow' : format('In {} days', index)"
+              },
+              {"type": "symbol", "size": 20, "name": "=item.kind == 'clear' ? (true ? 'clear_day' : 'clear_night') : item.kind == 'fog' ? 'foggy' : item.kind == 'rain' ? 'rainy' : item.kind == 'snow' ? 'weather_snowy' : item.kind == 'storm' ? 'thunderstorm' : 'cloud'"},
+              {
+                "type": "text",
+                "size": "caption",
+                "text": "=format('{}° {}°', item.min, item.max)"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -4,6 +4,8 @@ A plugin backend can be written in any language: mochid starts a program and tal
 
 The Python SDK below is `examples/python/hello/mochi_plugin.py` in the repository, with an example plugin next to it. Mochi's test suite runs that plugin in a real mochid, so the code on this page works.
 
+An SDK covers the backend only. A plugin in any language draws its views as [declarative views](declarative-views.md), `.json` files in `views/` that need no code: the hello plugin's are `views/Hello.json` and `views/Bubble.json`. Only Rust plugins can also have [native views](native-views.md).
+
 ## What an SDK does
 
 ### 1. Connect

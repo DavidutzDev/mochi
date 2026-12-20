@@ -1,0 +1,28 @@
+[package]
+name = "mochi-ui-capture"
+description = "Screencopy for Mochi's GPUI views, on a Wayland connection of its own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No gpui, so it unit-tests alone. Declared up front for W0-F.
+[dependencies]
+libc.workspace = true
+log.workspace = true
+memmap2.workspace = true
+thiserror.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-hyprland.workspace = true
+wayland-protocols-wlr.workspace = true
+
+[lints]
+workspace = true
+
+# Only for examples/screencopy_view.rs, which shows a stream in a GPUI window.
+[dev-dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+mochi-ui-kit.workspace = true

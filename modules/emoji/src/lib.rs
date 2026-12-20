@@ -19,7 +19,6 @@ mod tour;
 
 use std::path::PathBuf;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, CallError, ContributionSpec,
     Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -31,7 +30,8 @@ use crate::recents::Recents;
 use crate::search::{Emoji as Entry, GROUPS, TABLE};
 use crate::tones::{Tone, Tones};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Picker"];
 
 /// The most results the launcher's search answers with.
 const MAX_RESULTS: usize = 50;
@@ -61,7 +61,7 @@ impl Module for Emoji {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

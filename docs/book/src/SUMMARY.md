@@ -55,6 +55,8 @@
 - [Writing views](views.md)
 - [Writing plugins](writing-plugins.md)
   - [Plugin manifest](plugin-manifest.md)
+  - [Declarative views](declarative-views.md)
+  - [Native views](native-views.md)
   - [The Rust SDK](sdk.md)
   - [Making an SDK](custom-sdks.md)
   - [Launcher providers](launcher-providers.md)

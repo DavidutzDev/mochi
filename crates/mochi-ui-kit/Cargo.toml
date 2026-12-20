@@ -1,0 +1,33 @@
+[package]
+name = "mochi-ui-kit"
+description = "What every Mochi GPUI view uses: the daemon client, the theme, the view registry and the controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Every dependency the kit's modules will need is declared here up front, so
+# the units that fill them in never edit this file or Cargo.lock.
+[dependencies]
+anyhow.workspace = true
+async-channel.workspace = true
+futures.workspace = true
+gpui.workspace = true
+image.workspace = true
+jiff.workspace = true
+log.workspace = true
+memmap2.workspace = true
+mochi-protocol.workspace = true
+mochi-ui-capture.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+# The gallery and controls gallery examples open a window.
+[dev-dependencies]
+gpui_platform.workspace = true
+
+[lints]
+workspace = true

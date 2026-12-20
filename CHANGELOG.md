@@ -2,6 +2,20 @@
 
 Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor release may change the config format, the protocol or the module interface; the changelog says when.
 
+## Unreleased
+
+### Changed
+
+- Mochi draws its interface with `mochi-ui`, a program of its own written in Rust on [GPUI](https://www.gpui.rs), instead of Quickshell and QML. mochid starts it as it started Quickshell, and every view is ported. The packages install `mochi-ui` next to mochid, with Inter's static weights and the filled icon font it needs, and depend on Vulkan (`vulkan-icd-loader`) instead of Quickshell. The lock screen draws with `mochi-ui --lock-face` on the CPU, through lavapipe (`vulkan-swrast` on Arch, Mesa's `lvp_icd` elsewhere); `mochid doctor` says whether it is there.
+- Plugins draw their views as `.json` files under `views/`, which every `mochi-ui` reads, or as a crate of native GPUI views that `mochi plugins install` compiles into a `mochi-ui` of your own. QML views no longer show: `mochi plugins list` names a plugin that only has QML, and its backend keeps running. An override of a builtin view is `views/overrides/<module>/<View>.json`, or a native view. See the book's pages on writing plugins, declarative views and native views.
+- `mochid --ui PATH` runs another UI program in place of `mochi-ui`. `--quickshell` is accepted and ignored, with a warning, so an old service file still starts mochid.
+- The module interface: a builtin module's `assets()` returns `Assets::Names` with the views it names, and a plugin's `Assets::Plugin`. The shell directory mochid writes holds only the fonts and plugins' view files.
+- `mochi profile` and the dev panel's profiler call the UI's process group `ui`, which was `quickshell`.
+
+### Removed
+
+- The QML views, Quickshell and every package's dependency on it. `mochi-bin` from the flake needs a release from after 0.4.8, the first with `mochi-ui`; until then, use the flake's `mochi` package.
+
 ## 0.4.8 - 2026-11-23
 
 ### Fixed

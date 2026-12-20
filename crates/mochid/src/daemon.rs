@@ -33,7 +33,7 @@ use crate::settings::{self, Store};
 /// The module that shows the settings panel, which hears about changes.
 const SETTINGS: &str = "settings";
 
-/// How long a new Quickshell process gets to say hello.
+/// How long a new UI process gets to say hello.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long modules get to finish when the daemon stops.
 const SHUTDOWN: Duration = Duration::from_secs(2);
@@ -86,7 +86,7 @@ pub struct Inputs {
 struct Client {
     sender: UnboundedSender<DaemonMessage>,
     role: Option<Role>,
-    /// For a UI that isn't the Quickshell mochid started, the process that
+    /// For a UI that isn't the UI mochid started, the process that
     /// said hello: the island answers no password prompt from it.
     foreign: Option<Option<u32>>,
 }
@@ -124,17 +124,24 @@ pub struct Daemon {
     runner: Runner,
     /// Attached once the shell is written; `None` only during startup.
     supervisor: Option<Supervisor>,
-    /// The modules whose views the running Quickshell has.
+    /// The modules whose views the running UI has.
     shell: Vec<&'static str>,
     /// The builtin views plugins replace, by module: file name and the
     /// plugin's file.
     overrides: BTreeMap<&'static str, Vec<(String, PathBuf)>>,
+    /// Which plugin replaces each builtin view, as `module/view`, by a
+    /// file or natively.
+    override_owners: BTreeMap<String, &'static str>,
     /// Each running plugin's revision, to restart it when its files change.
     revisions: BTreeMap<&'static str, String>,
     /// The plugins plugins.toml lists, for `mochi status`.
     listed: Vec<modules::Listed>,
     /// Plugins whose backend gave up, and why.
     failed: BTreeMap<&'static str, String>,
+    /// The `mochi-ui` with the plugins' native views to run, when it fits.
+    ui_host: mochi_core::supervisor::UiHost,
+    /// Plugins whose native views that `mochi-ui` lacks, and why.
+    native_notes: BTreeMap<String, String>,
     /// Who watches whose state: watched module to watchers.
     watchers: BTreeMap<String, BTreeSet<&'static str>>,
     /// What each module was last told is offered to it.
@@ -199,9 +206,12 @@ impl Daemon {
             supervisor: None,
             shell: Vec::new(),
             overrides: BTreeMap::new(),
+            override_owners: BTreeMap::new(),
             revisions: BTreeMap::new(),
             listed: Vec::new(),
             failed: BTreeMap::new(),
+            ui_host: mochi_core::supervisor::UiHost::default(),
+            native_notes: BTreeMap::new(),
             watchers: BTreeMap::new(),
             offered: BTreeMap::new(),
             compositor,
@@ -227,6 +237,12 @@ impl Daemon {
         let id = BubbleId(self.runner.ids.next().0);
         self.bubbles.show(id, CORE_ID, spec);
         self.dev_bubble = Some(id);
+    }
+
+    /// What the supervisor reads at each start to run the `mochi-ui` with
+    /// the plugins' native views; [`Daemon::apply`] keeps it current.
+    pub fn ui_host(&self) -> mochi_core::supervisor::UiHost {
+        self.ui_host.clone()
     }
 
     pub fn attach(&mut self, supervisor: Supervisor) {
@@ -288,21 +304,33 @@ impl Daemon {
             }
         }
 
-        let overrides = overrides(&catalog.plugins, &wanted, &builtin);
+        let (overrides, owners) = overrides(&catalog.plugins, &wanted, &builtin);
         let views: Vec<&dyn Module> = wanted
             .iter()
             .filter_map(|id| builtin.iter().find(|module| module.id() == *id))
             .map(|module| module.as_ref())
             .collect();
         self.runner.write_shell(&views, &overrides)?;
-        // A module new to the shell needs a fresh Quickshell to find its
-        // views' types, and so do new overrides and a plugin's new files.
+        // A module new to the shell needs the UI to read its
+        // views again, and so do new overrides and a plugin's new files.
         // At startup none runs yet.
         let added = wanted.iter().any(|id| !self.shell.contains(id));
         let reload = added || updated || overrides != self.overrides;
+        // mochi-ui builds a view once and keeps it while it shows, so a
+        // view replaced or given back only shows in a fresh process.
+        let replaced = owners != self.override_owners;
         self.shell = wanted.clone();
         self.overrides = overrides;
-        if reload {
+        self.override_owners = owners;
+        // So does a mochi-ui with native plugin views, or the stock one
+        // after it.
+        let new_host = self.pick_ui_host(&catalog.plugins);
+        if new_host || replaced {
+            if let Some(supervisor) = &self.supervisor {
+                tracing::info!(new_host, replaced, "restarting the UI for other views");
+                supervisor.reload();
+            }
+        } else if reload {
             self.reload_ui();
         }
 
@@ -541,7 +569,7 @@ impl Daemon {
                 .handshake_deadline
                 .is_some_and(|deadline| deadline <= now)
             {
-                tracing::warn!("quickshell never said hello, restarting it");
+                tracing::warn!("the UI never said hello, restarting it");
                 self.handshake_deadline = None;
                 if let Some(supervisor) = &self.supervisor {
                     supervisor.restart();
@@ -896,7 +924,7 @@ impl Daemon {
                 connection = id,
                 ?pid,
                 ?shell,
-                "a UI connected that isn't the Quickshell mochid started: the island can't answer password prompts from it"
+                "a UI connected that isn't the UI mochid started: the island can't answer password prompts from it"
             );
         }
         self.reply(
@@ -1436,7 +1464,10 @@ impl Daemon {
                 let (state, message) = match (&listed.problem, running, failed) {
                     (Some(problem), _, _) => (PluginState::Missing, Some(problem.clone())),
                     (None, Some(_), Some(error)) => (PluginState::Failed, Some(error.clone())),
-                    (None, Some(_), None) => (PluginState::Running, None),
+                    (None, Some(_), None) => (
+                        PluginState::Running,
+                        self.native_notes.get(&listed.id).cloned(),
+                    ),
                     (None, None, _) => (
                         PluginState::Disabled,
                         Some("add it to `modules` in config.toml".into()),
@@ -1487,9 +1518,64 @@ impl Daemon {
         }
     }
 
+    /// Picks the `mochi-ui` with the plugins' native views when its stamp
+    /// fits the plugins installed, and notes the plugins it lacks. Returns
+    /// whether the pick changed.
+    fn pick_ui_host(
+        &mut self,
+        plugins: &BTreeMap<&'static str, crate::plugins::PluginModule>,
+    ) -> bool {
+        use mochi_plugins::ui_host::{self, Status};
+        let natives = ui_host::natives(
+            plugins
+                .iter()
+                .map(|(id, plugin)| (*id, plugin.dir(), plugin.manifest())),
+        );
+        self.native_notes.clear();
+        let status = match ui_host::host_dir() {
+            Some(dir) => ui_host::status(&dir, &natives),
+            None => Status::NotNeeded,
+        };
+        let host = match status {
+            Status::NotNeeded => None,
+            Status::Ready(binary) => {
+                tracing::info!(binary = %binary.display(), "plugins' native views are built in");
+                Some(binary)
+            }
+            Status::Stale { why, plugins } => {
+                tracing::warn!(
+                    ?plugins,
+                    "{why}: run `mochi plugins install`; their .json views show meanwhile"
+                );
+                for id in plugins {
+                    self.native_notes.insert(
+                        id,
+                        format!("{why}: run `mochi plugins install` for its native views; its .json views show meanwhile"),
+                    );
+                }
+                None
+            }
+        };
+        for (id, plugin) in plugins {
+            if let Some(note) = plugin.manifest().needs_migration(plugin.dir()) {
+                tracing::warn!(plugin = id, "{note}");
+                self.native_notes.insert((*id).to_owned(), note);
+            }
+        }
+        let mut current = self
+            .ui_host
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *current == host {
+            return false;
+        }
+        *current = host;
+        true
+    }
+
     /// Has the UI read the shell directory again. A running one reloads in
     /// place, keeping its windows, and says hello again; one that doesn't
-    /// within the handshake's time, or none at all, gets a fresh Quickshell.
+    /// within the handshake's time, or none at all, gets a fresh one.
     fn reload_ui(&mut self) {
         if self.ui_connected() {
             tracing::info!("reloading the UI for new views");
@@ -1501,7 +1587,7 @@ impl Daemon {
     }
 
     /// Why the island can't answer password prompts, if a UI connection
-    /// isn't the Quickshell mochid started.
+    /// isn't the UI mochid started.
     fn foreign_ui(&self) -> Option<String> {
         let foreign = self.clients.values().find_map(|client| client.foreign)?;
         let who = foreign.map_or_else(
@@ -1509,7 +1595,7 @@ impl Daemon {
             |pid| format!("process {pid}"),
         );
         Some(format!(
-            "{who} connected as the UI, but isn't the Quickshell mochid started"
+            "{who} connected as the UI, but isn't the UI mochid started"
         ))
     }
 
@@ -1547,9 +1633,9 @@ impl Daemon {
 /// passed on: a frame or two to update the input region.
 const PASS_ON_DELAY: Duration = Duration::from_millis(80);
 
-/// The core view that lists an area's hidden bubbles, `island/<view>.qml`.
+/// The `mochi` view that lists an area's hidden bubbles.
 const HIDDEN_VIEW: &str = "HiddenBubbles";
-/// `island/DevBubble.qml`, the bubble of `mochid --dev`.
+/// The `mochi` view that is the bubble of `mochid --dev`.
 const DEV_VIEW: &str = "DevBubble";
 const PROFILER_VIEW: &str = "Profiler";
 
@@ -1557,18 +1643,24 @@ fn hidden_payload(area: Area, bubbles: &[mochi_protocol::Bubble]) -> Value {
     serde_json::json!({ "area": area, "bubbles": bubbles })
 }
 
+/// The files that replace builtin views, by module: file name and the
+/// plugin's file.
+type OverrideFiles = BTreeMap<&'static str, Vec<(String, PathBuf)>>;
+/// Which plugin replaces each builtin view, as `module/view`.
+type OverrideOwners = BTreeMap<String, &'static str>;
+
 fn overrides(
     plugins: &BTreeMap<&'static str, crate::plugins::PluginModule>,
     enabled: &[&'static str],
     modules: &[Box<dyn Module>],
-) -> BTreeMap<&'static str, Vec<(String, PathBuf)>> {
-    let mut overrides: BTreeMap<&'static str, Vec<(String, PathBuf)>> = BTreeMap::new();
-    let mut owners: BTreeMap<String, &'static str> = BTreeMap::new();
+) -> (OverrideFiles, OverrideOwners) {
+    let mut overrides = OverrideFiles::new();
+    let mut owners = OverrideOwners::new();
     for (id, plugin) in plugins {
         if !enabled.contains(id) {
             continue;
         }
-        for (module, view, file) in plugin.overrides() {
+        for crate::plugins::Override { module, view, how } in plugin.overrides() {
             let name = format!("{module}/{view}");
             let Some(target) = modules
                 .iter()
@@ -1581,7 +1673,9 @@ fn overrides(
                 tracing::warn!(plugin = id, view = %name, "replaces a view that doesn't exist");
                 continue;
             }
-            if !file.is_file() {
+            if let crate::plugins::How::File(file) = &how
+                && !file.is_file()
+            {
                 tracing::warn!(plugin = id, file = %file.display(), "the override's file is missing");
                 continue;
             }
@@ -1590,13 +1684,22 @@ fn overrides(
                 continue;
             }
             owners.insert(name, id);
+            // A native override has no file: mochi-ui's registry picks it
+            // while the plugin runs.
+            let crate::plugins::How::File(file) = how else {
+                continue;
+            };
+            let extension = file
+                .extension()
+                .map(|extension| extension.to_string_lossy().into_owned())
+                .unwrap_or_default();
             overrides
                 .entry(target.id())
                 .or_default()
-                .push((format!("{view}.qml"), file));
+                .push((format!("{view}.{extension}"), file));
         }
     }
-    overrides
+    (overrides, owners)
 }
 
 /// Whether `new` differs from `old` only in `live` keys.

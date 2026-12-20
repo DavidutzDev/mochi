@@ -7,13 +7,17 @@ For working on Mochi itself. The book's [How it works](book/src/how-it-works.md)
 | Crate | What it holds |
 |---|---|
 | `crates/mochi-protocol` | The messages between `mochid`, the UI, the CLI and plugin backends, the theme's types, `API` and the version. Everything else depends on it. |
-| `crates/mochi-core` | The `Module` trait and `ModuleCtx`, the arbiter that decides what each island shows, bubbles, `config.toml` and `theme.toml`, the settings panel's changes (`changes.rs`), the asset writer that builds the shell directory, the Quickshell supervisor, and the core QML in `qml/`. |
+| `crates/mochi-core` | The `Module` trait and `ModuleCtx`, the arbiter that decides what each island shows, bubbles, `config.toml` and `theme.toml`, the settings panel's changes (`changes.rs`), the writer of the shell directory, and the UI's supervisor. |
 | `crates/mochi-compositor` | Workspaces, windows and outputs from standard Wayland protocols, with per-compositor extras behind one handle. |
 | `crates/mochi-plugins` | Plugin manifests, `plugins.toml` and its lock file, installing plugins, and Bento's registry and packages. |
 | `crates/mochid` | The daemon: the loop, the module runner, the socket, the settings store, plugins as modules, Bento's commands, the session lock and `mochid doctor`. |
 | `crates/mochi` | The `mochi` CLI. |
-| `crates/mochi-sdk` | The SDK for plugin backends written in Rust. |
-| `modules/<id>` | One crate per builtin module: `src/`, `qml/`, and `settings.toml`, the commented example that also feeds the settings panel and the docs. |
+| `crates/mochi-sdk` | The SDK for plugin backends written in Rust, and with its `ui` feature for native plugin views. |
+| `crates/mochi-ui` | `mochi-ui`, the interface: the shell windows, the `mochi` module's own views, the lock face and the command line. |
+| `crates/mochi-ui-kit` | The kit every view is built on: the theme, the daemon client, the view registry, the controls and the declarative views. |
+| `crates/mochi-ui-capture` | Screen copies for the views that show the screen. |
+| `crates/mochi-lock` | The lock screen's own process: the session lock, PAM, and the private display `mochi-ui --lock-face` draws on. |
+| `modules/<id>` | One crate per builtin module: `src/`, `ui/` with its views (crate `mochi-view-<id>`), and `settings.toml`, the commented example that also feeds the settings panel and the docs. |
 
 ## The daemon loop
 
@@ -25,11 +29,17 @@ Modules run on tasks of their own (`crates/mochid/src/modules.rs`, `Runner`). Th
 
 ## The UI
 
-Quickshell runs `$XDG_RUNTIME_DIR/mochi/shell/shell.qml`, which `mochi_core::assets` writes from the core QML and each running module's `qml/`, copied or, in dev mode, linked to the source tree. `Supervisor` starts Quickshell, restarts it with a backoff when it exits, and gives up after repeated failures.
+`mochi-ui` (`crates/mochi-ui`) draws the interface with GPUI: the island, the bubbles, the overlays, the virtual screens and the desktop widgets' windows, on every monitor. `Supervisor`, in `crates/mochi-core/src/supervisor.rs`, starts it with `--path $XDG_RUNTIME_DIR/mochi/shell --no-color`, restarts it with a backoff when it exits, and gives up after repeated failures. It runs the `mochi-ui` next to `mochid`, or the one `mochi plugins install` built with plugins' native views while that one fits the installed plugins, or the program `mochid --ui` names.
 
-`qml/island/Daemon.qml` is the UI's one connection. On `hello` the daemon sends everything again: modules, contributions, each module's state, what each island shows, bubbles and the theme. Nothing in QML has to survive a restart or a reload. A module turned on sends `reload_views`, and the UI reloads in place with Quickshell's soft reload, which keeps its windows.
+The views are compiled in. Each builtin module's views are a crate of their own, `modules/<id>/ui` (`mochi-view-<id>`), built on `crates/mochi-ui-kit`, the kit: the theme, the daemon client, the view registry, the controls and the declarative views' renderer. `crates/mochi-ui/src/views.rs` registers every view crate, and Mochi's own views, like the hidden bubbles' list or the dev bubble, are in `crates/mochi-ui/src/mochi_views` under the module name `mochi`. `crates/mochi-ui-capture` copies the screen for the capture, colors and share modules.
 
-Views are `modules/<id>/<View>.qml`, loaded by URL with the module's state or the activity's payload as `payload`. Mochi's own views, like the hidden bubbles' list or the dev bubble, are in `qml/island/` under the module name `mochi`.
+`mochi_core::assets` writes the shell directory: links to the fonts, and the view files of plugins, `.json` declarative views and the files that override a builtin view. A builtin module writes nothing there; its `assets()` lists its view names, `Assets::Names`, which mochid checks contributions and activities against.
+
+`mochi_ui_kit::daemon` is the UI's one connection. On `hello` the daemon sends everything again: modules, contributions, each module's state, what each island shows, bubbles and the theme. Nothing in the UI has to survive a restart. A module turned on sends `reload_views`, and mochi-ui reads the plugins' view files anew the next time it builds a view; a change of overrides, or of the plugins' native build, restarts it.
+
+The registry looks a view up as `(module, view)`: a plugin's `.json` file in `modules/<module>/<View>.json` first, then a plugin's native override while that plugin runs, then the builtin. A view gets the module's state or the activity's payload as its payload.
+
+The lock screen is `mochi-ui --lock-face`, which `mochi-lock` starts on its own private display with lavapipe, Vulkan on the CPU, and a shell directory the lock module writes.
 
 ## Contributions
 
@@ -43,17 +53,19 @@ Renamed module ids keep working through `mochi_protocol::RENAMED_MODULES`: the c
 
 ## Plugins
 
-A plugin is a module from outside the binary: a manifest, QML views, and usually a backend that `mochid` starts and talks to over the socket with the same messages builtins use (`crates/mochid/src/plugins.rs`). `mochi plugins install` resolves sources into the lock file and builds them. Bento, in `crates/mochi-plugins/src/bento.rs` and `crates/mochid/src/bento/`, installs and shares themes, plugins and whole setups.
+A plugin is a module from outside the binary: a manifest, views (`.json` files, or a crate of native views), and usually a backend that `mochid` starts and talks to over the socket with the same messages builtins use (`crates/mochid/src/plugins.rs`). `mochi plugins install` resolves sources into the lock file and builds them. Bento, in `crates/mochi-plugins/src/bento.rs` and `crates/mochid/src/bento/`, installs and shares themes, plugins and whole setups.
 
 ## One shell per session
 
-`crates/mochid/src/session.rs` holds a lock per Wayland display in `$XDG_RUNTIME_DIR/mochi`, so a second daemon refuses to start. A dev daemon, the default of a debug build, sends the holder `step_aside`: it stops its modules and Quickshell, waits for the dev daemon's process to end, and starts again in the same process.
+`crates/mochid/src/session.rs` holds a lock per Wayland display in `$XDG_RUNTIME_DIR/mochi`, so a second daemon refuses to start. A dev daemon, the default of a debug build, sends the holder `step_aside`: it stops its modules and the UI, waits for the dev daemon's process to end, and starts again in the same process.
 
 ## Tests
 
 - Unit tests next to the code, `cargo test --workspace`.
-- End-to-end tests in `crates/mochid/tests` run the real daemon with a fake Quickshell and play the UI and the CLI over the socket.
-- `views_check` compiles every QML view with Quickshell offscreen, so a typo in a view fails the build.
+- End-to-end tests in `crates/mochid/tests` run the real daemon with a fake UI program and play the UI and the CLI over the socket.
+- `views_check` in mochid compares each builtin module's `VIEWS` with mochi-ui's registry, so a view a module names but mochi-ui lacks fails the build.
+- `crates/mochi-core/tests/design.rs` rejects raw sizes and colors in the view crates; see [Writing views](views.md).
+- `crates/mochid/tests/record.rs`, ignored by default, runs the real mochi-ui in a Wayland session.
 - `nix build .#mochi` runs all of them in a release build.
 
 ## Releases

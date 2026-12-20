@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 enumflags2.workspace = true
 futures-util.workspace = true
-include_dir.workspace = true
 mochi-core.workspace = true
 png.workspace = true
 schemars.workspace = true

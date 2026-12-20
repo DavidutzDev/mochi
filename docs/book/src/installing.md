@@ -2,7 +2,7 @@
 
 ## Nix
 
-The flake has the `mochi` package, with both binaries, the systemd unit and the Quickshell version `mochid` expects. It also has a home-manager module, a NixOS module and an overlay. Add it to your flake's inputs, pinned to a release:
+The flake has the `mochi` package, with `mochid`, `mochi`, the interface `mochi-ui`, the lock screen's `mochi-lock`, the fonts and the systemd unit. It also has a home-manager module, a NixOS module and an overlay. Add it to your flake's inputs, pinned to a release:
 
 ```nix
 mochi = {
@@ -11,7 +11,7 @@ mochi = {
 };
 ```
 
-With `follows`, Mochi builds with your nixpkgs, which needs Rust 1.98 or newer. Quickshell stays pinned by Mochi's own lock file either way.
+With `follows`, Mochi builds with your nixpkgs, which needs Rust 1.98 or newer.
 
 ### home-manager
 
@@ -101,7 +101,7 @@ makepkg -si
 
 Once they're on the AUR, `paru -S mochi` or `yay -S mochi` does the same.
 
-Both depend on `quickshell`, `gpu-screen-recorder` and `inter-font` from the official repositories, and download the Material Symbols icon font from Google's repository, pinned to one commit. The build runs the test suite. They install `mochid`, `mochi`, the systemd user unit, `mochi-share-picker` and `mochi-askpass`. `mochi-bin` takes both fonts from the release archive instead, so it doesn't need `inter-font`. Optional dependencies:
+They depend on `gpu-screen-recorder`, `inter-font`, the Vulkan loader `vulkan-icd-loader` and `vulkan-swrast`, Mesa's Vulkan on the CPU, which draws the lock screen, from the official repositories, and download the Material Symbols icon font from Google's repository, pinned to one commit. The build runs the test suite. They install `mochid`, `mochi`, `mochi-ui`, `mochi-lock`, the systemd user unit, `mochi-share-picker` and `mochi-askpass`. `mochi-bin` takes both fonts from the release archive instead, so it doesn't need `inter-font`. Optional dependencies:
 
 - `wl-clipboard`, to copy screenshots.
 - `satty`, the default screenshot editor.
@@ -126,7 +126,7 @@ screencopy {
 }
 ```
 
-The `PKGBUILD`s live in `packaging/arch`. When Quickshell in the official repositories moves past the version `mochid` expects, `mochid` refuses to start until a Mochi release follows it.
+The `PKGBUILD`s live in `packaging/arch`.
 
 ## From a release
 
@@ -148,7 +148,7 @@ Options go after `sh -s --`:
 | `--uninstall` | Remove what it installed |
 | `--force` | Install even when the same version is there, or when a package manager installed Mochi |
 
-`MOCHI_FROM_SOURCE=1` builds the release from source with cargo instead of downloading it, and `MOCHI_FROM_SOURCE=main` builds the latest commit, for systems the releases don't cover. That needs `git`, `cargo` with Rust 1.98 or newer, `pkg-config` and `libpulse`'s headers:
+`MOCHI_FROM_SOURCE=1` builds the release from source with cargo instead of downloading it, and `MOCHI_FROM_SOURCE=main` builds the latest commit, for systems the releases don't cover. That needs `git`, `cargo` with Rust 1.98 or newer, `pkg-config`, `unzip`, and the headers of `libpulse`, PAM, `libxkbcommon` and `freetype`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/DavidutzDev/mochi/main/install.sh | MOCHI_FROM_SOURCE=1 sh
@@ -156,7 +156,7 @@ curl -fsSL https://raw.githubusercontent.com/DavidutzDev/mochi/main/install.sh |
 
 Mochi installed by Nix, pacman, apt or rpm is left to that package manager: the installer says so and stops, unless `--force`.
 
-Either way, Mochi needs Quickshell 0.3 and PulseAudio's library, `libpulse`, which PipeWire systems have too, from your distribution.
+Either way, Mochi needs from your distribution PulseAudio's library, `libpulse`, which PipeWire systems have too, the Wayland client library, `fontconfig`, and a Vulkan loader with a driver for your graphics card. The lock screen draws on the CPU with Mesa's lavapipe, packaged as `mesa-vulkan-drivers` on Debian and Ubuntu, `vulkan-swrast` on Arch; `mochi doctor` says whether it's there.
 
 By hand, each release on [GitHub](https://github.com/DavidutzDev/mochi/releases) has `mochi-<arch>-linux.tar.gz` with a `.sha256`; unpack it and run its `install.sh`, which takes `--prefix` and `--uninstall` too.
 
@@ -166,12 +166,12 @@ Build it yourself:
 
 ```sh
 cargo build --release
-sudo install -m755 target/release/mochid target/release/mochi /usr/bin/
+sudo install -m755 target/release/{mochid,mochi,mochi-ui,mochi-lock} /usr/bin/
 install -Dm644 systemd/mochid.service ~/.config/systemd/user/mochid.service
 systemctl --user enable --now mochid
 ```
 
-`mochid` needs Quickshell 0.3.1 in its `PATH`, and refuses to start with another version.
+`mochid` starts the `mochi-ui` next to it, and refuses one of another version. `mochi-ui` loads Inter and the Material Symbols fonts from `/usr/share/mochi/fonts`, or `share/mochi/fonts` beside its directory: `InterVariable.ttf`, `Inter.ttc`, `MaterialSymbolsRounded.ttf` and `MaterialSymbolsRoundedFilled.ttf`, which `packaging/nix/fonts-filled.py` makes from the outlined one. Without them it uses the system's fonts and draws Mochi's own icons. It needs the same libraries as above.
 
 ## The session
 

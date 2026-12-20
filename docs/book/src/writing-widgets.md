@@ -69,56 +69,48 @@ The first variant is the default: a widget placed before its widget had variants
 
 Adding a look is one more entry in `variants` and, when it doesn't name a view of its own, one more branch in the view that reads `variant`. A look's settings keep their values when the user switches to another look, so a view reads only the ones its look lists: the stacked clock leaves `seconds` alone even when the digital one had it on.
 
-The builtin looks use pieces from the core, in `qs.island`: `ExpressiveShape`, a circle, pentagon, cookie, clover, burst, hexagon, octagon, squircle or pill to set one thing apart; `WavyRing`, how full something is as a ring; `WavyProgress`, a progress line that waves while something plays; and `StackedTime`, a big clock's hour over its minutes. A shape is an accent: one per widget, behind the thing that matters, like today on the calendar.
+The builtin looks use pieces from the kit, `mochi-ui-kit`: the expressive shape, a circle, pentagon, cookie, clover, burst, hexagon, octagon, squircle or pill to set one thing apart; the wavy ring, how full something is as a ring; wavy progress, a progress line that waves while something plays; and stacked time, a big clock's hour over its minutes. A shape is an accent: one per widget, behind the thing that matters, like today on the calendar. A [declarative view](declarative-views.md) has them as the `shape`, `wavy-ring` and `wavy-progress` nodes.
 
 ## The view
 
-The view fills the widget, inside the card's padding when it has a card. It gets:
+The view fills the widget, inside the card's padding when it has a card. It's a [declarative view](declarative-views.md), a `.json` file, or a [native view](native-views.md). Its payload is the offering module's published state, as control center cards get it, with three more keys at the top:
 
-| Property | |
+| Key | |
 |---|---|
-| `payload` | The offering module's published state, as control center cards get it |
-| `settings` | This instance's settings, with the defaults filled in, for a view that declares `property var settings` |
-| `instance` | This instance's id, like `w3`, or `preview` in the drawer's cards, for a view that declares `property string instance` |
-| `variant` | The id of its look, for a view that declares `property string variant` |
+| `settings` | This instance's settings, with the defaults filled in |
+| `instance` | This instance's id, like `w3`, or `preview` in the drawer's cards |
+| `variant` | The id of its look, `""` for the first |
 
-Only `payload` is there in `Component.onCompleted`. The others come right after the view is made, before it first draws, so bind to them rather than reading them once there.
+A declarative widget that shows its label, and nothing while it has none:
 
-```qml
-import QtQuick
-import qs.island
-
-Item {
-    property var payload: null
-    property var settings: ({})
-    property string instance: ""
-
-    Text {
-        anchors.centerIn: parent
-        text: settings.label
-        color: Theme.foreground
-        font.pixelSize: Math.min(parent.height * 0.4, Theme.textDisplay)
-    }
+```json
+{
+  "hidden": "=(payload.settings.label ?? '') == ''",
+  "root": {
+    "type": "column",
+    "children": [
+      {"type": "text", "text": "=payload.settings.label", "size": "display", "weight": "title"}
+    ]
+  }
 }
 ```
 
-A view with looks declares `property string variant: ""` and picks what to draw from it, with the first look for `""`:
+A native view reads the same keys from its payload with `payload(value)` into a type of its own, and picks what to draw from `variant`:
 
-```qml
-Item {
-    property var payload: null
-    property var settings: ({})
-    property string instance: ""
-    property string variant: ""
-
-    readonly property bool stacked: variant === "stacked"
+```rust
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Payload {
+    settings: Settings,
+    instance: String,
+    variant: String,
 }
 ```
 
-Size text from the widget's size, since users resize it. The drawer shows the real view, with the module's real state and the default settings, scaled down and taking no clicks, as the preview on each card, with `instance` set to `preview`: a view keeping content per instance shows none there. Set `property bool hidden: true` to step aside while there's nothing to show; the widget comes back in edit mode, and the drawer's card says there's nothing to show right now. A view with a text field sets `property bool typing: true`: the desktop then takes the keyboard when the user clicks into it, and gives it back on a click elsewhere. Let Escape take the focus off the field.
+Size text from the widget's size, since users resize it. The drawer shows the real view, with the module's real state and the default settings, scaled down and taking no clicks, as the preview on each card, with `instance` set to `preview`: a view keeping content per instance shows none there. A view steps aside while there's nothing to show with `hidden` in a `.json` file, or `MochiView::hidden` returning true; the widget comes back in edit mode, and the drawer's card says there's nothing to show right now. A native view with a text field returns true from `MochiView::wants_keyboard`: the desktop then takes the keyboard when the user clicks into it, and gives it back on a click elsewhere. Let Escape take the focus off the field.
 
 A control center card's view often works as a widget as is: media and battery offer their cards both ways.
 
 ## Instance content
 
-A widget that keeps content per instance, like a note's text, keeps it in its module, keyed by `instance`: it publishes it in its state, by instance, and its view changes it with actions that take the instance's id, like `Daemon.command("notes", "write", [instance, text])`. Name an action in `forget` to drop an instance's content when the user removes it.
+A widget that keeps content per instance, like a note's text, keeps it in its module, keyed by `instance`: it publishes it in its state, by instance, and its view changes it with actions that take the instance's id, like `{"command": ["notes", "write", "=payload.instance", "=value"]}` on a `text-field` in a `.json` view or `cx.daemon().command("notes", "write", [instance, text])` in a native one. Name an action in `forget` to drop an instance's content when the user removes it.

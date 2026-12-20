@@ -23,7 +23,7 @@ impl fmt::Display for ActivityId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
-    /// The Quickshell UI.
+    /// The UI, mochi-ui.
     Ui,
     /// The `mochi` CLI or any other control client.
     Ctl,
@@ -80,7 +80,7 @@ pub enum ClientMessage {
     /// waits for that process to end, then starts again. Answered with `ok`
     /// before it stops.
     StepAside { pid: u32 },
-    /// Records what mochid, Quickshell and the programs they start cost
+    /// Records what mochid, mochi-ui and the programs they start cost
     /// for `seconds`, with a flame graph of mochid, and writes a report.
     /// Answered with `output`, the report's path, once it's written.
     Profile { seconds: u32 },
@@ -181,7 +181,7 @@ pub enum DaemonMessage {
 pub struct Activity {
     pub id: ActivityId,
     pub module: String,
-    /// The view to load: `modules/<module>/<view>.qml`.
+    /// The view to show, by name: the module's `<view>` in mochi-ui.
     pub view: String,
     pub payload: Value,
     /// Whether `view` is the expanded view.
@@ -197,7 +197,7 @@ pub struct Activity {
     /// dismisses it. For views you type into, like a launcher.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub modal: bool,
-    /// A full-screen view, `modules/<module>/<overlay>.qml`, drawn under the
+    /// A full-screen view of the module, by name, drawn under the
     /// island on every monitor while the activity shows. For picking
     /// something on screen, like a region to capture. Implies `modal`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,7 +242,7 @@ pub struct Status {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginStatus>,
     /// Why the island can't answer password prompts, when a connection
-    /// that said it's the UI isn't the Quickshell mochid started.
+    /// that said it's the UI isn't the UI mochid started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_ui: Option<String>,
 }
@@ -559,7 +559,7 @@ mod tests {
                     state: PluginState::Failed,
                     message: Some("it crashed 5 times in a minute".into()),
                 }],
-                foreign_ui: Some("process 7 isn't the Quickshell mochid started".into()),
+                foreign_ui: Some("process 7 isn't the UI mochid started".into()),
             },
         });
         round_trip_daemon(DaemonMessage::Actions {

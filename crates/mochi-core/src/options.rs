@@ -254,7 +254,11 @@ fn collect(
     let Some(properties) = schema.get("properties").and_then(Json::as_object) else {
         return;
     };
+    // By name, then as the example has them. By name explicitly: a build
+    // with gpui in it, like the package's, turns on serde_json's
+    // `preserve_order`, which would keep the schema's order instead.
     let mut keys: Vec<&String> = properties.keys().collect();
+    keys.sort();
     let path_of = |key: &str| {
         if table.is_empty() {
             key.to_owned()

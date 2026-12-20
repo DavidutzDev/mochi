@@ -15,7 +15,6 @@ enumflags2.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 hkdf = "0.12"
-include_dir.workspace = true
 libc.workspace = true
 mochi-core.workspace = true
 num-bigint = "0.4"

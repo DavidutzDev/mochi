@@ -1,0 +1,113 @@
+{
+  "local": {"night": true, "name": "", "level": 0.4},
+  "root": {
+    "type": "column",
+    "width": 560,
+    "gap": "medium",
+    "padding": "large",
+    "align": "stretch",
+    "children": [
+      {"type": "text", "text": "Every node", "size": "headline", "weight": "title"},
+      {
+        "type": "row",
+        "gap": "small",
+        "children": [
+          {"type": "tile", "icon": "wifi", "title": "Wi-Fi", "subtitle": "Home", "checked": true, "horizontal": true, "grow": true},
+          {
+            "type": "tile",
+            "icon": "moon",
+            "title": "Night light",
+            "subtitle": "=local.night ? 'On' : 'Off'",
+            "checked": "=local.night",
+            "horizontal": true,
+            "grow": true,
+            "on-click": {"set": "night", "value": "=!local.night"}
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "gap": "small",
+        "children": [
+          {"type": "button", "text": "Neutral"},
+          {"type": "button", "text": "Accent", "icon": "check", "tone": "accent"},
+          {"type": "button", "text": "Danger", "icon": "power", "tone": "danger"},
+          {"type": "button", "text": "Ghost", "tone": "ghost"},
+          {"type": "spacer"},
+          {"type": "icon-button", "icon": "play", "size": 22},
+          {"type": "switch", "checked": "=local.night", "on-change": {"set": "night", "value": "=value"}}
+        ]
+      },
+      {
+        "type": "row",
+        "gap": "medium",
+        "children": [
+          {"type": "slider", "icon": "moon", "value": "=local.level", "grow": true, "on-change": {"set": "level", "value": "=value"}},
+          {"type": "progress", "value": "=local.level", "width": 120}
+        ]
+      },
+      {"type": "wavy-progress", "value": 0.3, "playing": true},
+      {
+        "type": "row",
+        "gap": "medium",
+        "children": [
+          {
+            "type": "wavy-ring",
+            "value": "=local.level",
+            "thickness": 3,
+            "track": "muted",
+            "track-opacity": 0.35,
+            "child": {"type": "text", "text": "=percent(local.level)", "size": "caption", "weight": "label"}
+          },
+          {
+            "type": "shape",
+            "for": "=['circle', 'clover', 'burst', 'squircle']",
+            "shape": "=item",
+            "child": {"type": "text", "text": "=index + 1", "color": "on-accent", "weight": "title"}
+          },
+          {
+            "type": "stack",
+            "children": [
+              {"type": "symbol", "name": "notifications", "size": 28},
+              {"type": "badge", "count": 3}
+            ]
+          },
+          {"type": "rolling-text", "text": "=round(local.level * 100)", "size": "headline", "weight": "title"}
+        ]
+      },
+      {
+        "type": "text-field",
+        "placeholder": "Your name",
+        "text": "=local.name",
+        "on-submit": {"set": "name", "value": "=value"}
+      },
+      {
+        "type": "text",
+        "if": "=local.name != ''",
+        "text": "=format('Hello, {}!', local.name)",
+        "color": "accent"
+      },
+      {
+        "type": "scroll",
+        "height": "=3 * 44",
+        "children": [
+          {"type": "list-row", "for": "=[1, 2, 3, 4, 5, 6]", "icon": "music", "title": "=format('Row {}', item)", "flat": true}
+        ]
+      },
+      {
+        "type": "row",
+        "padding": "small",
+        "radius": "control",
+        "background": "surface",
+        "border": "border",
+        "gap": "small",
+        "on-click": {"event": "click"},
+        "children": [
+          {"type": "symbol", "name": "info", "color": "muted"},
+          {"type": "text", "text": "A clickable row with a border", "color": "muted", "wrap": true, "grow": true},
+          {"type": "view", "module": "media", "view": "Pill"}
+        ]
+      }
+    ]
+  }
+}

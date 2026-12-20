@@ -1,51 +1,69 @@
 //! What the lock screen's renderer needs, made ready before any lock: a
-//! shell of its own with only Mochi's files, Quickshell, the theme, and the
-//! wallpaper blurred.
+//! shell directory of its own, mochi-ui and its software Vulkan driver, the
+//! theme, and the wallpaper blurred.
 //!
-//! The shell has no module views and no plugin's: the core QML, whose
-//! `lock/LockScreen.qml` is the lock screen, and the fonts. Its files are
-//! copies, never links into a source tree, and it doesn't reload when they
-//! change.
+//! The renderer is `mochi-ui --lock-face`, whose views are compiled in. Its
+//! shell has the fonts, and the view files of the modules whose widgets are
+//! on the lock screen, which only plugins have, never one plugin's override
+//! of another module's view. Its files are copies, never links into a
+//! source tree, and it doesn't reload when they change.
 
 use std::path::{Path, PathBuf};
 
-use mochi_core::assets::{self, Mode};
-
-/// The renderer's `shell.qml`.
-const SHELL: &str = r#"import Quickshell
-import qs.lock
-
-// Mochi's lock screen, drawn on mochi-lock's private display. Written by
-// the lock module; nothing here reloads.
-ShellRoot {
-    settings.watchFiles: false
-
-    LockScreen {}
-}
-"#;
+/// Where the fonts go in the shell, which `mochi-ui --path` reads.
+const FONTS: &str = "fonts";
 
 /// The modules whose views the lock screen always has: the widgets view
 /// that lays it out, and the password field.
 pub const ALWAYS: [&str; 2] = ["widgets", "lock"];
 
-/// Writes the renderer's shell into `dir`, with the views of [`ALWAYS`]
-/// and of `modules`, the ones whose widgets are on the lock screen, copied
-/// from the daemon's `shell`. A module's own views come from `builtin/`
-/// when a plugin overrides some of them, never the plugin's; a plugin's
-/// widgets are there only when the widgets module let them on.
+/// Writes the renderer's shell into `dir`: the fonts Mochi's packages
+/// bring, and the view files of [`ALWAYS`] and of `modules`, the ones whose
+/// widgets are on the lock screen, copied from the daemon's `shell`. Only
+/// plugins have view files; builtin views are compiled into mochi-ui. A
+/// plugin's own views come from `builtin/` when another plugin overrides
+/// some of them, never the override; a plugin's widgets are there only
+/// when the widgets module let them on.
 pub fn write_shell(dir: &Path, shell: Option<&Path>, modules: &[String]) -> std::io::Result<()> {
-    // Copies, so a link left from a development build goes too.
-    let _ = std::fs::remove_file(dir.join("shell.qml"));
-    assets::write_shell(
-        dir,
-        &mochi_core::QML,
-        &[],
-        &assets::find_fonts(),
-        Mode::Copy,
-    )?;
-    let _ = std::fs::remove_file(dir.join("shell.qml"));
-    std::fs::write(dir.join("shell.qml"), SHELL)?;
+    std::fs::create_dir_all(dir)?;
+    // What a lock shell for Quickshell had: shell.qml, the core QML.
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name();
+        if name != FONTS && name != "modules" {
+            let path = entry.path();
+            let _ = if path.is_dir() && !path.is_symlink() {
+                std::fs::remove_dir_all(path)
+            } else {
+                std::fs::remove_file(path)
+            };
+        }
+    }
+    write_fonts(&dir.join(FONTS), &mochi_core::assets::find_fonts())?;
+    std::fs::create_dir_all(dir.join("modules"))?;
     write_views(dir, shell, modules)
+}
+
+/// Links each font into `dir` under its own name, and removes the rest.
+fn write_fonts(dir: &Path, fonts: &[PathBuf]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let names: Vec<_> = fonts.iter().filter_map(|font| font.file_name()).collect();
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        if !names.contains(&entry.file_name().as_os_str()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    for font in fonts {
+        let Some(name) = font.file_name() else {
+            continue;
+        };
+        let link = dir.join(name);
+        if std::fs::read_link(&link).is_ok_and(|target| target == *font) {
+            continue;
+        }
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(font, &link)?;
+    }
+    Ok(())
 }
 
 /// Brings the views in `dir`'s `modules/` in line with the ones the lock
@@ -66,34 +84,23 @@ pub fn write_views(dir: &Path, shell: Option<&Path>, modules: &[String]) -> std:
             if copied.contains(&module) {
                 continue;
             }
-            let builtin = shell.join("builtin").join(&module);
+            // A plugin's own views: `builtin/<id>` when another plugin
+            // overrides some, else its linked directory. A real directory
+            // under `modules/` holds only overrides, never copied.
+            let builtin = shell.join(mochi_core::assets::BUILTIN_DIR).join(&module);
+            let linked = shell.join("modules").join(&module);
             let from = if builtin.is_dir() {
                 builtin
+            } else if linked.is_symlink() {
+                linked
             } else {
-                shell.join("modules").join(&module)
+                continue;
             };
             if from.is_dir() {
                 copy_dir(&from, &dir.join("modules").join(&module))?;
                 copied.push(module);
             }
         }
-    }
-    // Quickshell finds the views by the imports here: without them, a view
-    // can't use the others in its folder.
-    let imports: String = copied
-        .iter()
-        .enumerate()
-        .map(|(index, module)| format!("import \"modules/{module}\" as Module{index}\n"))
-        .collect();
-    let modules_file = format!(
-        "// Written by the lock module: the views the lock screen has.\nimport QtQuick\n{imports}\nQtObject {{}}\n"
-    );
-    if std::fs::read_to_string(dir.join("Modules.qml"))
-        .ok()
-        .as_deref()
-        != Some(&modules_file)
-    {
-        std::fs::write(dir.join("Modules.qml"), modules_file)?;
     }
     // The views of modules the lock screen no longer shows.
     if let Ok(entries) = std::fs::read_dir(dir.join("modules")) {
@@ -142,12 +149,43 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Quickshell, by its full path, from PATH as mochid has it.
-pub fn quickshell() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join("quickshell"))
+/// mochi-ui, by its full path: the one next to mochid, as Mochi's packages
+/// install it, else the first on the PATH mochid has.
+pub fn mochi_ui() -> Option<PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("mochi-ui")));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    beside
+        .into_iter()
+        .chain(std::env::split_paths(&path).map(|dir| dir.join("mochi-ui")))
         .find(|candidate| candidate.is_file())
+}
+
+/// Mesa's lavapipe, the Vulkan driver that draws on the CPU, as the
+/// loader's manifest: the one `MOCHI_LAVAPIPE_ICD` names (the Nix package
+/// sets it), else `vulkan/icd.d/lvp_icd.<arch>.json` in `XDG_DATA_DIRS`,
+/// `/run/opengl-driver/share` (NixOS) or `/usr/share`.
+///
+/// The lock face draws into shared memory on mochi-lock's private display,
+/// which a GPU driver can't present to: with this, mochi-ui never loads one.
+/// Without it, wgpu falls back to OpenGL on llvmpipe.
+pub fn lavapipe() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("MOCHI_LAVAPIPE_ICD").map(PathBuf::from)
+        && named.is_file()
+    {
+        return Some(named);
+    }
+    let data = std::env::var_os("XDG_DATA_DIRS").unwrap_or_default();
+    let dirs = std::env::split_paths(&data)
+        .chain(["/run/opengl-driver/share", "/usr/share"].map(PathBuf::from))
+        .map(|dir| dir.join("vulkan/icd.d"));
+    let names = [
+        format!("lvp_icd.{}.json", std::env::consts::ARCH),
+        "lvp_icd.json".to_owned(),
+    ];
+    dirs.flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|file| file.is_file())
 }
 
 /// An image, or the wallpaper with `auto`, blurred into `out`: a
@@ -238,22 +276,74 @@ mod tests {
     #[test]
     fn writes_a_shell_of_its_own() {
         let dir = std::env::temp_dir().join(format!("mochi-lock-shell-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A shell from when Quickshell drew the lock screen.
+        std::fs::create_dir_all(dir.join("lock")).unwrap();
+        std::fs::write(dir.join("shell.qml"), "ShellRoot {}").unwrap();
+        std::fs::write(dir.join("Modules.qml"), "QtObject {}").unwrap();
         write_shell(&dir, None, &[]).unwrap();
-        let shell = std::fs::read_to_string(dir.join("shell.qml")).unwrap();
-        assert!(shell.contains("LockScreen {}"));
-        assert!(shell.contains("watchFiles: false"));
-        assert!(dir.join("lock/LockScreen.qml").is_file());
-        assert!(dir.join("island/Theme.qml").is_file());
+        assert!(!dir.join("shell.qml").exists());
+        assert!(!dir.join("Modules.qml").exists());
+        assert!(!dir.join("lock").exists());
+        assert!(dir.join("fonts").is_dir());
         // No module's views, nor a plugin's.
         let modules: Vec<_> = std::fs::read_dir(dir.join("modules")).unwrap().collect();
         assert!(modules.is_empty());
-        assert!(
-            !std::fs::symlink_metadata(dir.join("shell.qml"))
-                .unwrap()
-                .is_symlink()
-        );
         // Written again, the same.
         write_shell(&dir, None, &[]).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copies_plugin_views_and_never_an_override() {
+        let root = std::env::temp_dir().join(format!("mochi-lock-views-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (shell, dir, own) = (root.join("shell"), root.join("lock"), root.join("own"));
+        std::fs::create_dir_all(shell.join("modules/idle")).unwrap();
+        std::fs::create_dir_all(shell.join("builtin")).unwrap();
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("Card.json"), "{}").unwrap();
+        // idle: a builtin with an override, which is all its directory has.
+        std::fs::write(shell.join("modules/idle/Pill.json"), "{}").unwrap();
+        // plug: a plugin's linked views. other: a plugin someone overrides.
+        std::os::unix::fs::symlink(&own, shell.join("modules/plug")).unwrap();
+        std::os::unix::fs::symlink(&own, shell.join("builtin/other")).unwrap();
+        std::fs::create_dir_all(shell.join("modules/other")).unwrap();
+        std::fs::write(shell.join("modules/other/Card.json"), "{\"mine\": 1}").unwrap();
+
+        let wanted = ["idle", "plug", "other"].map(str::to_owned);
+        write_shell(&dir, Some(&shell), &wanted).unwrap();
+        assert!(!dir.join("modules/idle").exists());
+        assert_eq!(
+            std::fs::read(dir.join("modules/plug/Card.json")).unwrap(),
+            b"{}"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("modules/other/Card.json")).unwrap(),
+            b"{}"
+        );
+        assert!(!dir.join("modules/plug").is_symlink());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn links_the_fonts_and_drops_the_rest() {
+        let dir = std::env::temp_dir().join(format!("mochi-lock-fonts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let inter = dir.join("Inter.ttc");
+        let filled = dir.join("MaterialSymbolsRoundedFilled.ttf");
+        std::fs::write(&inter, b"inter").unwrap();
+        std::fs::write(&filled, b"filled").unwrap();
+        let fonts = dir.join("fonts");
+        write_fonts(&fonts, &[inter.clone(), filled.clone()]).unwrap();
+        assert_eq!(std::fs::read_link(fonts.join("Inter.ttc")).unwrap(), inter);
+        write_fonts(&fonts, std::slice::from_ref(&filled)).unwrap();
+        assert!(!fonts.join("Inter.ttc").exists());
+        assert_eq!(
+            std::fs::read(fonts.join("MaterialSymbolsRoundedFilled.ttf")).unwrap(),
+            b"filled"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

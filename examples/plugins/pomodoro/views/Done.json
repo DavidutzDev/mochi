@@ -1,0 +1,17 @@
+{
+  "root": {
+    "type": "row",
+    "height": 40,
+    "padding-x": "padding",
+    "gap": "small",
+    "children": [
+      {
+        "type": "symbol",
+        "name": "=payload.phase == 'break' ? 'bolt' : 'leaf'",
+        "color": "accent",
+        "size": 16
+      },
+      {"type": "text", "text": "=payload.text ?? ''", "weight": "title"}
+    ]
+  }
+}

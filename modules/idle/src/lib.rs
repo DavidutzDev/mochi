@@ -17,7 +17,6 @@ mod tour;
 
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActivitySpec, Assets, BoxFuture, CallError, ContributionSpec, Module, ModuleCtx, ModuleError,
     ModuleEvent, Priority,
@@ -25,7 +24,8 @@ use mochi_core::{
 use serde::Deserialize;
 use serde_json::json;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Pill"];
 
 #[derive(Debug, Default)]
 pub struct Idle;
@@ -64,7 +64,7 @@ impl Module for Idle {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {

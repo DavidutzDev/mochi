@@ -1,7 +1,7 @@
 //! The private display the lock screen's renderer draws on: a minimal
 //! Wayland server that only the renderer can connect to.
 //!
-//! It has what Quickshell needs to draw a panel on each monitor and
+//! It has what mochi-ui needs to draw a panel on each monitor and
 //! nothing more: surfaces, shared memory, the layer shell, an output for
 //! each real monitor at its size and scale, and a seat with a pointer. No
 //! keyboard: what's typed stays in the lock. Whatever a client draws only
@@ -9,7 +9,7 @@
 //! can't unlock, can't see a key, and can't reach the real display.
 
 use std::collections::HashMap;
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
@@ -171,6 +171,23 @@ impl Private {
     pub fn dispatch(&mut self) {
         let _ = self.display.dispatch_clients(&mut self.server);
         let _ = self.display.flush_clients();
+    }
+
+    /// Sends the clients what's due, like the frame callbacks
+    /// [`Server::tick`] queued.
+    pub fn flush(&mut self) {
+        let _ = self.display.flush_clients();
+    }
+
+    /// Copies of the two descriptors that turn readable when a client sent
+    /// something or one waits at the socket, for the lock's event loop to
+    /// serve the display at once instead of at its next frame: a client
+    /// makes many round trips before it draws its first frame.
+    pub fn fds(&mut self) -> std::io::Result<[OwnedFd; 2]> {
+        Ok([
+            self.display.backend().poll_fd().try_clone_to_owned()?,
+            self.socket.as_fd().try_clone_to_owned()?,
+        ])
     }
 }
 
@@ -438,6 +455,10 @@ impl WlrLayerShellHandler for Server {
         if let Some(screen) = self.screens.get(&monitor) {
             let size = (screen.size.0 as i32, screen.size.1 as i32);
             surface.with_pending_state(|state| state.size = Some(size.into()));
+            // mochi-ui takes its scale from the outputs its surface is on:
+            // without this, it draws a scale-2 monitor at scale 1, a frame
+            // the lock drops as the wrong size.
+            screen.output.enter(surface.wl_surface());
         }
         surface.send_configure();
         self.panels.push((surface, monitor));

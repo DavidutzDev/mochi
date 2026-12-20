@@ -65,7 +65,7 @@ button { font: inherit; background: var(--surface-2); color: var(--text-primary)
 <div class="tiles" id="tiles"></div>
 
 <h2>CPU</h2>
-<p class="sub">In percent of one core (100% is one core busy), every half second. Helpers are what mochid and Quickshell start, like nvidia-smi or curl.</p>
+<p class="sub">In percent of one core (100% is one core busy), every half second. Helpers are what mochid and mochi-ui start, like nvidia-smi or curl.</p>
 <div class="legend" id="cpu-legend"></div>
 <svg class="chart" id="cpu" viewBox="0 0 1000 280"></svg>
 <details><summary>Table view</summary><table id="cpu-table"></table></details>
@@ -81,7 +81,7 @@ button { font: inherit; background: var(--surface-2); color: var(--text-primary)
 <svg class="chart" id="wake" viewBox="0 0 1000 220"></svg>
 
 <h2>mochid's flame graph</h2>
-<p class="sub" id="flame-about">Where mochid's own time went: each box is a function, as wide as its share of the samples, under the one that called it. Click a box to zoom in, Ctrl+F to search. Quickshell's QML isn't in it.</p>
+<p class="sub" id="flame-about">Where mochid's own time went: each box is a function, as wide as its share of the samples, under the one that called it. Click a box to zoom in, Ctrl+F to search. mochi-ui isn't in it.</p>
 <div id="flame"></div>
 
 <h2>Where the time went</h2>
@@ -100,7 +100,7 @@ button { font: inherit; background: var(--surface-2); color: var(--text-primary)
 <script>
 const D = /*DATA*/null;
 const NS = "http://www.w3.org/2000/svg";
-const GROUPS = [["mochid", "mochid", "--series-1"], ["quickshell", "Quickshell", "--series-2"], ["helpers", "Helpers", "--series-3"]];
+const GROUPS = [["mochid", "mochid", "--series-1"], ["ui", "mochi-ui", "--series-2"], ["helpers", "Helpers", "--series-3"]];
 const WINDOW_COLORS = ["--series-4", "--series-5", "--series-6", "--series-7"];
 const root = document.querySelector(".viz-root");
 const css = name => getComputedStyle(root).getPropertyValue(name).trim();

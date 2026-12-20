@@ -62,8 +62,10 @@ The asset is a tar archive, compressed or not, holding the plugin as it should b
 
 | Key | Default | |
 |---|---|---|
-| `dir` | `"qml"` | Where the views are, relative to the plugin's directory. |
-| `overrides` | `[]` | Builtin views it replaces, as `"<module>/<view>"`. The plugin's `<dir>/overrides/<module>/<view>.qml` takes the place of the module's `<view>.qml` while both are enabled. |
+| `dir` | `"views"` | Where its `.json` views are, relative to the plugin's directory. A plugin with only a `qml/` directory, from before `mochi-ui`, keeps that; its views don't draw, and `mochi plugins list` says they need porting. |
+| `overrides` | `[]` | Builtin views it replaces, as `"<module>/<view>"`. The plugin's `<dir>/overrides/<module>/<view>.json` takes the place of the module's view while both are enabled, or its native crate's view when `native` lists the name. |
+| `crate` | | The directory of its [native view](native-views.md) crate, like `"ui"`. `mochi plugins install` compiles it into the user's `mochi-ui`. |
+| `native` | `[]` | What that crate registers: its own views, like `"Card"`, and the overrides it draws, like `"idle/Pill"`. Needs `crate`. A native view of its own should have a `.json` file too, which shows where the crate isn't built in. |
 
 ## `[uses]`
 
@@ -120,7 +122,7 @@ What the plugin offers other modules, like a card or a page for the control cent
 | `target` | required | The module it's for, like `control-center`, or `mochi` for the shell itself. |
 | `kind` | required | What it is to the target: the control center takes `card` and `page`, the launcher `provider`, and the settings `section`, a view drawn on the module's own page above its options. The shell, `mochi`, takes `preload`: a view it compiles while idle after starting, so the first time it shows doesn't wait for that. A panel the plugin opens on the island is worth it; `{ offered = ["card"] }` compiles the views other modules offer the plugin as those kinds with it. |
 | `id` | required | Unique among the plugin's contributions. |
-| `view` | | The view's file name, without `.qml`. Kinds without a view, like a launcher `provider`, leave it out. |
+| `view` | | The view's name: its `.json` file without the extension, or what its native crate registers. Kinds without a view, like a launcher `provider`, leave it out. |
 | `title` | required | Its heading. |
 | `icon` | | A Mochi symbol, like `clock`, or an icon theme name. |
 | `order` | `0` | Lower comes first. |

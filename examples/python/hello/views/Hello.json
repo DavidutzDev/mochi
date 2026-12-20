@@ -1,0 +1,10 @@
+{
+  "root": {
+    "type": "row",
+    "height": 40,
+    "padding-x": "padding",
+    "children": [
+      {"type": "text", "text": "=payload.text ?? ''", "weight": "title"}
+    ]
+  }
+}

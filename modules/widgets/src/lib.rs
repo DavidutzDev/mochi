@@ -25,7 +25,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::zones::{self, Offsets};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, CallError, Contribution,
@@ -39,7 +38,8 @@ use crate::layout::{Anchor, Layout, Placed, Rule};
 
 pub use crate::layout::FILE;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Analog", "Calendar", "Clock", "Desktop", "Editing", "World"];
 
 /// Checks `widgets.toml`, for `mochi config check`. `false` when there is
 /// none, which is fine too.
@@ -76,7 +76,7 @@ impl Module for Widgets {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

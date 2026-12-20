@@ -8,9 +8,9 @@ Mochi works on Hyprland, niri and Sway. It's young, at version 0.4.8, and alread
 
 ## Why Mochi
 
-### More than a Quickshell config
+### More than a config
 
-Mochi draws its interface with [Quickshell](https://quickshell.org), like many shells. Most of them keep everything in QML: the looks, but also the logic, the timers and the talking to the system. Mochi moves all of that into `mochid`, a daemon written in Rust, and leaves QML only the drawing.
+Many shells keep everything in one scripting layer: the looks, but also the logic, the timers and the talking to the system. Mochi moves the logic into `mochid`, a daemon written in Rust, and draws with `mochi-ui`, a Rust program built on [GPUI](https://www.gpui.rs), the toolkit of the Zed editor.
 
 - **It stays smooth.** The work happens in compiled code, away from what draws, so a busy moment doesn't make an animation stutter.
 - **It's tested.** The rules for what shows and each feature's behavior run in a test suite, end to end.
@@ -66,7 +66,7 @@ On most Linux systems, one command installs the latest release, and updates it w
 curl -fsSL https://raw.githubusercontent.com/DavidutzDev/mochi/main/install.sh | sh -s -- --enable
 ```
 
-Mochi needs [Quickshell](https://quickshell.org) 0.3 and PulseAudio's library, `libpulse`, from your distribution. `--enable` starts it with your session.
+Mochi needs PulseAudio's library, `libpulse`, and a Vulkan driver from your distribution. `--enable` starts it with your session.
 
 - **Nix and NixOS:** the flake has a package, a home-manager module and a NixOS module.
 - **Arch Linux:** `packaging/arch` has `mochi`, `mochi-bin` and `mochi-git`.
@@ -99,7 +99,8 @@ A debug build like this one runs in dev mode. Only one Mochi runs per session, s
 
 ## Credits
 
-- [Quickshell](https://quickshell.org), by outfoxxed and its contributors, draws Mochi's interface. Mochi wouldn't exist without it.
+- [GPUI](https://www.gpui.rs), by Zed Industries and its contributors, draws Mochi's interface.
+- [Quickshell](https://quickshell.org), by outfoxxed and its contributors, drew Mochi's interface up to 0.4.8. Mochi wouldn't exist without it.
 - The [r/unixporn](https://www.reddit.com/r/unixporn/) community, whose desktops showed what a Linux desktop can look like, and inspired this one.
 - [Inter](https://rsms.me/inter/), by Rasmus Andersson, for the text, and [Material Symbols](https://fonts.google.com/icons), by Google, for the icons.
 - The palettes of [Catppuccin](https://catppuccin.com), [Nord](https://www.nordtheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), [Rosé Pine](https://rosepinetheme.com) and [Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme), which Mochi's themes follow.

@@ -80,7 +80,7 @@ With `deny_unknown_fields`, a typo in `config.toml` makes the backend exit with 
 
 | `ModuleEvent` | Comes when |
 |---|---|
-| `Command(command)` | `mochi ipc <id> <action>`, a button in a view running `Daemon.command`, or another module's `call` |
+| `Command(command)` | `mochi ipc <id> <action>`, a button in a view running a `command` action, or another module's `call` |
 | `Clicked(activity)` | A click on one of its activities that has no expanded view |
 | `Hovered { activity, hovered }` | The pointer came onto one of its activities on the island, or left it |
 | `Ended { activity, reason }` | One of its activities is gone: `Expired`, `Dismissed`, `Withdrawn`, `Replaced` or `Outside` |
@@ -119,7 +119,7 @@ A command can wait for its answer, held in a variable or moved into a task, whil
 
 ## Activities
 
-`present` submits an activity to the island and returns its id at once; the arbiter decides when it shows, by priority. `ActivitySpec::new("Done")` shows the view `Done.qml`, with these on top:
+`present` submits an activity to the island and returns its id at once; the arbiter decides when it shows, by priority. `ActivitySpec::new("Done")` shows the view `Done`, from `views/Done.json` or the plugin's native crate, with these on top:
 
 | Builder | Does |
 |---|---|
@@ -142,7 +142,7 @@ A command can wait for its answer, held in a variable or moved into a task, whil
 
 ## Bubbles
 
-`show_bubble` puts a small view next to the island and returns its id. `BubbleSpec::new("Bubble")` shows `Bubble.qml`, a view about 26 pixels tall:
+`show_bubble` puts a small view next to the island and returns its id. `BubbleSpec::new("Bubble")` shows the view `Bubble`, about 26 pixels tall:
 
 | Builder | Does |
 |---|---|
@@ -159,7 +159,7 @@ A command can wait for its answer, held in a variable or moved into a task, whil
 
 ## State
 
-`publish_state(json!({..}))` replaces the plugin's state. Views read it with `Daemon.state("<id>")`, control center cards and pages get it as their `payload`, and other modules can watch it. Publish the whole state each time, not a change.
+`publish_state(json!({..}))` replaces the plugin's state. Views read it with `state('<id>')`, control center cards and pages get it as their `payload`, and other modules can watch it. Publish the whole state each time, not a change.
 
 To read another module's state, name it in the manifest's `[uses] state`, then match `ModuleEvent::State`:
 
@@ -214,6 +214,18 @@ Logic that doesn't need mochid tests like any Rust code. To test the plugin's co
 ```
 
 To try it for real, list the plugin with a `path:` source and run `mochi plugins install <id>`, which builds it; `mochi reload` restarts it after each rebuild.
+
+## Native views
+
+With the `ui` feature, `mochi-sdk` is also what a plugin's native GPUI views build on: `mochi_sdk::ui` is the kit Mochi's own views use, and `mochi_sdk::gpui` the toolkit. The views go in a library crate of their own, not in the backend, so the backend never links GPUI:
+
+```toml
+# ui/Cargo.toml
+[dependencies]
+mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.4.8", features = ["ui"] }
+```
+
+[Native views](native-views.md) explains the crate, the manifest keys and how `mochi plugins install` builds it into `mochi-ui`.
 
 ## Between a plugin and a builtin
 

@@ -1,0 +1,73 @@
+[package]
+name = "mochi-ui"
+description = "Mochi's interface, drawn with GPUI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "mochi-ui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-channel.workspace = true
+clap.workspace = true
+futures.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui_platform_linux.workspace = true
+image.workspace = true
+log.workspace = true
+mochi-protocol.workspace = true
+mochi-ui-capture.workspace = true
+mochi-ui-kit.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# Every view crate: src/views.rs registers them all.
+mochi-view-audio.workspace = true
+mochi-view-auth.workspace = true
+mochi-view-battery.workspace = true
+mochi-view-bluetooth.workspace = true
+mochi-view-brightness.workspace = true
+mochi-view-capture.workspace = true
+mochi-view-clipboard.workspace = true
+mochi-view-clock.workspace = true
+mochi-view-colors.workspace = true
+mochi-view-control-center.workspace = true
+mochi-view-drop.workspace = true
+mochi-view-emoji.workspace = true
+mochi-view-idle.workspace = true
+mochi-view-launcher.workspace = true
+mochi-view-lock.workspace = true
+mochi-view-media.workspace = true
+mochi-view-network.workspace = true
+mochi-view-nightlight.workspace = true
+mochi-view-notes.workspace = true
+mochi-view-notifications.workspace = true
+mochi-view-osd.workspace = true
+mochi-view-performance.workspace = true
+mochi-view-power.workspace = true
+mochi-view-privacy.workspace = true
+mochi-view-settings.workspace = true
+mochi-view-share.workspace = true
+mochi-view-timer.workspace = true
+mochi-view-tour.workspace = true
+mochi-view-tray.workspace = true
+mochi-view-updater.workspace = true
+mochi-view-weather.workspace = true
+mochi-view-widgets.workspace = true
+mochi-view-workspaces.workspace = true
+mochi-view-demo.workspace = true
+
+[lints]
+workspace = true

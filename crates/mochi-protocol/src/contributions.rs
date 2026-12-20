@@ -17,7 +17,7 @@ pub struct Contribution {
     pub kind: String,
     /// Unique within the offering module.
     pub id: String,
-    /// `modules/<module>/<view>.qml`. It gets the offering module's
+    /// The offering module's `<view>`, by name. It gets that module's
     /// published state as `payload`. Empty for what has no view, like a
     /// launcher provider.
     #[serde(default)]

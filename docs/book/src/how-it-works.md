@@ -1,6 +1,6 @@
 # How it works
 
-Mochi is two programs that talk over a socket: `mochid`, a daemon written in Rust, and a user interface written in QML that runs in [Quickshell](https://quickshell.org). The daemon decides and the interface draws.
+Mochi is two programs that talk over a socket: `mochid`, a daemon written in Rust, and `mochi-ui`, the interface, written in Rust on [GPUI](https://www.gpui.rs), the toolkit the Zed editor draws with. The daemon decides and the interface draws.
 
 ```
    D-Bus, PipeWire, NetworkManager, BlueZ, UPower, logind, the compositor…
@@ -8,7 +8,7 @@ Mochi is two programs that talk over a socket: `mochid`, a daemon written in Rus
                                 mochid ─── modules, the island's rules, bubbles
                                    │
             ┌──────────────────────┼──────────────────────┐
-     Quickshell UI          mochi (the CLI)         plugin backends
+        mochi-ui            mochi (the CLI)         plugin backends
 ```
 
 ## The daemon decides, the interface draws
@@ -17,20 +17,20 @@ Mochi is two programs that talk over a socket: `mochid`, a daemon written in Rus
 
 The interface only draws. It gets the state and the theme from the daemon and sends back what the user did: a click, a key, a drag. It holds no logic of its own beyond layout and animation.
 
-This split is the reason Mochi exists instead of a shell written in Quickshell alone:
+This split keeps the interface simple:
 
-- **The work happens in compiled Rust,** outside the thread that draws. Stitching screenshots together, polling sensors and talking to D-Bus never make an animation stutter, and the QML stays small.
+- **The work happens in compiled Rust,** outside the thread that draws. Stitching screenshots together, polling sensors and talking to D-Bus never make an animation stutter, and the views stay small.
 - **The logic is tested.** The rules for what shows, every module's behavior and the configuration run in the test suite, including end-to-end tests that drive the real daemon as the interface and the CLI would.
-- **A crash of the interface loses nothing.** `mochid` starts Quickshell, restarts it when it exits, and sends it everything again: the state, the theme, what each island shows. Notifications, the clipboard history and a recording in progress are untouched.
+- **A crash of the interface loses nothing.** `mochid` starts `mochi-ui`, restarts it when it exits, and sends it everything again: the state, the theme, what each island shows. Notifications, the clipboard history and a recording in progress are untouched.
 - **Everything is reachable from outside.** Anything the interface can do, `mochi ipc` can do from a keybind or a script.
 
 ## Modules
 
-Every feature is a module: the clock, notifications, the launcher, Bluetooth. A module has a Rust part that runs inside `mochid` and QML views that the interface draws. `modules` in `config.toml` lists which run, and a module that's off costs nothing.
+Every feature is a module: the clock, notifications, the launcher, Bluetooth. A module has a Rust part that runs inside `mochid` and views that `mochi-ui` draws, compiled into it. `modules` in `config.toml` lists which run, and a module that's off costs nothing.
 
 Modules offer things to each other through contributions: a card or a page for the control center, results for the launcher, a widget for the desktop, a step for the tour. The control center, for instance, has little of its own besides the date and time. The modules that run fill it.
 
-At start, `mochid` writes the views of the modules that run into `$XDG_RUNTIME_DIR/mochi/shell/` and points Quickshell at it, so what the interface loads always matches what runs.
+At start, `mochid` writes the fonts and the plugins' view files into `$XDG_RUNTIME_DIR/mochi/shell/` and points `mochi-ui` at it, so what the interface shows always matches what runs.
 
 ## The island
 
@@ -55,7 +55,7 @@ The settings panel doesn't write those files either: it keeps its changes in `ch
 
 ## Plugins
 
-A plugin is a module that isn't built into Mochi, with the same powers. It's a manifest, `mochi-plugin.toml`, QML views, and usually a backend: any program, in any language, that `mochid` starts and talks to over a socket, with the same messages the builtin modules use. A plugin of views only can also replace a builtin view.
+A plugin is a module that isn't built into Mochi, with the same powers. It's a manifest, `mochi-plugin.toml`, views as `.json` files or Rust, and usually a backend: any program, in any language, that `mochid` starts and talks to over a socket, with the same messages the builtin modules use. A plugin of views only can also replace a builtin view.
 
 `mochi plugins install` fetches and builds them, and shows what each one will run before asking. [Plugins](plugins.md) covers using them, and [Writing plugins](writing-plugins.md) making one.
 

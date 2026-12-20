@@ -124,32 +124,41 @@ pub struct Release {
     pub asset: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+/// `[views]`: what the plugin shows and how `mochi-ui` draws it.
+///
+/// Every plugin can ship declarative views, `<dir>/<View>.json` trees of the
+/// kit's controls. A Rust plugin can also ship a crate of native GPUI views
+/// (`crate`), which `mochi plugins install` compiles into a `mochi-ui` of
+/// its own. The views `native` names are drawn by that crate while that
+/// build runs, and by their `.json` file otherwise.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Views {
-    /// The QML directory, relative to the plugin's.
-    #[serde(default = "Views::default_dir")]
-    pub dir: String,
+    /// The views' directory, relative to the plugin's. Left out, it is
+    /// `views`, or `qml` for a plugin from before `mochi-ui` that only has
+    /// that.
+    #[serde(default)]
+    pub dir: Option<String>,
     /// Builtin views it replaces, as `<module>/<view>`: the file
-    /// `overrides/<module>/<view>.qml` in its views takes their place.
+    /// `overrides/<module>/<view>.json` in its views takes their place, or
+    /// its native crate's `override_view` when `native` lists the name.
     #[serde(default)]
     pub overrides: Vec<String>,
+    /// The directory of its native view crate, relative to the plugin's,
+    /// like `"ui"`: a library that depends on `mochi-sdk` with the `ui`
+    /// feature and has `pub fn register(reg: &mut Registry)`.
+    #[serde(default, rename = "crate")]
+    pub krate: Option<String>,
+    /// The views that crate registers: its own, like `"Bubble"`, and the
+    /// overrides it draws, like `"idle/Pill"`.
+    #[serde(default)]
+    pub native: Vec<String>,
 }
 
-impl Views {
-    fn default_dir() -> String {
-        "qml".into()
-    }
-}
-
-impl Default for Views {
-    fn default() -> Self {
-        Self {
-            dir: Self::default_dir(),
-            overrides: Vec::new(),
-        }
-    }
-}
+/// The views directory of a plugin whose manifest names none.
+pub const VIEWS_DIR: &str = "views";
+/// Where views were before `mochi-ui`: QML for Quickshell.
+pub const QML_DIR: &str = "qml";
 
 /// `[bubbles]`: where its bubbles go by default. Its backend's
 /// `show_bubble` should say the same area, group and order.
@@ -295,6 +304,36 @@ impl Manifest {
                 ));
             }
         }
+        if let Some(dir) = &self.views.dir
+            && !inside(dir)
+        {
+            return Err(format!(
+                "views.dir {dir:?} should be a path inside the plugin"
+            ));
+        }
+        if let Some(krate) = &self.views.krate
+            && !inside(krate)
+        {
+            return Err(format!(
+                "views.crate {krate:?} should be a path inside the plugin"
+            ));
+        }
+        if !self.views.native.is_empty() && self.views.krate.is_none() {
+            return Err(
+                "views.native names views, but no views.crate says which crate draws them".into(),
+            );
+        }
+        for name in &self.views.native {
+            let fine = match name.split_once('/') {
+                Some(_) => self.views.overrides.contains(name),
+                None => plain(name),
+            };
+            if !fine {
+                return Err(format!(
+                    "views.native {name:?} should be a view name, like \"Bubble\", or one of its overrides"
+                ));
+            }
+        }
         if let Some(backend) = &self.backend {
             if backend.exec.is_empty() || Path::new(&backend.exec).is_absolute() {
                 return Err("backend.exec should be a path inside the plugin".into());
@@ -356,6 +395,60 @@ impl Manifest {
             .collect()
     }
 
+    /// Its views' directory under `dir`, the plugin's: `[views] dir`, or
+    /// `views`, or `qml` for a plugin that only has that.
+    pub fn views_dir(&self, dir: &Path) -> PathBuf {
+        if let Some(named) = &self.views.dir {
+            return dir.join(named);
+        }
+        let views = dir.join(VIEWS_DIR);
+        let qml = dir.join(QML_DIR);
+        if !views.is_dir() && qml.is_dir() {
+            qml
+        } else {
+            views
+        }
+    }
+
+    /// Why its views won't draw in `mochi-ui`, when they won't: they are
+    /// only QML, which only Quickshell reads.
+    pub fn needs_migration(&self, dir: &Path) -> Option<String> {
+        let views = self.views_dir(dir);
+        let has = |extension: &str| {
+            std::fs::read_dir(&views).is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .is_some_and(|found| found == extension)
+                })
+            })
+        };
+        (has("qml") && !has("json") && self.views.native.is_empty()).then(|| {
+            "its views are QML, which mochi-ui doesn't draw: port them to .json views or a native crate".to_owned()
+        })
+    }
+
+    /// Its native view crate's directory under `dir`, the plugin's.
+    pub fn native_crate(&self, dir: &Path) -> Option<PathBuf> {
+        self.views.krate.as_ref().map(|krate| dir.join(krate))
+    }
+
+    /// The views of its own that its native crate draws.
+    pub fn native_views(&self) -> Vec<String> {
+        self.views
+            .native
+            .iter()
+            .filter(|name| !name.contains('/'))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether its native crate draws the override `module/view`.
+    pub fn native_override(&self, module: &str, view: &str) -> bool {
+        self.views.native.contains(&format!("{module}/{view}"))
+    }
+
     /// The overrides as (module, view) pairs.
     pub fn overrides(&self) -> Vec<(String, String)> {
         self.views
@@ -396,13 +489,27 @@ pub fn check_id(id: &str) -> Result<(), String> {
 
 fn split_override(name: &str) -> Option<(String, String)> {
     let (module, view) = name.split_once('/')?;
-    let plain = |part: &str| {
-        !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    };
     (plain(module) && plain(view)).then(|| (module.to_owned(), view.to_owned()))
+}
+
+/// A module id or a view name: letters, digits, `-` and `_`.
+fn plain(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// A relative path that stays inside the plugin's directory.
+fn inside(path: &str) -> bool {
+    let path = Path::new(path);
+    !path.as_os_str().is_empty()
+        && path.components().all(|part| {
+            matches!(
+                part,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
 }
 
 fn kind(arg: &Arg) -> Result<ArgKind, String> {
@@ -479,7 +586,12 @@ options = { span = 2 }
     fn a_full_manifest_parses() {
         let manifest = Manifest::parse(POMODORO).unwrap();
         assert_eq!(manifest.plugin.id, "pomodoro");
-        assert_eq!(manifest.views.dir, "qml");
+        assert_eq!(manifest.views.dir, None);
+        assert_eq!(
+            manifest.views_dir(Path::new("/nonexistent")),
+            Path::new("/nonexistent/views")
+        );
+        assert!(manifest.native_views().is_empty());
         assert_eq!(
             manifest.overrides(),
             vec![("idle".to_owned(), "Pill".to_owned())]
@@ -500,6 +612,49 @@ options = { span = 2 }
         assert_eq!(bubbles.area, mochi_protocol::Area::CenterRight);
         assert_eq!(bubbles.group.as_deref(), Some("focus"));
         assert_eq!((bubbles.order, bubbles.wide), (0, true));
+    }
+
+    #[test]
+    fn native_views_name_their_crate() {
+        let base = "[plugin]\nid = \"x\"\nname = \"X\"\nversion = \"1\"\napi = 1\n";
+        let manifest = Manifest::parse(&format!(
+            "{base}[views]\ncrate = \"ui\"\nnative = [\"Bubble\", \"idle/Pill\"]\noverrides = [\"idle/Pill\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(manifest.native_views(), vec!["Bubble".to_owned()]);
+        assert!(manifest.native_override("idle", "Pill"));
+        assert!(!manifest.native_override("osd", "Volume"));
+        assert_eq!(
+            manifest.native_crate(Path::new("/p")),
+            Some(PathBuf::from("/p/ui"))
+        );
+
+        let error = |extra: &str| Manifest::parse(&format!("{base}[views]\n{extra}")).unwrap_err();
+        assert!(error("native = [\"Bubble\"]\n").contains("views.crate"));
+        assert!(error("crate = \"../ui\"\n").contains("inside the plugin"));
+        assert!(error("dir = \"/views\"\n").contains("inside the plugin"));
+        // An override it draws must be one it declares.
+        assert!(error("crate = \"ui\"\nnative = [\"idle/Pill\"]\n").contains("idle/Pill"));
+    }
+
+    #[test]
+    fn a_plugin_with_only_qml_needs_migrating() {
+        let dir = std::env::temp_dir().join(format!("mochi-views-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("qml")).unwrap();
+        std::fs::write(dir.join("qml/Hello.qml"), "Item {}").unwrap();
+        let manifest =
+            Manifest::parse("[plugin]\nid = \"x\"\nname = \"X\"\nversion = \"1\"\napi = 1\n")
+                .unwrap();
+        // Without views/, its QML directory is still where its views are.
+        assert_eq!(manifest.views_dir(&dir), dir.join("qml"));
+        assert!(manifest.needs_migration(&dir).is_some());
+
+        std::fs::create_dir_all(dir.join("views")).unwrap();
+        std::fs::write(dir.join("views/Hello.json"), "{}").unwrap();
+        assert_eq!(manifest.views_dir(&dir), dir.join("views"));
+        assert!(manifest.needs_migration(&dir).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

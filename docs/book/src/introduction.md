@@ -5,7 +5,7 @@ Mochi is a desktop shell for Wayland built around a central island, like the Dyn
 It has two parts:
 
 - `mochid`, a daemon written in Rust. It owns every piece of state and talks to the system: D-Bus, PipeWire, logind, the compositor. It decides what the island shows.
-- A Quickshell UI that `mochid` starts and keeps running. It only draws what the daemon tells it to.
+- `mochi-ui`, the interface, also in Rust, which `mochid` starts and keeps running. It only draws what the daemon tells it to.
 
 `mochi` is the command-line client. `mochi ipc <module> <action>` runs any module's action, which is how you bind keys to Mochi.
 

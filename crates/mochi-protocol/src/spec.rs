@@ -53,7 +53,7 @@ pub enum SamePriority {
 pub struct ActivitySpec {
     /// Replaces the module's existing activity with the same key.
     pub key: Option<String>,
-    /// View shown by default: `modules/<module>/<compact>.qml`.
+    /// View shown by default, by name: the module's `<compact>` view.
     pub compact: String,
     /// View shown after a click. Without one, clicks go to the module.
     pub expanded: Option<String>,
@@ -183,9 +183,9 @@ impl ActivitySpec {
     }
 
     /// Draws `view` over every monitor, under the island, while the activity
-    /// shows: `modules/<module>/<view>.qml`, which gets the payload and its
+    /// shows: the module's `<view>`, which gets the payload and its
     /// `screen`. Makes the activity modal. The island waits to show the
-    /// activity until the overlay's `ready` property is true, so an overlay
+    /// activity until the overlay's `ready()` is true, so an overlay
     /// can capture the screen before the island changes.
     pub fn overlay(mut self, view: impl Into<String>) -> Self {
         self.overlay = Some(view.into());
@@ -297,7 +297,7 @@ pub struct BubbleSpec {
     /// Replaces the module's existing bubble with the same key, keeping its
     /// place.
     pub key: Option<String>,
-    /// `modules/<module>/<view>.qml`: a small view that fits a round bubble,
+    /// The module's `<view>`: a small view that fits a round bubble,
     /// an icon or a cover.
     pub view: String,
     /// A wider view with text, shown in a pill when the user asks for it

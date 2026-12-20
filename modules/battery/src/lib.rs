@@ -27,7 +27,6 @@ mod upower;
 
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivitySpec, Area, Assets, BoxFuture, BubbleHome, BubbleId, BubbleSpec,
     ContributionSpec, Module, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -40,7 +39,8 @@ use zbus::Connection;
 use crate::model::{Levels, Notice, Peripherals, Tracker};
 use crate::upower::{Battery, Snapshot};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Bubble", "Card", "Notice", "Ring"];
 
 const NOTICE: Duration = Duration::from_millis(3000);
 const CRITICAL_NOTICE: Duration = Duration::from_secs(10);
@@ -116,7 +116,7 @@ impl Module for BatteryModule {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

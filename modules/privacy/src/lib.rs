@@ -21,7 +21,6 @@ mod tour;
 use std::path::Path;
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, Area, Assets, BoxFuture, BubbleHome, BubbleId, BubbleSpec, ContributionSpec,
     Module, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -29,7 +28,8 @@ use mochi_core::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Dot", "Wide"];
 
 /// How often `/proc` is read for cameras.
 const CAMERA_POLL: Duration = Duration::from_secs(2);
@@ -68,7 +68,7 @@ impl Module for Privacy {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

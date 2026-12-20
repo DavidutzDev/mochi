@@ -1,9 +1,7 @@
 //! The daemon's building blocks: the module API, the arbiter that decides
-//! what the island shows, action argument parsing, configuration, the QML
-//! asset writer, the Quickshell supervisor, the desktop entries of
-//! installed apps, sounds, and time zones for clocks.
-//!
-//! The UI's core QML lives in this crate's `qml/` directory; see [`QML`].
+//! what the island shows, action argument parsing, configuration, the shell
+//! directory writer, the UI supervisor, the desktop entries of installed
+//! apps, sounds, and time zones for clocks.
 
 pub mod actions;
 pub mod arbiter;
@@ -53,11 +51,4 @@ pub use islands::{Change, Islands};
 pub use module::{
     ActivityIds, Assets, BoxFuture, CallError, Module, ModuleCommand, ModuleCtx, ModuleError,
     ModuleEvent, ModuleRequest, Need, Reply, Request, SettingsOp, settings,
-};
-
-/// The core QML: `shell.qml` and the island. Modules add their views under
-/// `modules/<id>/` next to it.
-pub const QML: Assets = {
-    static DIR: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/qml");
-    Assets::new(&DIR, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
 };

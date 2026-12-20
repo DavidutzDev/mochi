@@ -1,0 +1,45 @@
+{
+  "root": {
+    "type": "column",
+    "height": "row",
+    "justify": "center",
+    "align": "stretch",
+    "children": [
+      {
+        "type": "text",
+        "if": "=payload.temperature == null",
+        "wrap": true,
+        "size": "caption",
+        "color": "muted",
+        "text": "=payload.error ?? 'Fetching the weather…'"
+      },
+      {
+        "type": "row",
+        "if": "=payload.temperature != null",
+        "gap": "medium",
+        "on-click": {"command": ["meteo", "show"]},
+        "children": [
+          {"type": "symbol", "size": 30, "color": "accent", "name": "=payload.kind == 'clear' ? ((payload.day ?? true) ? 'clear_day' : 'clear_night') : payload.kind == 'fog' ? 'foggy' : payload.kind == 'rain' ? 'rainy' : payload.kind == 'snow' ? 'weather_snowy' : payload.kind == 'storm' ? 'thunderstorm' : 'cloud'"},
+          {
+            "type": "column",
+            "grow": true,
+            "children": [
+              {
+                "type": "rolling-text",
+                "size": "title",
+                "weight": "title",
+                "text": "=format('{}{}', payload.temperature, payload.unit ?? '')"
+              },
+              {
+                "type": "text",
+                "size": "caption",
+                "color": "muted",
+                "text": "=format('{} in {}{}', payload.description ?? '', payload.place ?? '', payload.days[0] ? format(' · {}° to {}°', payload.days[0].min, payload.days[0].max) : '')"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

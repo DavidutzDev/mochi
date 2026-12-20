@@ -69,7 +69,7 @@ jobs:
           print(f"id={plugin['id']}")
           print(f"asset={asset}")
           print(f"exec={backend.get('exec', '')}")
-          print(f"views={manifest.get('views', {}).get('dir', 'qml')}")
+          print(f"views={manifest.get('views', {}).get('dir', 'views')}")
           print(f"build={backend.get('build', '')}")
           PY
 

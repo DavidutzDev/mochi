@@ -7,8 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
+use mochi_core::assets;
 use mochi_core::assets::ShellModule;
-use mochi_core::assets::{self, Mode};
 use mochi_core::compositor::Compositor;
 use mochi_core::{
     ActivityIds, Config, ConfigError, Module, ModuleCtx, ModuleRequest, Paths, actions, examples,
@@ -226,7 +226,6 @@ pub struct Runner {
     pub config_dir: PathBuf,
     /// `config.toml` itself.
     pub config_file: PathBuf,
-    pub mode: Mode,
     pub compositor: Compositor,
     pub ids: ActivityIds,
     pub requests: UnboundedSender<ModuleRequest>,
@@ -239,7 +238,6 @@ pub struct Runner {
 impl Runner {
     pub fn new(
         paths: Paths,
-        mode: Mode,
         compositor: Compositor,
         requests: UnboundedSender<ModuleRequest>,
         exits: UnboundedSender<ModuleExit>,
@@ -248,7 +246,6 @@ impl Runner {
             config_dir: paths.config_dir.clone(),
             config_file: paths.config_file(),
             paths,
-            mode,
             compositor,
             ids: ActivityIds::default(),
             requests,
@@ -257,8 +254,8 @@ impl Runner {
         }
     }
 
-    /// Writes the core QML and these modules' views, with the files that
-    /// override some of them.
+    /// Writes the shell directory: the fonts, these modules' view files, and
+    /// the files that override some of their views.
     pub fn write_shell(
         &self,
         modules: &[&dyn Module],
@@ -280,9 +277,9 @@ impl Runner {
             .collect();
         let dir = self.paths.shell_dir();
         let fonts = assets::find_fonts();
-        let written = assets::write_shell(&dir, &mochi_core::QML, &views, &fonts, self.mode)
+        let written = assets::write_shell(&dir, &views, &fonts)
             .with_context(|| format!("cannot write {}", dir.display()))?;
-        tracing::info!(mode = ?self.mode, written, dir = %dir.display(), "wrote the shell");
+        tracing::info!(written, dir = %dir.display(), "wrote the shell");
         Ok(())
     }
 

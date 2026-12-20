@@ -1,10 +1,12 @@
-# Publishes a release when a version tag like v0.0.8 is pushed: mochi and
-# mochid built for x86_64 and aarch64 Linux, packed with the fonts, the
+# Publishes a release when a version tag like v0.0.8 is pushed: mochi,
+# mochid, mochi-lock and mochi-ui built for x86_64 and aarch64 Linux, packed
+# with the fonts, the
 # systemd unit and install.sh by packaging/release/archive.sh, and a GitHub
 # release with that version's section of CHANGELOG.md as its notes.
 #
 # The binaries are built on Ubuntu 22.04, so they run on any distribution
-# with glibc 2.35 or newer. They need Quickshell and libpulse there.
+# with glibc 2.35 or newer. They need libpulse, the Vulkan loader and Mesa's
+# lavapipe there.
 #
 # A minor or major release is tagged by hand (RELEASING.md); a patch
 # release is cut by patch.yml, which calls this with the tag it made: a tag
@@ -68,12 +70,18 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Install the build's libraries
-        run: sudo apt-get update && sudo apt-get install -y libpulse-dev libpam0g-dev libxkbcommon-dev pkg-config
+        # fontTools makes the filled icon font archive.sh packs.
+        run: sudo apt-get update && sudo apt-get install -y libpulse-dev libpam0g-dev libxkbcommon-dev libfreetype-dev pkg-config python3-fonttools
       - name: Build
-        run: cargo build --release --locked --no-default-features -p mochid -p mochi -p mochi-lock
+        # mochi-ui once more on its own, with the smaller release-ui profile
+        # (root Cargo.toml), over the release one.
+        run: |
+          cargo build --release --locked --no-default-features -p mochid -p mochi -p mochi-lock -p mochi-ui
+          cargo build --profile release-ui --locked -p mochi-ui
+          cp target/release-ui/mochi-ui target/release/mochi-ui
       - name: Pack
         run: |
-          strip target/release/mochi target/release/mochi-lock
+          strip target/release/mochi target/release/mochi-lock target/release/mochi-ui
           # mochid keeps its function names, for `mochi profile`'s flame graph.
           strip --strip-debug target/release/mochid
           sh packaging/release/archive.sh target/release dist

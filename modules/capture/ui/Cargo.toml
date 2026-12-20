@@ -1,0 +1,25 @@
+[package]
+name = "mochi-view-capture"
+description = "The capture module's GPUI views"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# View crates use only these dependencies, declared by W0-A, so Cargo.lock never
+# changes in a view unit. A new one goes through the kit steward.
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+jiff.workspace = true
+log.workspace = true
+mochi-ui-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The monitors' logical places, from xdg-output (Overlay.qml read them from Quickshell).
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["unstable"] }
+
+[lints]
+workspace = true

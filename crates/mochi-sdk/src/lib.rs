@@ -28,6 +28,12 @@
 //!
 //! The backend runs until mochid closes the connection: then
 //! [`ModuleCtx::next_event`] returns `None`, and the plugin should return.
+//!
+//! With the `ui` feature, the same crate is what a plugin's native GPUI
+//! views build on: `mochi_sdk::ui` is the kit Mochi's own views use, and `mochi_sdk::gpui`
+//! the toolkit. A view crate exports `pub fn register(reg: &mut
+//! ui::Registry)`, and `mochi plugins install` compiles it into a
+//! `mochi-ui` of the user's own.
 
 #![warn(missing_docs)]
 
@@ -48,6 +54,17 @@ pub use mochi_protocol::spec::{
 };
 pub use mochi_protocol::{API, ActivityId, Area, BubbleId, Contribution};
 pub use serde_json::{Value, json};
+
+/// The kit every Mochi view is made of: the theme, the daemon client, the
+/// view trait and registry, and the controls. With the `ui` feature, for a
+/// plugin's native view crate; see `docs/book/src/native-views.md`.
+#[cfg(feature = "ui")]
+pub use mochi_ui_kit as ui;
+
+/// GPUI, the toolkit `mochi-ui` draws with, as the kit uses it. With the
+/// `ui` feature.
+#[cfg(feature = "ui")]
+pub use gpui;
 
 use mochi_protocol::plugin::{FD_ENV, FromPlugin, ToPlugin};
 use serde::de::DeserializeOwned;

@@ -51,7 +51,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::sound;
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId,
@@ -67,7 +66,10 @@ use crate::center::{Center, Effect, PopupEnd, Reason};
 use crate::note::{Image, Note, REPLY, Urgency};
 use crate::server::Incoming;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &[
+    "Card", "Compact", "Count", "Dnd", "Expanded", "History", "Page",
+];
 
 /// The count and do-not-disturb bubbles share one pill.
 const GROUP: &str = "notifications";
@@ -128,7 +130,7 @@ impl Module for Notifications {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

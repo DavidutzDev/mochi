@@ -142,8 +142,8 @@ impl Color {
         self.hex(false)
     }
 
-    /// The color as QML reads it: `#rrggbb`, or `#aarrggbb`.
-    pub fn qml(self) -> String {
+    /// The color as mochi-ui reads a swatch: `#rrggbb`, or `#aarrggbb`.
+    pub fn swatch(self) -> String {
         match self.a {
             255 => self.hex(false),
             a => format!("#{a:02x}{:02x}{:02x}{:02x}", self.r, self.g, self.b),
@@ -615,8 +615,8 @@ mod tests {
             ]
         );
         assert_eq!(half.id(), "#1e1e2e80");
-        assert_eq!(half.qml(), "#801e1e2e");
-        assert_eq!(MOCHA.qml(), "#1e1e2e");
+        assert_eq!(half.swatch(), "#801e1e2e");
+        assert_eq!(MOCHA.swatch(), "#1e1e2e");
         let clear = Color { a: 0, ..MOCHA };
         assert_eq!(clear.format(Format::Rgb, false), "rgba(30, 30, 46, 0)");
     }

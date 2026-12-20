@@ -28,7 +28,6 @@ mod tour;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use include_dir::{Dir, include_dir};
 use mochi_core::compositor::{Backend, Compositor, StateReceiver};
 use mochi_core::{
     ActionSpec, ActivitySpec, ArgSpec, Args, Assets, BoxFuture, ContributionSpec, Module,
@@ -38,7 +37,8 @@ use serde::Deserialize;
 
 use crate::notice::{Notice, Reason, Tracker};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Workspaces"];
 
 /// One slot: a new indicator replaces the shown one in place.
 const KEY: &str = "workspaces";
@@ -90,7 +90,7 @@ impl Module for Workspaces {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn contributions(&self) -> Vec<ContributionSpec> {

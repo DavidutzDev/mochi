@@ -22,7 +22,6 @@ mod tour;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, CallError, ContributionSpec,
     Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -34,7 +33,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::install::Method;
 use crate::releases::Release;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Notice", "Page"];
 
 /// How long after start the first check waits, so it doesn't compete with
 /// everything starting.
@@ -132,7 +132,7 @@ impl Module for Updater {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn actions(&self) -> Vec<ActionSpec> {

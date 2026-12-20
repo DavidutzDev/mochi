@@ -1,6 +1,6 @@
 [package]
 name = "mochi-protocol"
-description = "Messages exchanged between mochid, the Quickshell UI and the mochi CLI"
+description = "Messages exchanged between mochid, mochi-ui and the mochi CLI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

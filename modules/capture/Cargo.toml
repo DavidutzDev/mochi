@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 blake3.workspace = true
-include_dir.workspace = true
 libc.workspace = true
 mochi-core.workspace = true
 png.workspace = true

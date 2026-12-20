@@ -22,7 +22,6 @@ mod tour;
 
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId,
     BubbleSpec, CallError, ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError,
@@ -36,7 +35,8 @@ use zbus::Connection;
 use crate::agent::Question;
 use crate::bluez::Snapshot;
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Bubble", "Card", "Notice", "Page", "Prompt"];
 
 const NOTICE: Duration = Duration::from_millis(2500);
 
@@ -72,7 +72,7 @@ impl Module for Bluetooth {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

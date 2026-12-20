@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::channel::{self, Sender};
+use smithay_client_toolkit::reexports::calloop::generic::Generic;
+use smithay_client_toolkit::reexports::calloop::{Interest, Mode, PostAction};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
@@ -311,6 +313,23 @@ pub fn run(config: Config, marker: Option<std::path::PathBuf>) -> i32 {
     if !inserted {
         report("broken", Some("can't watch the compositor"));
         return exit::BROKEN;
+    }
+    // The renderer's display as soon as it has something, not only every
+    // frame: its first frame waits on many round trips.
+    if let Some(renderer) = &mut lock.renderer
+        && let Ok(fds) = renderer.display.fds()
+    {
+        for fd in fds {
+            let _ = event_loop.handle().insert_source(
+                Generic::new(fd, Interest::READ, Mode::Level),
+                |_, _, lock| {
+                    if let Some(renderer) = &mut lock.renderer {
+                        renderer.serve();
+                    }
+                    Ok(PostAction::Continue)
+                },
+            );
+        }
     }
 
     while lock.exit.is_none() {

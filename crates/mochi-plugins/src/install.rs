@@ -135,6 +135,12 @@ impl fmt::Display for Plan {
         if !self.manifest.views.overrides.is_empty() {
             writeln!(f, "  replaces {}", self.manifest.views.overrides.join(", "))?;
         }
+        if let Some(krate) = &self.manifest.views.krate {
+            writeln!(
+                f,
+                "  compiles its views in {krate} into a mochi-ui of your own (cargo)"
+            )?;
+        }
         if !self.manifest.actions.is_empty() {
             let names: Vec<&str> = self
                 .manifest

@@ -20,7 +20,6 @@ mod steps;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleId, BubbleSpec,
     Contribution, ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent,
@@ -32,7 +31,8 @@ use serde_json::{Value, json};
 use crate::state::{Offer, Saved};
 use crate::steps::{Known, Step, Version};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &["Bubble", "Dim", "Offer", "Scene", "Stage", "StageAlt"];
 
 /// How long after starting the offer waits, so it doesn't come with
 /// everything else.
@@ -66,7 +66,7 @@ impl Module for Tour {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

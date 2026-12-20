@@ -1,4 +1,4 @@
-//! The profiler: what mochid, Quickshell and the programs they start cost,
+//! The profiler: what mochid, mochi-ui and the programs they start cost,
 //! for the dev panel and `mochi profile`. Nothing runs until one of them
 //! asks: then a thread reads the process tree twice a second, the UI counts
 //! the frames each window draws, and a recording also samples mochid's own
@@ -96,19 +96,20 @@ impl<F: Future + Unpin> Future for Timed<F> {
 #[serde(rename_all = "snake_case")]
 pub enum Group {
     Mochid,
-    Quickshell,
-    /// What mochid or Quickshell started, like nvidia-smi or curl.
+    /// The UI, mochi-ui or the program `--ui` names.
+    Ui,
+    /// What mochid or the UI started, like nvidia-smi or curl.
     Helpers,
 }
 
 impl Group {
-    pub const ALL: [Group; 3] = [Group::Mochid, Group::Quickshell, Group::Helpers];
+    pub const ALL: [Group; 3] = [Group::Mochid, Group::Ui, Group::Helpers];
 
     fn of(pid: u32, comm: &str, root: u32) -> Self {
         if pid == root {
             Group::Mochid
-        } else if comm.contains("quickshell") {
-            Group::Quickshell
+        } else if comm.contains("mochi-ui") {
+            Group::Ui
         } else {
             Group::Helpers
         }
@@ -504,7 +505,7 @@ mod tests {
                 },
                 Process {
                     pid: 11,
-                    comm: ".quickshell-wra".into(),
+                    comm: "mochi-ui".into(),
                     rss_kb: 102_400,
                     switches: switches * 10,
                 },
@@ -525,7 +526,7 @@ mod tests {
                 Thread {
                     pid: 11,
                     tid: 11,
-                    name: ".quickshell-wra".into(),
+                    name: "mochi-ui".into(),
                     cpu_ns: cpu[1],
                 },
                 Thread {
@@ -552,12 +553,12 @@ mod tests {
         assert!((point.t - 0.5).abs() < 1e-9);
         // 5 ms in half a second is 1% of a core; 50 ms is 10%.
         assert!((point.cpu[&Group::Mochid] - 1.0).abs() < 1e-6);
-        assert!((point.cpu[&Group::Quickshell] - 10.0).abs() < 1e-6);
-        assert_eq!(point.threads[0].process, ".quickshell-wra");
+        assert!((point.cpu[&Group::Ui] - 10.0).abs() < 1e-6);
+        assert_eq!(point.threads[0].process, "mochi-ui");
         // 10 and 100 switches in half a second.
         assert!((point.wakeups[&Group::Mochid] - 20.0).abs() < 1e-6);
-        assert!((point.wakeups[&Group::Quickshell] - 200.0).abs() < 1e-6);
-        assert!((point.memory[&Group::Quickshell] - 100.0).abs() < 1e-6);
+        assert!((point.wakeups[&Group::Ui] - 200.0).abs() < 1e-6);
+        assert!((point.memory[&Group::Ui] - 100.0).abs() < 1e-6);
         // The module had half of mochid's time.
         assert_eq!(point.modules[0].0, "media");
         assert!((point.modules[0].1 - 0.5).abs() < 1e-6);

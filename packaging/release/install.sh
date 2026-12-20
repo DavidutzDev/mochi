@@ -6,8 +6,9 @@
 #   sudo ./install.sh --prefix /usr/local  for everyone
 #   ./install.sh --uninstall               removes what it installed
 #
-# Mochi also needs Quickshell 0.3 and PulseAudio's library (libpulse, which
-# PipeWire systems have too), from your distribution.
+# Mochi also needs, from your distribution: PulseAudio's library (libpulse,
+# which PipeWire systems have too), the Vulkan loader and Mesa's Vulkan
+# drivers with lavapipe, which draws the lock screen.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -50,8 +51,9 @@ else
     units="$prefix/lib/systemd/user"
 fi
 
-files="bin/mochi bin/mochid bin/mochi-lock share/mochi/pam.d/mochi
-share/mochi/fonts/InterVariable.ttf share/mochi/fonts/MaterialSymbolsRounded.ttf
+files="bin/mochi bin/mochid bin/mochi-lock bin/mochi-ui share/mochi/pam.d/mochi
+share/mochi/fonts/InterVariable.ttf share/mochi/fonts/Inter.ttc
+share/mochi/fonts/MaterialSymbolsRounded.ttf share/mochi/fonts/MaterialSymbolsRoundedFilled.ttf
 share/applications/mochi-links.desktop
 share/bash-completion/completions/mochi share/fish/vendor_completions.d/mochi.fish
 share/zsh/site-functions/_mochi
@@ -75,6 +77,8 @@ mkdir -p "$here/share/mochi"
 [ -f "$here/share/mochi/VERSION" ] || cp "$here/VERSION" "$here/share/mochi/VERSION"
 
 for file in $files; do
+    # The filled icons when the archive was packed with fontTools.
+    case "$file" in share/mochi/fonts/*) [ -f "$here/$file" ] || continue ;; esac
     mode=644
     case "$file" in bin/*) mode=755 ;; esac
     case "$file" in share/mochi/install.sh) mode=755 ;; esac
@@ -91,8 +95,14 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 
 echo "Installed Mochi $version in $prefix."
-if ! command -v quickshell >/dev/null 2>&1; then
-    echo "Mochi draws its shell with Quickshell 0.3: install it from your distribution."
+lavapipe=
+for dir in /usr/share/vulkan/icd.d /usr/local/share/vulkan/icd.d /run/opengl-driver/share/vulkan/icd.d; do
+    for icd in "$dir"/lvp_icd.*json; do
+        [ -f "$icd" ] && lavapipe=1
+    done
+done
+if [ -z "$lavapipe" ]; then
+    echo "The lock screen draws with Mesa's lavapipe: install it from your distribution (mesa-vulkan-drivers, vulkan-swrast)."
 fi
 case ":$PATH:" in
 *":$prefix/bin:"*) ;;

@@ -1,5 +1,5 @@
 //! The Mochi daemon. It owns all state, runs the modules, decides what the
-//! island shows, and keeps the Quickshell UI running.
+//! island shows, and keeps the UI, mochi-ui, running.
 
 mod appearance;
 mod bento;
@@ -22,7 +22,6 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use mochi_core::assets::Mode;
 use mochi_core::supervisor::{self, Supervisor, UiCommand};
 use mochi_core::{Paths, examples};
 use tokio::sync::mpsc;
@@ -35,10 +34,9 @@ use crate::settings::Store;
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Args {
-    /// Dev mode, the default of a debug build like `cargo run`: link the QML
-    /// to the source tree instead of copying it, so edits hot-reload, and
-    /// take over from the shell already running, which starts again when
-    /// this one stops. A bubble shows the revision. Release builds, like the
+    /// Dev mode, the default of a debug build like `cargo run`: take over
+    /// from the shell already running, which starts again when this one
+    /// stops. A bubble shows the revision. Release builds, like the
     /// packages, never run it.
     #[arg(long, overrides_with = "no_dev")]
     dev: bool,
@@ -61,9 +59,16 @@ struct Args {
     #[arg(long, value_name = "DIR")]
     runtime_dir: Option<PathBuf>,
 
-    /// The Quickshell executable.
-    #[arg(long, value_name = "PATH", default_value = "quickshell")]
-    quickshell: OsString,
+    /// Run this UI program instead of the mochi-ui next to mochid (or on
+    /// the PATH). It gets mochi-ui's command line, and `--version` must
+    /// say mochi-ui of this version.
+    #[arg(long, value_name = "PATH")]
+    ui: Option<OsString>,
+
+    /// Ignored. It named Quickshell, which drew the interface before
+    /// mochi-ui; kept so an old service file still starts mochid.
+    #[arg(long, value_name = "PATH", hide = true)]
+    quickshell: Option<OsString>,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -326,7 +331,15 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
         }
     };
 
-    supervisor::check_version(&args.quickshell)?;
+    if let Some(old) = &args.quickshell {
+        tracing::warn!(
+            program = %old.to_string_lossy(),
+            "--quickshell is ignored: mochid runs mochi-ui, or the program --ui names"
+        );
+    }
+    let chosen = args.ui.is_some();
+    let program = args.ui.unwrap_or_else(supervisor::default_program);
+    supervisor::check_version(&program)?;
 
     let (connection_sender, connections) = mpsc::unbounded_channel();
     let (request_sender, requests) = mpsc::unbounded_channel();
@@ -338,10 +351,9 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
     // Without a supported compositor this logs why and returns a handle whose
     // state says so; modules that need it stay idle.
     let compositor = mochi_core::compositor::connect();
-    let mode = if dev { Mode::Link } else { Mode::Copy };
     let socket = paths.socket();
     let shell_dir = paths.shell_dir();
-    let mut runner = Runner::new(paths, mode, compositor, request_sender, exit_sender);
+    let mut runner = Runner::new(paths, compositor, request_sender, exit_sender);
     if let Some(dir) = config_file.parent() {
         runner.config_dir = dir.to_owned();
     }
@@ -361,10 +373,12 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
     ipc::accept_all(listener, connection_sender);
     daemon.attach(Supervisor::spawn(
         UiCommand {
-            program: args.quickshell,
+            program,
+            chosen,
             shell_dir,
             socket: socket.clone(),
             watch: dev,
+            host: daemon.ui_host(),
         },
         ui_sender,
     )?);

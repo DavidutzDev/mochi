@@ -109,7 +109,7 @@ enum Command {
         args: Vec<String>,
     },
     /// Check what Mochi needs around it: the daemon, the config,
-    /// Quickshell, the fonts, the compositor's protocols, the portals and
+    /// mochi-ui, the fonts, the compositor's protocols, the portals and
     /// the programs modules and plugins run. Says what to install or
     /// change, and fails when something is broken.
     ///
@@ -121,7 +121,7 @@ enum Command {
     },
     /// Record what Mochi costs for a while, and write a report.
     ///
-    /// mochid reads the CPU, memory and wake-ups of itself, Quickshell and
+    /// mochid reads the CPU, memory and wake-ups of itself, mochi-ui and
     /// the programs they start, the frames each window of the shell draws,
     /// and samples its own stacks for a flame graph. The report is one HTML
     /// file in `~/.local/state/mochi/profiles`, to open in a browser or send
@@ -166,6 +166,11 @@ enum PluginsAction {
     },
     /// Delete an installed plugin and its entry in plugins.lock.
     Remove { id: String },
+    /// Print the stamp of a mochi-ui built with these view crates, given
+    /// as `<id>=<dir>`, for a build outside `mochi plugins install` like
+    /// Nix's `buildUi`.
+    #[command(hide = true)]
+    UiStamp { crates: Vec<String> },
 }
 
 fn main() -> ExitCode {
@@ -325,6 +330,7 @@ fn plugins(config: Option<PathBuf>, action: PluginsAction, json: bool) -> Result
             };
             if installer.remove(&id).map_err(|error| error.to_string())? {
                 println!("removed {id}");
+                update_ui_host(&locations)?;
                 reload_if_running();
             } else {
                 println!("{id} wasn't installed");
@@ -337,6 +343,60 @@ fn plugins(config: Option<PathBuf>, action: PluginsAction, json: bool) -> Result
             }
             Ok(())
         }
+        PluginsAction::UiStamp { crates } => ui_stamp(&crates),
+    }
+}
+
+/// `mochi plugins ui-stamp pomodoro=/path/to/ui ...`.
+fn ui_stamp(crates: &[String]) -> Result<(), String> {
+    use mochi_plugins::ui_host::{Native, Stamp};
+    let natives: Vec<Native> = crates
+        .iter()
+        .map(|arg| {
+            let (id, dir) = arg
+                .split_once('=')
+                .ok_or_else(|| format!("{arg:?} should be <id>=<crate directory>"))?;
+            Ok(Native {
+                id: id.to_owned(),
+                crate_dir: PathBuf::from(dir),
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    let stamp = Stamp::of(&natives).map_err(|error| error.to_string())?;
+    print_json(&stamp)
+}
+
+/// Builds the mochi-ui with the installed plugins' native views when they
+/// changed, or removes it when none has any. Returns whether it changed.
+fn update_ui_host(locations: &Locations) -> Result<bool, String> {
+    use mochi_plugins::ui_host::{self, Places, Source, Updated};
+    let found = mochi_plugins::discover(locations).map_err(|error| error.to_string())?;
+    let natives = ui_host::natives(found.iter().filter_map(|plugin| {
+        let manifest = plugin.manifest.as_ref().ok()?;
+        Some((plugin.id.as_str(), plugin.dir.as_path(), manifest))
+    }));
+    let places = Places::from_env().map_err(|error| error.to_string())?;
+    if !natives.is_empty()
+        && !matches!(
+            ui_host::status(&places.host, &natives),
+            ui_host::Status::Ready(_)
+        )
+    {
+        let ids: Vec<&str> = natives.iter().map(|native| native.id.as_str()).collect();
+        println!(
+            "building mochi-ui with the native views of {} (the first build takes minutes)",
+            ids.join(", ")
+        );
+    }
+    match ui_host::update(&places, &Source::from_env(), &natives) {
+        Ok(Updated::Built(binary)) => {
+            println!("installed {}", binary.display());
+            Ok(true)
+        }
+        Ok(Updated::UpToDate | Updated::NotNeeded) => Ok(false),
+        Err(error) => Err(format!(
+            "{error}\nUntil it builds, mochi-ui draws these plugins' .json views instead."
+        )),
     }
 }
 
@@ -475,6 +535,15 @@ fn plugins_install(
                 failed += 1;
                 eprintln!("mochi: {id}: {error}");
             }
+        }
+    }
+    // Also when every plugin was up to date: a view crate edited in place,
+    // or a host from another Mochi version, needs building again.
+    match update_ui_host(locations) {
+        Ok(built) => changed |= built,
+        Err(error) => {
+            failed += 1;
+            eprintln!("mochi: {error}");
         }
     }
     if changed {

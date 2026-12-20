@@ -36,7 +36,7 @@ pub const API: u32 = 1;
 pub const MAX_LINE: usize = 1 << 20;
 
 /// Overrides where clients look for the daemon's socket. The daemon also sets
-/// it for the Quickshell process it starts.
+/// it for the mochi-ui process it starts.
 pub const SOCKET_ENV: &str = "MOCHI_SOCKET";
 
 /// `$MOCHI_SOCKET`, or else `$XDG_RUNTIME_DIR/mochi/mochi.sock`.

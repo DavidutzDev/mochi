@@ -28,7 +28,6 @@ mod tour;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId, BubbleSpec,
     ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent, Priority,
@@ -40,7 +39,10 @@ use tokio::sync::watch;
 use crate::model::{Change, Flow, History, Limits, Watch};
 use crate::sample::{AmdGpu, CpuTimes, Gpu, Memory, Process};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &[
+    "Bubble", "Meters", "Notice", "Page", "Rings", "System", "Widget",
+];
 
 const NOTICE: Duration = Duration::from_millis(3500);
 const CRITICAL_NOTICE: Duration = Duration::from_secs(6);
@@ -226,7 +228,7 @@ impl Module for Performance {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {

@@ -37,7 +37,6 @@ mod tour;
 
 use std::time::{Duration, Instant};
 
-use include_dir::{Dir, include_dir};
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, Area, ArgSpec, Assets, BoxFuture, BubbleHome, BubbleId,
     BubbleSpec, ContributionSpec, Module, ModuleCommand, ModuleCtx, ModuleError, ModuleEvent,
@@ -51,7 +50,16 @@ use zbus::Connection;
 use crate::mpris::{Control, Status};
 use crate::notice::{Notice, Tracker};
 
-static QML: Dir = include_dir!("$CARGO_MANIFEST_DIR/qml");
+/// The views mochi-ui draws for this module.
+pub const VIEWS: &[&str] = &[
+    "Artwork",
+    "Bubble",
+    "BubbleWide",
+    "Card",
+    "Compact",
+    "Cover",
+    "Expanded",
+];
 
 /// One activity and one bubble, each replaced in place as playback changes.
 const KEY: &str = "media";
@@ -134,7 +142,7 @@ impl Module for Media {
     }
 
     fn assets(&self) -> Assets {
-        Assets::new(&QML, concat!(env!("CARGO_MANIFEST_DIR"), "/qml"))
+        Assets::Names(VIEWS)
     }
 
     fn settings_example(&self) -> &'static str {
