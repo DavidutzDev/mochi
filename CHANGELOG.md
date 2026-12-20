@@ -2,6 +2,12 @@
 
 Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor release may change the config format, the protocol or the module interface; the changelog says when.
 
+## Unreleased
+
+### Fixed
+
+- The flake's `mochi-bin` 0.4.9 stopped at start with "The wayland library could not be loaded". `autoPatchelfHook` rewrote the binaries' RUNPATH after the package added libwayland-client and the Vulkan loader to it, so `mochi-ui` couldn't find them with dlopen. The package now gives them to the hook as `runtimeDependencies`.
+
 ## 0.4.9 - 2026-12-20
 
 ### Changed

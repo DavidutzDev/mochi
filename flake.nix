@@ -43,6 +43,8 @@
             doCheck = false;
             installPhase = "cp -r target/doc $out";
             postInstall = "";
+            # The package patches its binaries after the build; the docs have none.
+            postFixup = "";
           };
           # The documentation site, from docs/book. Its pages include the
           # modules' settings.toml files, so it needs the whole source. The

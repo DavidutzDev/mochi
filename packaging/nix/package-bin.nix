@@ -61,6 +61,10 @@ stdenv.mkDerivation {
     stdenv.cc.cc.lib
   ]
   ++ uiLibraries;
+  # What the binaries load with dlopen, libwayland-client and the Vulkan
+  # loader among them: autoPatchelfHook adds these to every RUNPATH. It runs
+  # after postFixup and sets the RUNPATH anew, so a patchelf there is lost.
+  runtimeDependencies = uiLibraries;
 
   dontBuild = true;
 
@@ -75,8 +79,7 @@ stdenv.mkDerivation {
   '';
 
   # As the built package: the share picker xdg-desktop-portal-hyprland runs,
-  # the tools `mochi plugins` uses, the fonts and lavapipe for mochid, and
-  # the dlopen libraries in the RUNPATH.
+  # the tools `mochi plugins` uses, the fonts and lavapipe for mochid.
   # A release from before mochi-ui (0.4.8 and older) needs Quickshell,
   # which this flake no longer has: the build stops and says so.
   postFixup = ''
@@ -85,11 +88,6 @@ stdenv.mkDerivation {
         "use packages.mochi, or a release from after 0.4.8" >&2
       exit 1
     fi
-    # All of them: built with mochi-ui, their Wayland clients load
-    # libwayland-client with dlopen, as package.nix says.
-    for binary in mochi-ui mochi-lock mochid mochi; do
-      patchelf --add-rpath ${lib.makeLibraryPath uiLibraries} $out/bin/$binary
-    done
     makeWrapper $out/bin/mochi $out/bin/mochi-share-picker --add-flags share-pick
     # sudo -A and ssh run one program, their prompt its argument, to ask for
     # a password: SUDO_ASKPASS and SSH_ASKPASS.
