@@ -1,13 +1,13 @@
 {
-  "version": "0.4.8",
+  "version": "0.4.9",
   "assets": {
     "x86_64-linux": {
-      "url": "https://github.com/DavidutzDev/mochi/releases/download/v0.4.8/mochi-x86_64-linux.tar.gz",
-      "sha256": "e888854de923b7f3cb40de4c36f4abcb5ddaa5e91c767b14dbc10792bb826f2c"
+      "url": "https://github.com/DavidutzDev/mochi/releases/download/v0.4.9/mochi-x86_64-linux.tar.gz",
+      "sha256": "ecd7c8c2b5a01fdcc2e9b43d11581c9ec65484bef7feba3791e0da0fad1f59df"
     },
     "aarch64-linux": {
-      "url": "https://github.com/DavidutzDev/mochi/releases/download/v0.4.8/mochi-aarch64-linux.tar.gz",
-      "sha256": "18402a62d34909c5299cc3af26b1a2febd4caefce2a897047303a0c9144514c6"
+      "url": "https://github.com/DavidutzDev/mochi/releases/download/v0.4.9/mochi-aarch64-linux.tar.gz",
+      "sha256": "bd1241f1175d784e9d99b4232c417275b39d1dba18818761dfa2eefd4f06b4de"
     }
   }
 }
