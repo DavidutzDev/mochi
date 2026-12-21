@@ -2,6 +2,12 @@
 
 Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor release may change the config format, the protocol or the module interface; the changelog says when.
 
+## 0.5.0 - 2026-12-21
+
+### Changed
+
+- The interface drawn with GPUI is now its own minor release. 0.4.9 brought it as a patch: Mochi draws with `mochi-ui`, a Rust program, in place of Quickshell and QML; plugins draw with `.json` views or native GPUI views, and QML views no longer show; the module interface changed. A plugin or setup made for 0.4.8 or older should read the 0.4.9 notes below. The code is the same as 0.4.10.
+
 ## 0.4.10 - 2026-12-20
 
 ### Fixed

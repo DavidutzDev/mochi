@@ -265,7 +265,7 @@ mod tests {
         Holder {
             pid,
             socket: PathBuf::from("/run/mochi.sock"),
-            version: "0.4.10".into(),
+            version: "0.5.0".into(),
             dev: false,
         }
     }

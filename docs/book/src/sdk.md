@@ -17,7 +17,7 @@ name = "pomodoro"
 path = "src/main.rs"
 
 [dependencies]
-mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.4.10" }
+mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.5.0" }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "time"] }
 ```
@@ -222,7 +222,7 @@ With the `ui` feature, `mochi-sdk` is also what a plugin's native GPUI views bui
 ```toml
 # ui/Cargo.toml
 [dependencies]
-mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.4.10", features = ["ui"] }
+mochi-sdk = { git = "https://github.com/DavidutzDev/mochi", tag = "v0.5.0", features = ["ui"] }
 ```
 
 [Native views](native-views.md) explains the crate, the manifest keys and how `mochi plugins install` builds it into `mochi-ui`.
