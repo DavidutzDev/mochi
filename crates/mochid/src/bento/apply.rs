@@ -1079,7 +1079,10 @@ pub fn update(config_file: &Path, ids: &[String], yes: bool, progress: bool) -> 
         match installer.run(id, &source, Mode::Update) {
             Ok(Outcome::Installed { revision }) => {
                 changed = true;
-                context.done("plugin", id, id);
+                let dir = context.locations.dir(id, &source);
+                let name = Manifest::load(&dir)
+                    .map_or_else(|_| id.clone(), |manifest| manifest.plugin.name);
+                context.done("plugin", id, &name);
                 let version = mochi_plugins::Lock::load(&context.locations.lock)
                     .unwrap_or_default()
                     .plugins

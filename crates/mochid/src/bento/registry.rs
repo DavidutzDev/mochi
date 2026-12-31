@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 use mochi_core::themes;
-use mochi_plugins::registry::{self, Details, Kind, Package};
-use mochi_plugins::{Locations, Manifest, PluginList};
+use mochi_plugins::registry::{self, Details, Index, Kind, Package};
+use mochi_plugins::{Locations, Manifest, PluginList, Source};
 
 use super::apply;
 
@@ -104,14 +105,36 @@ pub fn catalog(config_file: &Path, refresh: bool, on: bool, preset: &str) -> Res
     // While Bento is off, nothing is downloaded: only what's installed.
     let loaded = if on {
         registry::registry(&locations, None)
-            .and_then(|registry| registry::load(&registry, &registry::cache_dir(), refresh))
+            .and_then(|registry| registry::look(&registry, &registry::cache_dir(), refresh))
     } else {
         Err("Bento is off".to_owned())
     };
-    let (index, error) = match loaded {
-        Ok(index) => (Some(index), None),
-        Err(error) => (None, Some(error)),
+    let (index, checked, stale, error) = match loaded {
+        Ok(look) => (Some(look.index), look.at, look.stale, None),
+        Err(error) => (None, None, None, Some(error)),
     };
+    let checked = checked
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .map(|at| at.as_secs());
+    // The registries of one's own, for what came from them.
+    let mut others: BTreeMap<String, Index> = BTreeMap::new();
+    let entries = [&installed.bentos, &installed.themes, &installed.plugins];
+    for entry in entries.into_iter().flat_map(BTreeMap::values) {
+        let Ok(Source::Registry {
+            registry: Some(name),
+            ..
+        }) = entry.source.parse()
+        else {
+            continue;
+        };
+        if on
+            && !others.contains_key(&name)
+            && let Ok(look) = registry::registry(&locations, Some(&name))
+                .and_then(|registry| registry::look(&registry, &registry::cache_dir(), refresh))
+        {
+            others.insert(name, look.index);
+        }
+    }
     let mut list = Vec::new();
     for (kind, entries) in [
         ("bento", &installed.bentos),
@@ -128,7 +151,7 @@ pub fn catalog(config_file: &Path, refresh: bool, on: bool, preset: &str) -> Res
             } else {
                 (entry.version.clone(), entry.revision.clone())
             };
-            let source = entry.source.parse::<mochi_plugins::Source>().ok();
+            let source = entry.source.parse::<Source>().ok();
             let (withdrawn, harmful) = match (&source, &commit) {
                 (Some(source), Some(commit)) => {
                     match registry::withdrawn(&locations, source, commit) {
@@ -138,24 +161,35 @@ pub fn catalog(config_file: &Path, refresh: bool, on: bool, preset: &str) -> Res
                 }
                 _ => (None, false),
             };
-            // A newer release, for what came from the registry. What a bento
-            // brought follows its bento.
-            let listed = match &source {
-                _ if entry.by.is_some() => None,
-                Some(mochi_plugins::Source::Registry {
+            // Whether it's the newest, for what came from a registry. What a
+            // bento brought follows its bento.
+            let standing = match &source {
+                Some(Source::Registry {
+                    registry,
                     id: package,
-                    version,
-                    ..
-                }) => index
+                    version: pinned,
+                }) if entry.by.is_none() => registry
                     .as_ref()
+                    .map_or(index.as_ref(), |name| others.get(name))
                     .and_then(|index| index.packages.get(package))
-                    .map(|package| (package, version.clone())),
-                _ => None,
+                    .map(|package| {
+                        Standing::of(
+                            package,
+                            pinned.as_deref(),
+                            version.as_deref(),
+                            commit.as_deref(),
+                        )
+                    })
+                    .unwrap_or_default(),
+                _ => Standing::default(),
             };
-            let update = listed.and_then(|(package, pinned)| {
-                let newest = package.pick(pinned.as_deref()).ok()?;
-                (commit.as_deref() != Some(newest.commit.as_str())).then(|| newest.version.clone())
-            });
+            // Only its repository knows, and an update asks it.
+            let unchecked = on
+                && entry.by.is_none()
+                && matches!(
+                    source,
+                    Some(Source::Git { .. } | Source::GitRelease { tag: None, .. })
+                );
             let plugin = source
                 .as_ref()
                 .filter(|_| kind == "plugin")
@@ -191,7 +225,9 @@ pub fn catalog(config_file: &Path, refresh: bool, on: bool, preset: &str) -> Res
                 "by": entry.by,
                 "withdrawn": withdrawn,
                 "harmful": harmful,
-                "update": update,
+                "update": standing.update,
+                "newest": standing.newest,
+                "unchecked": unchecked,
                 "in_use": match kind {
                     "bento" => installed.active.as_deref() == Some(id.as_str()),
                     "theme" => preset == id,
@@ -221,11 +257,48 @@ pub fn catalog(config_file: &Path, refresh: bool, on: bool, preset: &str) -> Res
             "on": on,
             "active": installed.active,
             "error": if on { error } else { None },
+            "checked": checked,
+            "stale": stale,
             "packages": packages,
             "installed": list,
         })
     );
     Ok(())
+}
+
+/// What a registry says of something installed from it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Standing {
+    /// The release an update moves it to.
+    update: Option<String>,
+    /// It's the newest one this Mochi runs. One kept at a version can have
+    /// no update and not be the newest either.
+    newest: bool,
+}
+
+impl Standing {
+    fn of(
+        package: &Package,
+        pinned: Option<&str>,
+        version: Option<&str>,
+        commit: Option<&str>,
+    ) -> Self {
+        let here = |wanted: Option<&str>| {
+            let release = package.pick(wanted).ok()?;
+            Some((commit == Some(release.commit.as_str()), release))
+        };
+        let update = here(pinned)
+            .filter(|(same, _)| !same)
+            .map(|(_, release)| match version {
+                // Its author changed it and left the number.
+                Some(version) if version == release.version => format!("a newer {version}"),
+                _ => release.version.clone(),
+            });
+        Self {
+            newest: here(None).is_some_and(|(same, _)| same),
+            update,
+        }
+    }
 }
 
 /// A package as Discover shows it. What its files say is there when the
@@ -283,5 +356,37 @@ fn parse_kind(text: &str) -> Result<Kind, String> {
         "theme" | "themes" => Ok(Kind::Theme),
         "bento" | "bentos" => Ok(Kind::Bento),
         other => Err(format!("unknown kind {other:?}: plugin, theme or bento")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_is_the_newest_or_has_an_update() {
+        let package: Package = serde_json::from_value(serde_json::json!({
+            "kind": "plugin", "name": "Clock", "description": "", "license": "MIT",
+            "repository": "https://github.com/someone/clock", "maintainers": ["someone"],
+            "release": [
+                { "version": "1.0.0", "commit": "aaaa", "mochi": "0.0.1" },
+                { "version": "1.1.0", "commit": "bbbb", "mochi": "0.0.1" },
+                { "version": "9.0.0", "commit": "cccc", "mochi": "99.0" },
+            ],
+        }))
+        .unwrap();
+        let of = |pinned, version, commit| {
+            let standing = Standing::of(&package, pinned, Some(version), Some(commit));
+            (standing.newest, standing.update)
+        };
+        // The one for a newer Mochi isn't an update yet.
+        assert_eq!(of(None, "1.1.0", "bbbb"), (true, None));
+        assert_eq!(of(None, "1.0.0", "aaaa"), (false, Some("1.1.0".into())));
+        assert_eq!(
+            of(None, "1.1.0", "0000"),
+            (false, Some("a newer 1.1.0".into()))
+        );
+        // Kept at a version: nothing to do, and not the newest.
+        assert_eq!(of(Some("1.0.0"), "1.0.0", "aaaa"), (false, None));
     }
 }

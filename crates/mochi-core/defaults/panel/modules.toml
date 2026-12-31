@@ -1,0 +1,10 @@
+title = "Modules"
+summary = "The parts Mochi is made of. Turn off what you don't use, and it stops at once."
+find = "enable disable turn off features extensions what runs"
+
+[[group]]
+title = "Modules"
+
+[[group.option]]
+key = ""
+title = "Modules"

@@ -34,14 +34,14 @@ The switch belongs to no setup: switching between bentos leaves it as it is.
 
 ## In the settings
 
-The [settings panel](modules/settings.md) has a Bento group at the bottom of its sidebar, with three pages. `mochi ipc settings open bento` opens it.
+The [settings panel](modules/settings.md) has Plugins at the end of its sidebar, with Discover, Installed and Share yours, then an entry for each plugin's settings. `mochi ipc settings open bento` opens Discover.
 
 While Bento is off, Discover says what Bento installs and what can go wrong, with a button to turn it on: see [Turning it on](#turning-it-on).
 
 - **Discover** lists the registry: a card per package, with filters for plugins, widgets, themes and bentos. **Install** on a card installs a plugin or a theme with one click, and becomes **Settings** or **Use** once it's there, or **Update** when the registry has a newer release. The card itself opens the package's page: its screenshots, license and repository, what a plugin adds to Mochi, and what it builds, starts, runs and reads.
 - The field at the top searches names, descriptions, tags and people. It takes links too: a person's page, like `https://github.com/someone`, lists what they have in the registry, and a repository's shows its package. **Look at it** reads a repository or a gist the registry doesn't have, and shows what installing it does.
-- **Installed** lists your own setup and each bento, with **Use** to switch to one, then the themes, with **Use** to put one on, and the plugins, with **Settings**. It has **Update** where the registry has a newer release, **Update all**, and **Remove**, which asks once more. What a bento brought follows its bento. A release the registry withdrew has a red mark and says why.
-- **Share** makes a bento of this setup, with the parts you pick, or your look as a theme, in a directory you name, and lists what it wrote and what it left out.
+- **Installed** lists your own setup and each bento, with **Use** to switch to one, then the themes, with **Use** to put one on, and the plugins, with **Settings**. Each says **Up to date** with a check mark, or has a button that updates it to the newer release. What came from a link has **Look for an update**, since only its repository knows. The line on top says when Mochi last read the registry, which it does again after 10 minutes, and the button beside it does it now. **Update all** shows when there are several updates, and **Remove** asks once more. What a bento brought follows its bento. A release the registry withdrew has a red mark and says why.
+- **Share yours** makes a bento of this setup, with the parts you pick, or your look as a theme, in a directory you name, and lists what it wrote and what it left out.
 
 Three things show what they will do first, the same as the terminal's question, and wait for a second Install:
 
@@ -99,7 +99,7 @@ The parts are `theme`; `shell`, the island and the bubbles; `modules`, which mod
 
 `--theme` writes your look as a theme instead, a `mochi-theme.toml`: the colors of the preset in use with yours over them, in both versions, and the fonts, shape and motion you set. Others install it like any [theme](theme.md#theme-packages).
 
-The settings' Share page does the same: **A bento** with a switch for each part, each module's settings on its own, or **A theme**.
+The settings' Share yours page does the same: **A bento** with a switch for each part, each module's settings on its own, or **A theme**.
 
 It leaves out what belongs to your machine or to you, and lists each thing it left out:
 

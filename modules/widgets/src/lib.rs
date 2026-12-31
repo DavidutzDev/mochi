@@ -83,6 +83,10 @@ impl Module for Widgets {
         include_str!("../settings.toml")
     }
 
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
+    }
+
     fn needs(&self, _settings: &toml::Table) -> Vec<mochi_core::Need> {
         vec![mochi_core::Need::new(
             "wl-copy",

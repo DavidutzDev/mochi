@@ -137,7 +137,7 @@ impl Render for Editor {
             let focus = self.area.focus_handle(cx);
             window.focus(&focus, cx);
         }
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let focused = self.area.read(cx).is_focused(window);
         let caption = format!(
             "The [{}] table of {}, every option at its value. Options you remove go back to what your files say.",

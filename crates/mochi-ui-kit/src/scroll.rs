@@ -17,8 +17,8 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, DispatchPhase, ElementId, HitboxBehavior, Hsla, InteractiveElement,
     IntoElement, ParentElement, Pixels, RenderOnce, ScrollDelta, ScrollEvent, ScrollHandle,
-    StatefulInteractiveElement, StyleRefinement, Styled, TouchPhase, Window, canvas, div, point,
-    px,
+    StatefulInteractiveElement, StyleRefinement, Styled, TouchPhase, Window, canvas, div,
+    linear_color_stop, linear_gradient, point, px,
 };
 
 use crate::gradient::{Direction, alpha, gradient, stop};
@@ -134,6 +134,7 @@ pub struct ScrollArea {
     durations: Option<(f32, f32)>,
     fade_color: Option<Hsla>,
     fade_size: f32,
+    fade_corner: Pixels,
     fades: bool,
     style: StyleRefinement,
     content: Option<StyleContent>,
@@ -159,6 +160,7 @@ pub fn scroll_area(id: impl Into<ElementId>) -> ScrollArea {
         durations: None,
         fade_color: None,
         fade_size: 16.,
+        fade_corner: Pixels::ZERO,
         fades: true,
         style: StyleRefinement::default(),
         content: None,
@@ -196,6 +198,13 @@ impl ScrollArea {
     /// How deep the fades are, `t.space_large` by default (16).
     pub fn fade_size(mut self, size: f32) -> Self {
         self.fade_size = size;
+        self
+    }
+    /// The bottom right corner of what it's in, when the list reaches it
+    /// and that corner is round: GPUI clips to rectangles, so the fade
+    /// there keeps to the corner by itself.
+    pub fn fade_corner(mut self, radius: impl Into<Pixels>) -> Self {
+        self.fade_corner = radius.into();
         self
     }
     /// Without fades.
@@ -308,8 +317,26 @@ impl RenderOnce for ScrollArea {
         };
         let content = content.children(self.children);
 
-        let (color, depth) = (fade_color, self.fade_size);
+        let (color, depth, corner) = (fade_color, self.fade_size, self.fade_corner);
         let fade = |start: bool, shown: f32| {
+            if corner > Pixels::ZERO && !horizontal && !start {
+                // As tall as the corner needs, and clear above the fade.
+                let height = (corner * 2.).max(px(depth));
+                let clear = 1. - depth / f32::from(height);
+                return div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(height)
+                    .rounded_br(corner)
+                    .opacity(shown)
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(alpha(color, 0.), clear),
+                        linear_color_stop(color, 1.),
+                    ));
+            }
             let (from, to) = if start { (1., 0.) } else { (0., 1.) };
             let direction = if horizontal {
                 Direction::Horizontal
@@ -371,7 +398,8 @@ impl RenderOnce for ScrollArea {
                                     (now.duration_since(t).as_secs_f32() * 1000.).max(1.)
                                 });
                                 let movement = -f32::from(pixels.y);
-                                s.handle.set_offset(point(px(0.), px(-clamp(at + movement))));
+                                s.handle
+                                    .set_offset(point(px(0.), px(-clamp(at + movement))));
                                 let current = movement / elapsed * 1000.;
                                 s.speed = if elapsed > 100. {
                                     current
@@ -395,8 +423,12 @@ impl RenderOnce for ScrollArea {
         outer.style().refine(&self.style);
         outer
             .child(content)
-            .when(self.fades && start_fade > 0.001, |el| el.child(fade(true, start_fade)))
-            .when(self.fades && end_fade > 0.001, |el| el.child(fade(false, end_fade)))
+            .when(self.fades && start_fade > 0.001, |el| {
+                el.child(fade(true, start_fade))
+            })
+            .when(self.fades && end_fade > 0.001, |el| {
+                el.child(fade(false, end_fade))
+            })
             .child(wheel)
     }
 }

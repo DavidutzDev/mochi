@@ -1,0 +1,107 @@
+title = "Shape and position"
+summary = "The island's shape, and where it sits on your screen."
+find = "notch bar layout top bottom panel position"
+
+[[group]]
+title = "Island"
+
+[[group.option]]
+key = "mode"
+title = "Shape"
+find = "notch bar style"
+control = "pictures"
+[group.option.choices]
+island = { title = "Island", help = "Floats apart from the edge, rounded all around." }
+notch = { title = "Notch", help = "Attached to the edge, with corners that curve into it." }
+bar = { title = "Bar", help = "A strip along the whole edge. The island grows out of it." }
+
+[[group.option]]
+key = "anchor"
+title = "Screen edge"
+find = "move position side top bottom"
+choices = { top = "Top", bottom = "Bottom" }
+
+[[group.option]]
+key = "island"
+title = "Place along the edge"
+find = "move position left center right align"
+[group.option.choices]
+left = { title = "Left", help = "" }
+center-left = { title = "Left of the center", help = "" }
+center = { title = "Center", help = "" }
+center-right = { title = "Right of the center", help = "" }
+right = { title = "Right", help = "" }
+
+[[group]]
+title = "Sizes"
+
+[[group.option]]
+key = "idle_height"
+title = "Height"
+help = "Of the clock and the bubbles. Windows leave this much room."
+find = "size thickness taller reserved space"
+unit = "px"
+
+[[group.option]]
+key = "margin"
+title = "Gap to the screen edge"
+find = "distance offset"
+unit = "px"
+when = { mode = "island" }
+
+[[group.option]]
+key = "spacing"
+title = "Gap between the island and the bubbles"
+find = "distance"
+unit = "px"
+
+[[group]]
+title = "Room inside"
+advanced = true
+
+[[group.option]]
+key = "padding"
+title = "Space around the content"
+find = "margin"
+unit = "px"
+
+[[group.option]]
+key = "surface_height"
+title = "Tallest the island grows"
+find = "maximum limit"
+unit = "px"
+
+[[group]]
+title = "Round corners"
+advanced = true
+
+[[group.option]]
+key = "max_radius"
+title = "Island"
+help = "When it's short, the island becomes a round pill."
+find = "radius rounded roundness"
+unit = "px"
+
+[[group.option]]
+key = "notch.ear_radius"
+title = "Curves into the edge"
+unit = "px"
+when = { mode = ["notch", "bar"] }
+
+[[group.option]]
+key = "radius_large"
+title = "Cards"
+find = "radius rounded roundness"
+unit = "px"
+
+[[group.option]]
+key = "radius_medium"
+title = "Rows and buttons"
+find = "radius rounded roundness"
+unit = "px"
+
+[[group.option]]
+key = "radius_small"
+title = "Small controls"
+find = "radius rounded roundness"
+unit = "px"

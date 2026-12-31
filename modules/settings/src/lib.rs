@@ -42,6 +42,10 @@ impl Module for Settings {
         Assets::Names(VIEWS)
     }
 
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
+    }
+
     fn actions(&self) -> Vec<ActionSpec> {
         let path = || ArgSpec::string("path", "From the file, like theme.colors.accent");
         let source = || {
@@ -271,6 +275,8 @@ impl Module for Settings {
 struct Panel {
     snapshot: Value,
     shown: Option<ActivityId>,
+    /// How many times it was asked to open.
+    opened: u64,
     /// The last change the daemon refused: `{path, message}`.
     error: Option<Value>,
     /// The section open in the TOML editor: `{path, text}`.
@@ -633,7 +639,8 @@ impl Panel {
         let (section, option) = locate(&self.snapshot, target.unwrap_or(""));
         if let Some(id) = self.shown {
             // Already open: only go there.
-            ctx.update(id, payload(ctx, &section, &option));
+            let payload = self.payload(ctx, &section, &option);
+            ctx.update(id, payload);
             return;
         }
         ctx.close_other_panels();
@@ -652,8 +659,21 @@ impl Panel {
             .priority(Priority::URGENT)
             .uninterruptible()
             .modal()
-            .payload(payload(ctx, &section, &option));
+            .payload(self.payload(ctx, &section, &option));
         self.shown = Some(ctx.present(spec));
+    }
+
+    /// Where the panel goes. `opened` counts, so a link to the page it
+    /// already named goes there again after someone left it.
+    fn payload(&mut self, ctx: &ModuleCtx, section: &str, option: &str) -> Value {
+        self.opened += 1;
+        json!({
+            // Only the island on this monitor takes the keyboard.
+            "output": ctx.compositor().state().focused_output,
+            "section": section,
+            "option": option,
+            "opened": self.opened,
+        })
     }
 
     /// Reads the About page again, off the module's loop: asking the
@@ -735,15 +755,6 @@ fn tried(text: &str) -> Result<mochi_core::changes::Changes, String> {
     })
 }
 
-fn payload(ctx: &ModuleCtx, section: &str, option: &str) -> Value {
-    json!({
-        // Only the island on this monitor takes the keyboard.
-        "output": ctx.compositor().state().focused_output,
-        "section": section,
-        "option": option,
-    })
-}
-
 fn sections(snapshot: &Value) -> &[Value] {
     snapshot["sections"]
         .as_array()
@@ -751,70 +762,186 @@ fn sections(snapshot: &Value) -> &[Value] {
         .unwrap_or_default()
 }
 
-/// The section and the option `target` names: a section's id or path, or
-/// an option's path. An empty or unknown one opens the first section.
-fn locate(snapshot: &Value, target: &str) -> (String, String) {
-    for section in sections(snapshot) {
-        let id = section["id"].as_str().unwrap_or_default();
-        if target == id || section["path"] == target {
-            return (id.to_owned(), String::new());
-        }
-        let fields = section["fields"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        if fields.iter().any(|field| field["path"] == target) {
-            return (id.to_owned(), target.to_owned());
-        }
-    }
-    (String::new(), String::new())
+/// The places of the sidebar, each with the ids of its pages.
+fn categories(snapshot: &Value) -> &[Value] {
+    snapshot["categories"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
 }
 
-/// The launcher's results: sections whose title matches, then options
-/// whose title or description does. "settings" alone lists the panel.
+fn fields(section: &Value) -> &[Value] {
+    section["fields"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The page with options of the others, for a start.
+const BASICS: &str = "basics";
+/// The page with everything that was changed, and what it was called.
+const CHANGES: &str = "changes";
+const MODIFIED: &str = "@modified";
+
+/// The page and the option `target` names: a page's id or path, a place of
+/// the sidebar, which has its pages open at the first, or an option's path.
+/// An empty or unknown one opens the first page.
+fn locate(snapshot: &Value, target: &str) -> (String, String) {
+    let target = match target {
+        "" => return Default::default(),
+        MODIFIED => CHANGES,
+        target => target,
+    };
+    let id = |section: &Value| section["id"].as_str().unwrap_or_default().to_owned();
+    if let Some(section) = sections(snapshot)
+        .iter()
+        .find(|section| section["id"] == target || section["path"] == target)
+    {
+        return (id(section), String::new());
+    }
+    if let Some(first) = categories(snapshot)
+        .iter()
+        .find(|category| category["id"] == target)
+        .and_then(|category| category["sections"][0].as_str())
+    {
+        return (first.to_owned(), String::new());
+    }
+    // The basics show other pages' options: a link opens their own page.
+    let has = |section: &&Value| fields(section).iter().any(|field| field["path"] == target);
+    sections(snapshot)
+        .iter()
+        .filter(|section| section["id"] != BASICS)
+        .find(has)
+        .map(|section| (id(section), target.to_owned()))
+        .unwrap_or_default()
+}
+
+/// Words that name nothing, as in "how to move the island". The panel's
+/// search leaves out the same ones.
+const FILLER: [&str; 24] = [
+    "a", "an", "and", "are", "can", "change", "do", "does", "for", "how", "i", "in", "is", "it",
+    "my", "of", "or", "set", "the", "to", "what", "when", "where", "with",
+];
+
+/// How far `word` is from naming `text`: 0 at its start, 1 at a word's, 2
+/// inside one. A hyphen or a plural doesn't count.
+fn distance(text: &str, word: &str) -> Option<usize> {
+    let text = text.to_lowercase();
+    near(&text, word)
+        .or_else(|| near(&text.replace('-', ""), &word.replace('-', "")))
+        .or_else(|| {
+            let one = word.strip_suffix('s').filter(|one| one.len() > 3)?;
+            near(&text, one)
+        })
+}
+
+fn near(text: &str, word: &str) -> Option<usize> {
+    let at = text.find(word)?;
+    let starts = text
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|part| part.starts_with(word));
+    Some(match (at, starts) {
+        (0, _) => 0,
+        (_, true) => 1,
+        _ => 2,
+    })
+}
+
+/// How well something answers the search, lower is better: every word is
+/// in one of `own`, the nearest name first, or in what's `around` it, and
+/// one of them is its own.
+fn score(words: &[&str], own: &[&str], around: &[&str]) -> Option<usize> {
+    let near = |texts: &[&str], word: &str| {
+        texts
+            .iter()
+            .enumerate()
+            .filter_map(|(at, text)| distance(text, word).map(|far| far + at * 3))
+            .min()
+    };
+    let mut named = false;
+    let mut total = 0;
+    for word in words {
+        let mine = near(own, word);
+        named |= mine.is_some();
+        total += mine.or_else(|| near(around, word).map(|far| far + 4))?;
+    }
+    named.then_some(total)
+}
+
+/// The launcher's results: the pages and options that answer the search by
+/// name, the nearest first. "settings" alone lists the panel.
 fn search(snapshot: &Value, query: &str) -> Vec<Value> {
     let query = query.trim().to_lowercase();
     if query.len() < 2 {
         return Vec::new();
     }
-    let mut out = Vec::new();
-    if "settings".starts_with(&query) || "preferences".starts_with(&query) {
-        out.push(json!({
+    let mut words: Vec<&str> = query.split_whitespace().collect();
+    if words.iter().any(|word| !FILLER.contains(word)) {
+        words.retain(|word| !FILLER.contains(word));
+    }
+    let mut found: Vec<(usize, Value)> = Vec::new();
+    for category in categories(snapshot) {
+        // A plugin is under a heading, and alone in its place.
+        let place = category["group"]
+            .as_str()
+            .filter(|group| !group.is_empty())
+            .or(category["title"].as_str())
+            .unwrap_or_default();
+        let pages = category["sections"].as_array().into_iter().flatten();
+        for section in pages.filter_map(|id| {
+            sections(snapshot)
+                .iter()
+                .find(|section| section["id"] == *id && *id != BASICS)
+        }) {
+            let text = |key: &str| section[key].as_str().unwrap_or_default();
+            let (title, find) = (text("title"), text("find"));
+            if let Some(far) = score(&words, &[title, find], &[place]) {
+                let subtitle = if place == title {
+                    "Settings".to_owned()
+                } else {
+                    format!("Settings › {place}")
+                };
+                let page = json!({
+                    "title": title,
+                    "subtitle": subtitle,
+                    "icon": section["icon"],
+                    "id": section["id"],
+                });
+                found.push((far, page));
+            }
+            for field in fields(section) {
+                let text = |key: &str| field[key].as_str().unwrap_or_default();
+                let around = [text("group"), title, find, place];
+                if field["kind"] == "group" {
+                    continue;
+                }
+                if let Some(far) = score(&words, &[text("title"), text("find")], &around) {
+                    let option = json!({
+                        "title": text("title"),
+                        "subtitle": format!("Settings › {title}"),
+                        "icon": section["icon"],
+                        "id": field["path"],
+                    });
+                    // A page before an option as near.
+                    found.push((far + 1, option));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(far, _)| *far);
+    let panel = ("settings".starts_with(&query) || "preferences".starts_with(&query)).then(|| {
+        json!({
             "title": "Settings",
             "subtitle": "Mochi's options, changed live",
             "icon": "settings",
             "id": "",
-        }));
-    }
-    let matches = |text: &str| text.to_lowercase().contains(&query);
-    for section in sections(snapshot) {
-        let title = section["title"].as_str().unwrap_or_default();
-        if matches(title) {
-            out.push(json!({
-                "title": title,
-                "subtitle": "Settings",
-                "icon": section["icon"],
-                "id": section["id"],
-            }));
-        }
-    }
-    for section in sections(snapshot) {
-        let heading = section["title"].as_str().unwrap_or_default();
-        for field in section["fields"].as_array().into_iter().flatten() {
-            let title = field["title"].as_str().unwrap_or_default();
-            if field["kind"] == "group" || !matches(title) {
-                continue;
-            }
-            out.push(json!({
-                "title": title,
-                "subtitle": format!("Settings › {heading}"),
-                "icon": section["icon"],
-                "id": field["path"],
-            }));
-        }
-    }
-    out.truncate(RESULTS);
-    out
+        })
+    });
+    panel
+        .into_iter()
+        .chain(found.into_iter().map(|(_, result)| result))
+        .take(RESULTS)
+        .collect()
 }
 
 fn open_url(url: &str) -> Result<(), String> {
@@ -849,57 +976,95 @@ mod tests {
 
     fn snapshot() -> Value {
         json!({
+            "categories": [
+                { "id": "basics", "title": "Basics", "icon": "tune", "sections": ["basics"] },
+                { "id": "appearance", "title": "Appearance", "icon": "palette",
+                  "sections": ["themes", "shape"] },
+                { "id": "sound", "title": "Sound", "icon": "volume_up", "sections": ["osd"] },
+                { "id": "plugin-crosshair", "title": "Crosshair", "group": "Plugins",
+                  "icon": "point_scan", "sections": ["crosshair"] },
+            ],
             "sections": [
                 {
-                    "id": "colors",
-                    "path": "theme.colors",
-                    "title": "Colors",
-                    "icon": "palette",
+                    "id": "basics",
+                    "path": "config",
+                    "title": "Basics",
+                    "icon": "tune",
                     "fields": [
                         { "path": "theme.colors.accent", "title": "Accent", "kind": "color" },
                     ],
                 },
                 {
-                    "id": "osd",
-                    "path": "config.module.osd",
-                    "title": "OSD",
-                    "icon": "tune",
+                    "id": "themes",
+                    "path": "theme.colors",
+                    "title": "Theme",
+                    "find": "dark light",
+                    "icon": "palette",
                     "fields": [
-                        { "path": "config.module.osd.timeout_ms", "title": "Timeout (ms)", "kind": "int" },
+                        { "path": "theme.colors.accent", "title": "Accent", "kind": "color",
+                          "group": "Colors", "find": "highlight" },
                     ],
                 },
+                { "id": "shape", "path": "theme.radius", "title": "Shape", "fields": [] },
+                {
+                    "id": "osd",
+                    "path": "config.module.osd",
+                    "title": "Volume notices",
+                    "icon": "tune",
+                    "fields": [
+                        { "path": "config.module.osd.timeout_ms", "title": "Stay for", "kind": "int" },
+                        { "path": "config.module.osd.show.volume", "title": "Volume", "kind": "bool" },
+                    ],
+                },
+                { "id": "crosshair", "path": "config.module.crosshair", "title": "Crosshair",
+                  "icon": "point_scan", "fields": [] },
+                { "id": "changes", "path": "", "title": "Your changes", "fields": [] },
             ],
         })
     }
 
     #[test]
-    fn targets_name_a_section_or_an_option() {
+    fn targets_name_a_page_a_place_or_an_option() {
         let snapshot = snapshot();
-        assert_eq!(locate(&snapshot, "osd"), ("osd".into(), String::new()));
-        assert_eq!(
-            locate(&snapshot, "theme.colors"),
-            ("colors".into(), String::new())
-        );
+        let page = |id: &str| (id.to_owned(), String::new());
+        assert_eq!(locate(&snapshot, "osd"), page("osd"));
+        assert_eq!(locate(&snapshot, "theme.colors"), page("themes"));
+        assert_eq!(locate(&snapshot, "appearance"), page("themes"));
+        assert_eq!(locate(&snapshot, "@modified"), page("changes"));
+        // Its own page, not the basics' copy.
         assert_eq!(
             locate(&snapshot, "theme.colors.accent"),
-            ("colors".into(), "theme.colors.accent".into())
+            ("themes".into(), "theme.colors.accent".into())
         );
-        assert_eq!(locate(&snapshot, "nope"), (String::new(), String::new()));
+        assert_eq!(locate(&snapshot, "nope"), page(""));
+        assert_eq!(locate(&snapshot, ""), page(""));
     }
 
     #[test]
-    fn the_launcher_finds_sections_and_options() {
+    fn the_launcher_finds_pages_and_options() {
         let snapshot = snapshot();
+        let results = |query| search(&snapshot, query);
         let titles = |query| {
-            search(&snapshot, query)
+            results(query)
                 .iter()
                 .map(|result| result["title"].as_str().unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
         assert_eq!(titles("sett"), ["Settings"]);
+        // Once, from its own page.
         assert_eq!(titles("acc"), ["Accent"]);
-        assert_eq!(titles("osd"), ["OSD"]);
-        assert_eq!(titles("timeout"), ["Timeout (ms)"]);
+        assert_eq!(results("acc")[0]["subtitle"], "Settings › Theme");
+        // By other words for it, and by its page's name with its own.
+        assert_eq!(titles("highlight"), ["Accent"]);
+        assert_eq!(titles("theme accent"), ["Accent"]);
+        assert_eq!(titles("dark"), ["Theme"]);
+        assert_eq!(results("dark")[0]["subtitle"], "Settings › Appearance");
+        // A plugin's place is the heading it's under.
+        assert_eq!(titles("plugins crosshair"), ["Crosshair"]);
+        assert_eq!(results("cross")[0]["subtitle"], "Settings › Plugins");
+        assert_eq!(titles("volume"), ["Volume notices", "Volume"]);
+        assert_eq!(titles("stay"), ["Stay for"]);
         assert!(titles("a").is_empty());
+        assert!(titles("accent zzz").is_empty());
     }
 }

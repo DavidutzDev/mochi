@@ -97,7 +97,7 @@ modules = ["idle", "osd", "media", "control-center", "pomodoro"]
 focus_minutes = 50
 ```
 
-A plugin's settings go in its `[module.<id>]` section, like a builtin's. The plugin's `settings.toml` lists them.
+A plugin's settings go in its `[module.<id>]` section, like a builtin's. The plugin's `settings.toml` lists them, and the settings panel has an entry for the plugin under Plugins, in its sidebar.
 
 ### When a build fails
 

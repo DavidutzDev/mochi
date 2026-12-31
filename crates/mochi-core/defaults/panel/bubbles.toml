@@ -1,0 +1,55 @@
+title = "Bubbles"
+summary = "The small round items next to the island, like the music playing or missed notifications."
+find = "status icons indicators pills area group stack"
+
+[[group]]
+title = "Behavior"
+
+[[group.option]]
+key = "max_per_area"
+title = "Most in one place"
+help = "The others hide behind a number, like +2."
+find = "limit overflow stack"
+unit = "bubbles"
+
+[[group.option]]
+key = "tooltip_ms"
+title = "Explain a bubble after"
+help = "When the pointer rests on it."
+empty = "Never"
+find = "tooltip hover"
+
+[[group.option]]
+key = "news_ms"
+title = "Keep news in front for"
+help = "In a stack, a bubble with something new comes to the front."
+
+[[group]]
+title = "How they sit together"
+help = "Along the screen's edge, from left to right."
+advanced = true
+
+[[group.option]]
+key = "left"
+title = "Left"
+choices = { apart = "Apart", merged = "In one shape", stacked = "Stacked", island = "Joined to the island" }
+
+[[group.option]]
+key = "center_left"
+title = "Left of the center"
+choices = { apart = "Apart", merged = "In one shape", stacked = "Stacked", island = "Joined to the island" }
+
+[[group.option]]
+key = "center"
+title = "Center"
+choices = { apart = "Apart", merged = "In one shape", stacked = "Stacked", island = "Joined to the island" }
+
+[[group.option]]
+key = "center_right"
+title = "Right of the center"
+choices = { apart = "Apart", merged = "In one shape", stacked = "Stacked", island = "Joined to the island" }
+
+[[group.option]]
+key = "right"
+title = "Right"
+choices = { apart = "Apart", merged = "In one shape", stacked = "Stacked", island = "Joined to the island" }

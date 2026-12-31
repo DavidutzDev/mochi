@@ -1,0 +1,100 @@
+title = "Theme and colors"
+summary = "How Mochi looks, on the island, in its panels and on the lock screen."
+find = "dark light mode style palette catppuccin nord gruvbox"
+
+[[group]]
+title = "Look"
+
+[[group.option]]
+key = "preset"
+title = "Theme"
+help = "Picking a theme replaces the colors you changed below."
+control = "themes"
+find = "preset colors style"
+choices = { wallpaper = { title = "Wallpaper", help = "Colors made from your wallpaper." } }
+
+[[group.option]]
+key = "wallpaper"
+title = "Wallpaper to take colors from"
+help = "A new image counts the next time your settings apply."
+find = "pywal matugen material you automatic colors"
+empty = "The one on your desktop"
+when = { preset = "wallpaper" }
+
+[[group.option]]
+key = "appearance"
+title = "Light or dark"
+find = "dark mode appearance day night"
+[group.option.choices]
+dark = { title = "Dark", help = "" }
+light = { title = "Light", help = "" }
+auto = { title = "System", help = "Light or dark, as the rest of your system." }
+
+[[group]]
+title = "Colors"
+help = "Your changes stay until you pick another theme."
+
+[[group.option]]
+key = "colors.accent"
+title = "Accent"
+help = "What is active or important."
+find = "main highlight color"
+
+[[group.option]]
+key = "colors.background"
+title = "Background"
+help = "The island and the panels."
+find = "transparent transparency opacity opaque see through black"
+
+[[group.option]]
+key = "colors.surface"
+title = "Cards"
+help = "Cards and tiles on the background."
+
+[[group.option]]
+key = "colors.foreground"
+title = "Text and icons"
+find = "font color white"
+
+[[group.option]]
+key = "colors.muted"
+title = "Secondary text"
+help = "Descriptions and quiet icons."
+find = "grey gray"
+
+[[group]]
+title = "More colors"
+advanced = true
+
+[[group.option]]
+key = "colors.raised"
+title = "Buttons"
+help = "Buttons, slider tracks and dividers, on a card."
+
+[[group.option]]
+key = "colors.highlight"
+title = "Buttons under the pointer"
+
+[[group.option]]
+key = "colors.on_accent"
+title = "Text on the accent"
+
+[[group.option]]
+key = "colors.success"
+title = "Success"
+
+[[group.option]]
+key = "colors.danger"
+title = "Danger"
+help = "Errors, and actions like shutting down."
+
+[[group.option]]
+key = "colors.border"
+title = "Outline"
+help = "The thin line around the island and the bubbles. Transparent for none."
+find = "border"
+
+[[group.option]]
+key = "colors.shadow"
+title = "Shadow"
+help = "Under the island and the bubbles. Transparent for none."

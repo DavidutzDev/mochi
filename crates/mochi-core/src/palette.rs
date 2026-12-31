@@ -31,14 +31,16 @@ pub fn colors(preset: &str, light: bool, wallpaper: &str) -> Result<Table, Strin
     Ok(crate::themes::find(preset)?.colors(light))
 }
 
-/// A theme's swatches, for the settings: its background, surface, accent
-/// and foreground.
+/// The colors that tell a theme from another, in its swatches' order.
+pub const SWATCHES: [&str; 4] = ["background", "surface", "accent", "foreground"];
+
+/// A theme's [`SWATCHES`], for the settings.
 pub fn swatches(preset: &str, light: bool) -> Vec<String> {
     let Ok(theme) = crate::themes::find(preset) else {
         return Vec::new();
     };
     let colors = theme.colors(light);
-    ["background", "surface", "accent", "foreground"]
+    SWATCHES
         .iter()
         .filter_map(|role| colors.get(*role)?.as_str().map(str::to_owned))
         .collect()

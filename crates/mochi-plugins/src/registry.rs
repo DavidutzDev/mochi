@@ -317,22 +317,48 @@ pub fn registry(locations: &crate::Locations, name: Option<&str>) -> Result<Regi
         .ok_or_else(|| format!("no registry called {name:?}; add it to [registries] in bento.toml"))
 }
 
-/// A registry's index: the copy kept in `cache` while it's fresh, or a new
-/// download, or the kept copy when the download fails.
+/// An index, and how current it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    pub index: Index,
+    /// When it was downloaded.
+    pub at: Option<SystemTime>,
+    /// Why this is the kept copy, when a new one was wanted.
+    pub stale: Option<String>,
+}
+
+/// A registry's index, as [`look`] finds it.
 // Only commands run in a terminal load an index, so it says there when it
 // falls back to the kept copy.
 #[allow(clippy::print_stderr)]
 pub fn load(registry: &Registry, cache: &Path, refresh: bool) -> Result<Index, String> {
+    let look = look(registry, cache, refresh)?;
+    if let Some(error) = look.stale {
+        eprintln!(
+            "mochi: can't reach the registry {} ({error}), using the copy from before",
+            registry.name
+        );
+    }
+    Ok(look.index)
+}
+
+/// A registry's index: the copy kept in `cache` while it's fresh, or a new
+/// download, or the kept copy when the download fails.
+pub fn look(registry: &Registry, cache: &Path, refresh: bool) -> Result<Look, String> {
     let kept = cache.join(format!("{}.json", registry.name));
-    let age = std::fs::metadata(&kept)
+    let at = std::fs::metadata(&kept)
         .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok());
+        .ok();
+    let age = at.and_then(|at| SystemTime::now().duration_since(at).ok());
     if !refresh
         && age.is_some_and(|age| age < FRESH)
         && let Ok(index) = read(&kept)
     {
-        return Ok(index);
+        return Ok(Look {
+            index,
+            at,
+            stale: None,
+        });
     }
     match download(&registry.url) {
         Ok(text) => {
@@ -343,16 +369,18 @@ pub fn load(registry: &Registry, cache: &Path, refresh: bool) -> Result<Index, S
             if std::fs::write(&temporary, &text).is_ok() {
                 let _ = std::fs::rename(&temporary, &kept);
             }
-            Ok(index)
+            Ok(Look {
+                index,
+                at: Some(SystemTime::now()),
+                stale: None,
+            })
         }
         Err(error) => match read(&kept) {
-            Ok(index) => {
-                eprintln!(
-                    "mochi: can't reach the registry {} ({error}), using the copy from before",
-                    registry.name
-                );
-                Ok(index)
-            }
+            Ok(index) => Ok(Look {
+                index,
+                at,
+                stale: Some(error),
+            }),
             Err(_) => Err(format!(
                 "can't reach the registry {}: {error}",
                 registry.name
@@ -385,8 +413,16 @@ fn download(url: &str) -> Result<String, String> {
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        Err(plain(String::from_utf8_lossy(&output.stderr).trim()).to_owned())
     }
+}
+
+/// What curl says, without its name and number: `curl: (6) Could not ...`.
+fn plain(error: &str) -> &str {
+    error
+        .strip_prefix("curl: (")
+        .and_then(|rest| rest.split_once(") "))
+        .map_or(error, |(_, said)| said)
 }
 
 /// Why the registry withdrew what a `bento:` source installed at `commit`,
@@ -530,6 +566,41 @@ mod tests {
         );
         assert_eq!(details.needs, ["headsetcontrol"]);
         assert!(!details.built && !details.flake);
+    }
+
+    #[test]
+    fn a_registry_out_of_reach_leaves_the_copy_from_before() {
+        let dir = std::env::temp_dir().join(format!("mochi-registry-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (published, cache) = (dir.join("index.json"), dir.join("cache"));
+        let index = Index {
+            format: FORMAT,
+            packages: BTreeMap::from([("clock".into(), package(&[("1.0.0", "0.0.1")]))]),
+            details: BTreeMap::new(),
+        };
+        std::fs::write(&published, serde_json::to_string(&index).unwrap()).unwrap();
+        let registry = Registry {
+            name: "bento".into(),
+            url: format!("file://{}", published.display()),
+        };
+        let first = look(&registry, &cache, false).unwrap();
+        assert_eq!((&first.index, &first.stale), (&index, &None));
+        assert!(first.at.is_some());
+        std::fs::remove_file(&published).unwrap();
+        // Still fresh, so nothing is asked of it.
+        assert_eq!(look(&registry, &cache, false).unwrap().stale, None);
+        let kept = look(&registry, &cache, true).unwrap();
+        assert_eq!(kept.index, index);
+        assert!(kept.at.is_some());
+        assert!(kept.stale.is_some());
+        assert_eq!(
+            plain("curl: (6) Could not resolve host: a.b"),
+            "Could not resolve host: a.b"
+        );
+        assert_eq!(plain("no such file"), "no such file");
+        std::fs::remove_dir_all(&cache).unwrap();
+        assert!(look(&registry, &cache, false).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

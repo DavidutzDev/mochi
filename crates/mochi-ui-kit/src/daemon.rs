@@ -154,6 +154,8 @@ pub struct DaemonState {
     pub contributions: Vec<Contribution>,
     /// The latest published state per module id.
     pub states: HashMap<String, Value>,
+    /// How many states each module sent, to know when one changed.
+    pub versions: HashMap<String, u64>,
     /// Each output's activity, in the order outputs first got one. The
     /// empty name stands for every output.
     pub activities: Vec<(String, Option<Activity>)>,
@@ -215,6 +217,7 @@ impl DaemonState {
             }
             DaemonMessage::State { module, state } => {
                 self.states.insert(module.clone(), state);
+                *self.versions.entry(module.clone()).or_default() += 1;
                 Change::State(module)
             }
             DaemonMessage::Live { module, value } => Change::Live { module, value },
@@ -835,6 +838,12 @@ impl Daemon {
     /// `payload::payload_or_default`.
     pub fn state(&self, module: &str) -> Option<&Value> {
         self.state.state(module)
+    }
+
+    /// A number that changes with each state `module` publishes: a view that
+    /// parses a large one keeps what it made until then.
+    pub fn state_version(&self, module: &str) -> u64 {
+        self.state.versions.get(module).copied().unwrap_or_default()
     }
 
     /// The activity the island of `output` shows.

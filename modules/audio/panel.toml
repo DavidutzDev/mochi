@@ -1,0 +1,15 @@
+title = "Sound"
+summary = "The volume of your speakers, your microphone and each app, in the control center."
+find = "audio volume mixer speakers headphones boost"
+
+[[group]]
+title = "Volume"
+
+[[group.option]]
+key = "max_volume"
+title = "Loudest volume"
+help = "For the sliders and the volume keys. Over 100% the sound is amplified and may distort."
+find = "maximum boost amplify louder limit 150"
+unit = "%"
+min = 1
+max = 300

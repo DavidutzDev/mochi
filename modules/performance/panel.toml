@@ -1,0 +1,102 @@
+title = "Performance"
+summary = "Processor, memory and graphics card, in the control center, and a warning when they stay high."
+find = "cpu ram gpu temperature monitor processes usage"
+
+[[group]]
+title = "Processor"
+
+[[group.option]]
+key = "cpu.notice"
+title = "Warn over"
+help = "Once, with the busiest app."
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group.option]]
+key = "cpu.critical"
+title = "Red bubble over"
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group]]
+title = "Memory"
+
+[[group.option]]
+key = "memory.notice"
+title = "Warn over"
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group.option]]
+key = "memory.critical"
+title = "Red bubble over"
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group]]
+title = "Graphics card"
+help = "NVIDIA cards count only while you look at the page."
+
+[[group.option]]
+key = "gpu.notice"
+title = "Warn over"
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group.option]]
+key = "gpu.critical"
+title = "Red bubble over"
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group]]
+title = "Temperature"
+help = "Of the processor and the graphics card."
+
+[[group.option]]
+key = "temperature.notice"
+title = "Warn over"
+empty = "Never"
+unit = "°C"
+min = 0
+max = 120
+
+[[group.option]]
+key = "temperature.critical"
+title = "Red bubble over"
+empty = "Never"
+unit = "°C"
+min = 0
+max = 120
+
+[[group]]
+title = "Readings"
+advanced = true
+
+[[group.option]]
+key = "sustain_seconds"
+title = "Only when it lasts"
+help = "A short spike says nothing."
+empty = "At once"
+
+[[group.option]]
+key = "interval_ms"
+title = "Read every"
+find = "refresh update rate"
+min = 500
+
+[[group.option]]
+key = "wavy"
+title = "Wavy rings"

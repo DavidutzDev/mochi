@@ -1,0 +1,23 @@
+title = "Brightness"
+summary = "Of your screens and your keyboard."
+find = "backlight screen monitor ddc keyboard light"
+
+[[group]]
+title = "Brightness"
+
+[[group.option]]
+key = "step"
+title = "One press of the key moves it by"
+find = "percent amount keys"
+unit = "%"
+
+[[group.option]]
+key = "osd"
+title = "Show the level on the island"
+help = "When it changes."
+
+[[group.option]]
+key = "external"
+title = "Control other monitors"
+help = "Needs ddcutil, and access to the monitors through the i2c group."
+find = "second external ddc"

@@ -1,0 +1,19 @@
+title = "Power menu"
+summary = "Lock, log out, sleep, restart and shut down, in the control center."
+find = "shutdown reboot suspend sleep logout lock"
+
+[[group]]
+title = "Your own commands"
+
+[[group.option]]
+key = "lock"
+title = "Lock"
+help = "Automatic uses Mochi's lock screen, or the one your system starts."
+empty = "Automatic"
+choices = { hyprlock = "Hyprlock", swaylock = "Swaylock", gtklock = "gtklock", loginctl = "What your system starts" }
+
+[[group.option]]
+key = "logout"
+title = "Log out"
+empty = "Automatic"
+choices = { hyprctl = "Hyprland", swaymsg = "Sway", niri = "niri", uwsm = "uwsm" }

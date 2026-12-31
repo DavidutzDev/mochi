@@ -1,0 +1,72 @@
+title = "Clipboard"
+summary = "Keeps what you copy, so you can paste it again later."
+find = "copy paste history password"
+
+[[group]]
+title = "History"
+
+[[group.option]]
+key = "storage"
+title = "Keep it"
+find = "save disk memory restart"
+[group.option.choices]
+memory = { title = "Until you log out", help = "In memory, never on disk." }
+disk = { title = "Always", help = "On disk, encrypted with a key in your keyring. Without a keyring, until you log out." }
+
+[[group.option]]
+key = "max_entries"
+title = "Keep at most"
+help = "The oldest go first."
+find = "number limit"
+unit = "copies"
+
+[[group.option]]
+key = "max_age_hours"
+title = "Forget a copy after"
+find = "expire delete clear"
+empty = "Never"
+
+[[group]]
+title = "Private things"
+
+[[group.option]]
+key = "skip_secrets"
+title = "Leave passwords out"
+help = "When your password manager marks them, as KeePassXC does."
+
+[[group.option]]
+key = "ignore"
+title = "Never keep copies from"
+find = "exclude app block"
+empty = "None"
+
+[[group]]
+title = "Pasting"
+
+[[group.option]]
+key = "paste"
+title = "Paste the copy you pick"
+help = "Off, it only goes on the clipboard."
+
+[[group]]
+title = "Limits"
+advanced = true
+
+[[group.option]]
+key = "max_item_mb"
+title = "Leave out copies over"
+
+[[group.option]]
+key = "max_results"
+title = "Show at most"
+unit = "copies"
+
+[[group]]
+title = "Terminals"
+advanced = true
+
+[[group.option]]
+key = "terminals"
+title = "Apps that paste with Ctrl+Shift+V"
+empty = "None"
+when = { paste = true }

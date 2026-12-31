@@ -6,6 +6,11 @@
 use mochi_ui_kit::Value;
 use serde_json::{Map, json};
 
+use super::units;
+
+/// The entry of a menu of ready-made values that lets someone write one.
+pub(crate) const OWN: &str = "\u{1}own";
+
 /// One value a menu offers, as `valuesFor` builds them:
 /// `{value, label, detail, icon, colors}`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -72,13 +77,22 @@ pub(crate) enum Control {
     Toggle,
     Segments,
     Dropdown,
+    /// Theme presets as cards in their colors.
+    Themes,
+    /// A few choices drawn small, like the island's shapes.
+    Pictures,
     Slider,
     Number,
     Color,
     Font,
+    /// A module's action, picked by name or part by part.
     Command,
     List,
+    /// A list of a few known values, each on or off.
+    Chips,
     Time,
+    /// Ready-made values, or one of your own: a text, or a program with
+    /// its arguments.
     Preset,
     File,
     Pick,
@@ -95,7 +109,13 @@ pub(crate) enum Picked {
     Send(Value),
     /// `addKey(name)`.
     AddKey(String),
+    /// A value of one's own, to write.
+    Own,
 }
+
+/// The longest label side by side choices take, and all of them together.
+const SEGMENT_LETTERS: usize = 14;
+const SEGMENTS_LETTERS: usize = 36;
 
 /// Sources whose menus hold every value there is: nothing else is typed.
 const CLOSED: [&str; 7] = [
@@ -495,6 +515,130 @@ impl<'a> Model<'a> {
         self.field.get("optional").and_then(Value::as_bool) == Some(true)
     }
 
+    /// What its number counts, like `ms`.
+    pub fn unit(&self) -> String {
+        text(self.field, "unit")
+    }
+
+    /// What an empty value or a 0 means, when that's something.
+    pub fn empty(&self) -> Option<String> {
+        Some(text(self.field, "empty"))
+            .filter(|text| !text.is_empty())
+            .or_else(|| (self.source() == "command").then(|| "Does nothing".into()))
+    }
+
+    /// What shows in place of an empty value.
+    pub fn empty_label(&self) -> String {
+        self.empty().unwrap_or_else(|| {
+            if self.optional() || self.default() == &json!("") {
+                "Automatic".into()
+            } else {
+                "None".into()
+            }
+        })
+    }
+
+    /// "auto" is what this one says for nothing: Mochi finds it.
+    pub fn automatic(&self) -> bool {
+        self.default() == &json!("auto") && self.empty().is_some()
+    }
+
+    /// Nothing is set: no text, no items.
+    fn blank(&self, value: &Value) -> bool {
+        match value {
+            Value::Null => true,
+            Value::String(text) if text == "auto" => self.automatic(),
+            Value::String(text) => text.is_empty(),
+            Value::Array(items) => items.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// A number with its unit, "Never" for a 0 that means so, and nothing
+    /// for one that isn't set.
+    pub fn number_text(&self, value: &Value) -> String {
+        match (value.as_f64(), self.empty()) {
+            (None, _) => String::new(),
+            (Some(0.), Some(empty)) => empty,
+            (Some(number), _) => units::shown(number, &self.unit()),
+        }
+    }
+
+    /// A value in a few words, for the list of changes.
+    pub fn said(&self, value: &Value) -> String {
+        if self.blank(value) {
+            return self.empty_label();
+        }
+        match value {
+            Value::Bool(true) => "On".into(),
+            Value::Bool(false) => "Off".into(),
+            Value::Number(_) => self.number_text(value),
+            Value::Object(map) if map.len() == 1 => "1 entry".into(),
+            Value::Object(map) => format!("{} entries", map.len()),
+            _ => {
+                let want = stringify(value);
+                if let Some(ready) = self
+                    .choices_for("suggest")
+                    .into_iter()
+                    .find(|choice| choice.value == want)
+                {
+                    return ready.label;
+                }
+                match value {
+                    Value::Array(parts) if self.command_like() => {
+                        let words: Vec<String> = parts.iter().map(js_string).collect();
+                        units::line(words.iter().map(String::as_str))
+                    }
+                    Value::Array(items) => items
+                        .iter()
+                        .map(|item| self.label_for(item))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    other => self.label_for(other),
+                }
+            }
+        }
+    }
+
+    /// Its words are one command, not a list of things.
+    fn command_like(&self) -> bool {
+        self.source() == "command" || (self.kind() == "list" && !self.suggestions().is_empty())
+    }
+
+    /// The value matches none of the ready-made ones, nor an empty one that
+    /// means something: someone wrote it.
+    pub fn own_value(&self) -> bool {
+        if self.blank(self.value) {
+            return false;
+        }
+        let want = stringify(self.value);
+        !self
+            .choices_for("suggest")
+            .iter()
+            .any(|choice| choice.value == want)
+    }
+
+    /// The value as one line to edit.
+    pub fn own_text(&self) -> String {
+        match self.value {
+            Value::Array(parts) => {
+                let words: Vec<String> = parts.iter().map(js_string).collect();
+                units::line(words.iter().map(String::as_str))
+            }
+            Value::String(text) => text.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// The value for a line someone wrote.
+    pub fn own_written(&self, line: &str) -> Value {
+        if self.kind() == "list" {
+            json!(units::words(line))
+        } else {
+            json!(line.trim())
+        }
+    }
+
     pub fn default(&self) -> &Value {
         self.field.get("default").unwrap_or(&Value::Null)
     }
@@ -737,7 +881,10 @@ impl<'a> Model<'a> {
 
     /// What a value reads as: its label in the menu, or itself.
     pub fn label_for(&self, value: &Value) -> String {
-        let shown = js_string(value);
+        let shown = match value.as_f64() {
+            Some(number) => units::shown(number, &self.unit()),
+            None => js_string(value),
+        };
         let all = if self.source().is_empty() {
             self.choices()
         } else {
@@ -756,6 +903,7 @@ impl<'a> Model<'a> {
     pub fn choices_for(&self, menu: &str) -> Vec<Choice> {
         match menu {
             "module" => {
+                let titles = values_for("module", self.known);
                 let actions = self
                     .known
                     .state("settings")
@@ -773,7 +921,13 @@ impl<'a> Model<'a> {
                 modules.sort();
                 return modules
                     .into_iter()
-                    .map(|module| Choice::new(module.clone(), label(module)))
+                    .map(|module| {
+                        titles
+                            .iter()
+                            .find(|choice| choice.value == *module)
+                            .cloned()
+                            .unwrap_or_else(|| Choice::new(module.clone(), label(module)))
+                    })
                     .collect();
             }
             "action" => {
@@ -792,7 +946,16 @@ impl<'a> Model<'a> {
                     .collect();
             }
             "suggest" => {
-                return self
+                // The empty value first, where it means something.
+                let empty = self.empty().map(|label| {
+                    let value = if self.kind() == "list" {
+                        json!([])
+                    } else {
+                        json!("")
+                    };
+                    Choice::new(stringify(&value), label)
+                });
+                let ready = self
                     .suggestions()
                     .iter()
                     .map(|suggestion| match suggestion {
@@ -810,11 +973,23 @@ impl<'a> Model<'a> {
                                 stringify(&value),
                                 named.unwrap_or_else(|| js_string(&value)),
                             )
-                            .detail(js_string(&value))
+                            .detail(match &value {
+                                Value::String(text) => text.clone(),
+                                // A program, as one would write it.
+                                Value::Array(parts) if self.source() != "command" => {
+                                    parts.iter().map(js_string).collect::<Vec<_>>().join(" ")
+                                }
+                                _ => String::new(),
+                            })
                         }
                         other => Choice::new(stringify(other), js_string(other)),
-                    })
-                    .collect();
+                    });
+                let own = if self.source() == "command" {
+                    Choice::new(OWN, "Another action…").icon("tune")
+                } else {
+                    Choice::new(OWN, "Write your own…").icon("edit")
+                };
+                return empty.into_iter().chain(ready).chain([own]).collect();
             }
             "key" => {
                 return values_for(&self.keys_source(), self.known)
@@ -871,11 +1046,12 @@ impl<'a> Model<'a> {
             let value = text(choice, "value");
             let named = text(choice, "label");
             Choice {
-                label: if named.is_empty() {
-                    label(&value)
-                } else {
-                    named
+                label: match (named.is_empty(), value.is_empty()) {
+                    (false, _) => named,
+                    (true, true) => self.empty_label(),
+                    (true, false) => label(&value),
                 },
+                detail: text(choice, "description"),
                 colors: items(Some(choice), "colors")
                     .iter()
                     .map(js_string)
@@ -885,7 +1061,7 @@ impl<'a> Model<'a> {
             }
         });
         if self.optional() {
-            std::iter::once(Choice::new("", "Auto"))
+            std::iter::once(Choice::new("", self.empty_label()))
                 .chain(options)
                 .collect()
         } else {
@@ -898,12 +1074,16 @@ impl<'a> Model<'a> {
             "module" => return self.command_module() == choice,
             "action" => return self.command_action() == choice,
             "suggest" => {
-                let value = if unset(self.value) {
-                    json!([])
-                } else {
-                    self.value.clone()
+                let value = match self.value {
+                    Value::Null if self.kind() == "list" => json!([]),
+                    Value::Null => json!(""),
+                    value => value.clone(),
                 };
-                return stringify(&value) == choice;
+                return if choice == OWN {
+                    self.own_value()
+                } else {
+                    stringify(&value) == choice
+                };
             }
             "key" => return false,
             "hour" => return self.time()[0] == choice,
@@ -940,6 +1120,7 @@ impl<'a> Model<'a> {
                 });
             }
             "action" => return Picked::Send(json!([self.command_module(), choice])),
+            "suggest" if choice == OWN => return Picked::Own,
             "suggest" => {
                 return Picked::Send(serde_json::from_str(choice).unwrap_or(Value::Null));
             }
@@ -977,10 +1158,27 @@ impl<'a> Model<'a> {
     /// when it isn't one.
     pub fn list_item(&self, text: &str) -> Option<Value> {
         if self.numeric_items() {
-            js_parse_number(text).map(js_number)
+            units::parse(text, &self.unit(), 0.).map(js_number)
         } else {
             Some(json!(text))
         }
+    }
+
+    /// What the field that adds to a list says.
+    pub fn list_hint(&self) -> String {
+        if self.source() == "file" {
+            "Or write its path".into()
+        } else if self.numeric_items() {
+            format!("Add one, like {}", units::shown(15., &self.unit()))
+        } else {
+            "Write one to add".into()
+        }
+    }
+
+    /// A list's order counts, as the order of the control center's cards
+    /// does.
+    pub fn ordered(&self) -> bool {
+        text(self.field, "control") == "order"
     }
 
     /// The control the field's kind calls for.
@@ -988,19 +1186,26 @@ impl<'a> Model<'a> {
         match self.kind().as_str() {
             "bool" => Control::Toggle,
             "choice" => {
-                let choices = self.field_choices();
-                if choices.len() <= 4
-                    && choices
-                        .iter()
-                        .all(|choice| text(choice, "value").encode_utf16().count() <= 10)
-                {
-                    Control::Segments
-                } else {
-                    Control::Dropdown
+                let lengths: Vec<usize> = self
+                    .choices_for("value")
+                    .iter()
+                    .map(|choice| choice.label.chars().count())
+                    .collect();
+                match text(self.field, "control").as_str() {
+                    "themes" => Control::Themes,
+                    "pictures" => Control::Pictures,
+                    // Side by side when they fit next to the title.
+                    _ if lengths.len() <= 4
+                        && lengths.iter().all(|length| *length <= SEGMENT_LETTERS)
+                        && lengths.iter().sum::<usize>() <= SEGMENTS_LETTERS =>
+                    {
+                        Control::Segments
+                    }
+                    _ => Control::Dropdown,
                 }
             }
             "int" | "float" => {
-                if self.ranged() {
+                if self.ranged() && text(self.field, "control") != "number" {
                     Control::Slider
                 } else {
                     Control::Number
@@ -1011,6 +1216,10 @@ impl<'a> Model<'a> {
             "list" => {
                 if self.source() == "command" {
                     Control::Command
+                } else if self.source().is_empty() && !self.field_choices().is_empty() {
+                    Control::Chips
+                } else if !self.suggestions().is_empty() {
+                    Control::Preset
                 } else {
                     Control::List
                 }
@@ -1039,12 +1248,33 @@ impl<'a> Model<'a> {
     pub fn snap(&self, fraction: f32) -> Value {
         let min = self.number("min").unwrap_or(0.);
         let max = self.number("max").unwrap_or(1.);
-        let value = min + f64::from(fraction) * (max - min);
+        let whole = self.kind() == "int";
+        let grain = units::grain(max - min, whole);
+        let at = min + f64::from(fraction) * (max - min);
+        self.number_value(((at / grain).round() * grain).clamp(min, max))
+    }
+
+    /// A number as the field takes it: whole for an int, two decimals for a
+    /// float.
+    fn number_value(&self, number: f64) -> Value {
         if self.kind() == "int" {
-            js_number(value.round())
+            js_number(number.round())
         } else {
-            js_number((value * 100.).round() / 100.)
+            js_number((number * 100.).round() / 100.)
         }
+    }
+
+    /// A number kept in its field's range.
+    fn kept(&self, number: f64) -> f64 {
+        let min = self.number("min").unwrap_or(f64::NEG_INFINITY);
+        let max = self.number("max").unwrap_or(f64::INFINITY);
+        // A field without a range still counts something.
+        let min = if min.is_infinite() && self.kind() == "int" {
+            0.
+        } else {
+            min
+        };
+        number.clamp(min, max.max(min))
     }
 
     /// Where a number sits on the slider, 0 to 1.
@@ -1072,56 +1302,139 @@ impl<'a> Model<'a> {
         }
     }
 
-    /// A number typed in, kept if it is one: `None` sends nothing.
+    /// A number typed in, with or without its unit, brought into the range.
+    /// `None` sends nothing: it isn't one.
     pub fn typed(&self, text: &str) -> Option<Value> {
-        if text.trim().is_empty() && self.optional() {
-            return Some(Value::Null);
+        let typed = text.trim();
+        if typed.is_empty() {
+            return self.optional().then_some(Value::Null);
         }
-        let number = js_parse_number(text)?;
-        Some(if self.kind() == "int" {
-            js_number(number.round())
-        } else {
-            js_number(number)
-        })
-    }
-
-    /// Steps of about a tenth of the default: 100 for 1500 ms, 1 for 50.
-    pub fn step(&self) -> f64 {
-        let base = self.default().as_f64().unwrap_or(0.).abs();
-        if self.kind() == "float" {
-            return if base >= 10. { 1. } else { 0.1 };
+        if self
+            .empty()
+            .is_some_and(|empty| empty.to_lowercase() == typed.to_lowercase())
+        {
+            return Some(if self.optional() {
+                Value::Null
+            } else {
+                json!(0)
+            });
         }
-        if base >= 100. {
-            10f64.powf(base.log10().floor() - 1.)
-        } else {
-            1.
-        }
+        let now = [self.value, self.default()]
+            .iter()
+            .filter_map(|value| value.as_f64())
+            .find(|number| *number != 0.)
+            .unwrap_or(0.);
+        let number = units::parse(typed, &self.unit(), now)?;
+        Some(self.number_value(self.kept(number)))
     }
 
     /// The number one step down (`-1`) or up (`1`), kept inside the range.
     pub fn stepped(&self, direction: f64) -> Value {
-        let next = self.value.as_f64().unwrap_or(0.) + direction * self.step();
-        let rounded = (next * 100.).round() / 100.;
-        let kept = if direction < 0. {
-            rounded.max(self.number("min").unwrap_or(f64::NEG_INFINITY))
+        let now = self.value.as_f64().unwrap_or(0.);
+        let next = if self.kind() == "float" {
+            let span = self.number("max").unwrap_or(100.) - self.number("min").unwrap_or(0.);
+            now + direction * if span <= 10. { 0.05 } else { 1. }
         } else {
-            rounded.min(self.number("max").unwrap_or(f64::INFINITY))
+            units::stepped(now, &self.unit(), direction)
         };
-        js_number(kept)
+        self.number_value(self.kept(next))
     }
 
-    /// The preset menu's button: the ready-made value's label, or "Your own".
+    /// The preset menu's button: the ready-made value's label, or that it's
+    /// someone's own.
     pub fn preset_label(&self) -> String {
-        let value = if unset(self.value) {
-            json!("")
-        } else {
-            self.value.clone()
-        };
-        let want = stringify(&value);
+        if self.blank(self.value) {
+            return self.empty_label();
+        }
+        let want = stringify(self.value);
         self.choices_for("suggest")
             .into_iter()
             .find(|choice| choice.value == want)
-            .map_or_else(|| "Your own".into(), |choice| choice.label)
+            .map_or_else(
+                || {
+                    if self.source() == "command" {
+                        "Another action".into()
+                    } else {
+                        "Your own".into()
+                    }
+                },
+                |choice| choice.label,
+            )
+    }
+
+    /// The text a field shows and takes: nothing for "auto".
+    pub fn plain_text(&self) -> String {
+        match self.value {
+            Value::String(text) if !self.blank(self.value) => text.clone(),
+            _ => String::new(),
+        }
+    }
+
+    pub fn text_written(&self, text: &str) -> Value {
+        if text.trim().is_empty() && self.automatic() {
+            self.default().clone()
+        } else {
+            json!(text)
+        }
+    }
+
+    /// What a number is written like here, for one that wasn't understood.
+    pub fn number_example(&self) -> String {
+        match self.unit().as_str() {
+            "ms" | "s" => "Write a time, like 5 s or 2 min.".into(),
+            "min" | "h" => "Write a time, like 30 min or 2 h.".into(),
+            _ => "Write a number.".into(),
+        }
+    }
+
+    /// The choice before (`-1`) or after (`1`) the one picked, for the
+    /// arrow keys. It stops at the ends.
+    pub fn beside(&self, by: isize) -> Option<Value> {
+        let all = self.choices_for("value");
+        let current = self.value.as_str().unwrap_or_default();
+        let at = all.iter().position(|choice| choice.value == current)?;
+        let next = all.get(at.checked_add_signed(by)?)?;
+        Some(if next.value.is_empty() {
+            Value::Null
+        } else {
+            json!(next.value)
+        })
+    }
+
+    /// The look in use when it's no theme's: colors of one's own, over the
+    /// theme picked.
+    pub fn own_look(&self) -> Option<Choice> {
+        let colors = items(Some(self.field), "own_look");
+        (!colors.is_empty()).then(|| Choice {
+            label: "Yours".into(),
+            colors: colors.iter().map(js_string).collect(),
+            ..Choice::default()
+        })
+    }
+
+    /// What the value picked does, under the title.
+    pub fn choice_help(&self) -> String {
+        let current = match self.value {
+            Value::String(text) => text.clone(),
+            _ => String::new(),
+        };
+        if self.own_look().is_some() {
+            let theme = self.choices_for("value").into_iter();
+            let theme = theme.filter(|choice| choice.value == current);
+            return theme
+                .map(|theme| format!("You use colors of your own, over {}'s.", theme.label))
+                .collect();
+        }
+        self.field_choices()
+            .iter()
+            .find(|choice| text(choice, "value") == current)
+            .map(|choice| text(choice, "description"))
+            // A theme's or a plugin's may lack its full stop.
+            .map(|help| match help.chars().last() {
+                Some(last) if last.is_alphanumeric() => format!("{help}."),
+                _ => help,
+            })
+            .unwrap_or_default()
     }
 
     /// A command argument's menu button.
@@ -1147,14 +1460,12 @@ impl<'a> Model<'a> {
         if !unset(self.value) && self.value != &json!("") && self.value != &json!(false) {
             return (self.label_for(self.value), false);
         }
-        let text = if self.source() == "place" {
-            "Search for a place…"
-        } else if self.optional() || self.default() == &json!("") {
-            "Default"
+        let text = if self.empty().is_some() || self.optional() || self.default() == &json!("") {
+            self.empty_label()
         } else {
-            "Choose…"
+            "Choose…".into()
         };
-        (text.into(), true)
+        (text, true)
     }
 }
 
@@ -1271,7 +1582,7 @@ mod tests {
         let hover = model(&fields[2], &fields[2]["value"], "value", &known);
         assert_eq!(hover.command_module(), "");
         let delay = model(&fields[3], &fields[3]["value"], "value", &known);
-        assert_eq!(delay.stepped(1.), json!(360));
+        assert_eq!(delay.stepped(1.), json!(400));
         let labels = model(&fields[4], &fields[4]["value"], "value", &known);
         assert!(labels.plain_map());
     }
@@ -1306,6 +1617,19 @@ mod tests {
     }
 
     #[test]
+    fn colors_of_ones_own_show_as_yours() {
+        let known = Fake::default();
+        let mut field = preset();
+        let help = |field: &Value| model(field, &field["value"], "value", &known).choice_help();
+        assert_eq!(help(&field), "Mochi's own.");
+        field["own_look"] = json!(["#11111b", "#1e1e2e", "#cba6f7", "#cdd6f4"]);
+        assert_eq!(help(&field), "You use colors of your own, over Obsidian's.");
+        let own = model(&field, &field["value"], "value", &known).own_look();
+        let own = own.expect("a look of its own");
+        assert_eq!((own.label.as_str(), own.colors.len()), ("Yours", 4));
+    }
+
+    #[test]
     fn a_short_choice_is_segments_a_long_one_a_menu() {
         let known = Fake::default();
         let appearance = json!({"kind": "choice", "path": "theme.appearance", "choices": [
@@ -1316,23 +1640,68 @@ mod tests {
         let field = preset();
         let m = model(&field, &field["value"], "value", &known);
         assert_eq!(m.control(), Control::Dropdown);
+        // The page may ask for cards instead.
+        let mut cards = field.clone();
+        cards["control"] = json!("themes");
+        let cards = model(&cards, &field["value"], "value", &known).control();
+        assert_eq!(cards, Control::Themes);
         assert_eq!(m.choices()[0].colors.len(), 4);
         assert_eq!(m.choices()[5].label, "Wallpaper");
         assert!(m.is_picked("obsidian"));
         assert_eq!(m.pick("nord"), Picked::Send(json!("nord")));
         assert!(!m.searchable());
         assert!(!m.custom());
+        // Four short words, but too long together to sit beside a title.
+        let long = json!({"kind": "choice", "choices": [
+            {"value": "notifications"}, {"value": "control-center"}, {"value": "everything"}]});
+        let m = model(&long, &Value::Null, "value", &known);
+        assert_eq!(m.control(), Control::Dropdown);
     }
 
     #[test]
-    fn an_optional_choice_offers_auto() {
+    fn an_optional_choice_offers_its_empty_value() {
         let known = Fake::default();
         let field = json!({"kind": "choice", "optional": true, "choices": [{"value": "a"}],
             "value": null});
         let m = model(&field, &field["value"], "value", &known);
-        assert_eq!(m.choices()[0], Choice::new("", "Auto"));
+        assert_eq!(m.choices()[0], Choice::new("", "Automatic"));
         assert!(m.is_picked(""));
         assert_eq!(m.pick(""), Picked::Send(Value::Null));
+        // The arrows go through them and stop at the ends.
+        assert_eq!(m.beside(-1), None);
+        assert_eq!(m.beside(1), Some(json!("a")));
+        let field = json!({"kind": "choice", "optional": true, "choices": [{"value": "a"}],
+            "empty": "Same as the bar", "value": "a"});
+        let m = model(&field, &field["value"], "value", &known);
+        assert_eq!(m.choices()[0].label, "Same as the bar");
+        assert_eq!(m.beside(-1), Some(Value::Null));
+        assert_eq!(m.beside(1), None);
+    }
+
+    #[test]
+    fn a_change_reads_in_words() {
+        let known = Fake::default();
+        let said = |field: Value, value: Value| model(&field, &value, "value", &known).said(&value);
+        assert_eq!(said(json!({"kind": "bool"}), json!(true)), "On");
+        let time = json!({"kind": "int", "unit": "ms", "empty": "Never"});
+        assert_eq!(said(time.clone(), json!(5000)), "5 s");
+        assert_eq!(said(time, json!(0)), "Never");
+        assert_eq!(
+            said(json!({"kind": "text", "default": ""}), json!("")),
+            "Automatic"
+        );
+        let screens = json!({"kind": "list", "items": "text"});
+        assert_eq!(said(screens.clone(), json!([])), "None");
+        assert_eq!(said(screens, json!(["DP-1", "DP-2"])), "DP-1, DP-2");
+        let click = json!({"kind": "list", "source": "command", "suggestions": [
+            {"value": ["launcher", "toggle"], "label": "Open the launcher"}]});
+        assert_eq!(
+            said(click.clone(), json!(["launcher", "toggle"])),
+            "Open the launcher"
+        );
+        assert_eq!(said(click.clone(), json!(["audio", "mute"])), "audio mute");
+        assert_eq!(said(click, json!([])), "Does nothing");
+        assert_eq!(said(json!({"kind": "map"}), json!({"a": 1})), "1 entry");
     }
 
     #[test]
@@ -1461,6 +1830,11 @@ mod tests {
         assert_eq!(m.pick("1"), Picked::Send(json!([5, 1])));
         assert_eq!(m.list_item("x"), None);
         assert_eq!(m.list_item("7"), Some(json!(7)));
+        let levels = json!({"kind": "list", "items": "int", "unit": "%", "value": [80]});
+        let m = model(&levels, &levels["value"], "value", &known);
+        assert_eq!(m.label_for(&json!(80)), "80%");
+        assert_eq!(m.list_item("15%"), Some(json!(15)));
+        assert_eq!(m.list_hint(), "Add one, like 15%");
     }
 
     #[test]
@@ -1473,6 +1847,10 @@ mod tests {
         assert_eq!(all[0].value, "\"HH:mm\"");
         assert_eq!(all[0].detail, "HH:mm");
         assert_eq!(all[1].label, "h:mm");
+        // The last one writes a value of one's own.
+        assert_eq!(all[2].value, OWN);
+        assert_eq!(m.pick(OWN), Picked::Own);
+        assert!(!m.is_picked(OWN));
         assert!(m.is_picked("\"HH:mm\""));
         assert_eq!(m.preset_label(), "24-hour, like 14:05");
         assert_eq!(m.pick("\"h:mm\""), Picked::Send(json!("h:mm")));
@@ -1481,12 +1859,19 @@ mod tests {
             model(&field, &other, "suggest", &known).preset_label(),
             "Your own"
         );
+        let m = model(&field, &other, "suggest", &known);
+        assert!(m.is_picked(OWN));
+        assert_eq!(m.own_text(), "H");
+        assert_eq!(m.own_written(" HH "), json!("HH"));
         let lock = json!({"kind": "list", "suggestions": [["hyprlock"], ["swaylock", "-f"]]});
         let m = model(&lock, &Value::Null, "suggest", &known);
         assert_eq!(m.choices()[1].label, "swaylock -f");
         assert_eq!(m.choices()[1].value, "[\"swaylock\",\"-f\"]");
-        assert!(!m.is_picked("[\"hyprlock\"]"));
-        assert!(m.is_picked("[]") || m.choices().iter().all(|c| !m.is_picked(&c.value)));
+        assert!(m.choices().iter().all(|choice| !m.is_picked(&choice.value)));
+        assert_eq!(
+            m.own_written("swaylock -c '#00 0000'"),
+            json!(["swaylock", "-c", "#00 0000"])
+        );
     }
 
     #[test]
@@ -1510,16 +1895,21 @@ mod tests {
         let known = Fake::default();
         let delay = json!({"kind": "int", "default": 350, "min": 0, "value": 350});
         let m = model(&delay, &delay["value"], "value", &known);
-        assert_eq!(m.step(), 10.);
-        assert_eq!(m.stepped(1.), json!(360));
+        assert_eq!(m.stepped(1.), json!(400));
+        assert_eq!(m.stepped(-1.), json!(300));
         assert_eq!(m.typed("42.6"), Some(json!(43)));
+        assert_eq!(m.typed("-5"), Some(json!(0)));
         assert_eq!(m.typed("x"), None);
-        let timeout = json!({"kind": "int", "default": 1500});
-        assert_eq!(model(&timeout, &Value::Null, "value", &known).step(), 100.);
+        let timeout = json!({"kind": "int", "unit": "ms", "empty": "Never", "value": 5000});
+        let m = model(&timeout, &timeout["value"], "value", &known);
+        assert_eq!(m.number_text(&timeout["value"]), "5 s");
+        assert_eq!(m.stepped(1.), json!(5500));
+        assert_eq!(m.typed("8"), Some(json!(8000)));
+        assert_eq!(m.typed("never"), Some(json!(0)));
         let speed = json!({"kind": "float", "default": 1.0, "min": 0.25, "max": 4.0, "value": 1.0});
         let m = model(&speed, &speed["value"], "value", &known);
-        assert_eq!(m.step(), 0.1);
-        assert_eq!(m.snap(0.5), json!(2.13));
+        assert_eq!(m.stepped(1.), json!(1.05));
+        assert_eq!(m.snap(0.5), json!(2.12));
         assert!((m.fraction(&json!(1.0)) - 0.2).abs() < 1e-6);
         let zero = json!({"kind": "int", "min": 0, "max": 10, "value": 0});
         assert_eq!(
@@ -1605,6 +1995,23 @@ mod tests {
     }
 
     #[test]
+    fn a_field_shows_nothing_for_auto() {
+        let known = Fake::default();
+        let image = json!({"kind": "text", "source": "file", "default": "auto",
+            "empty": "The one on your desktop", "value": "auto"});
+        let m = model(&image, &image["value"], "value", &known);
+        assert_eq!(m.plain_text(), "");
+        assert_eq!(m.said(&image["value"]), "The one on your desktop");
+        assert_eq!(m.text_written(" "), json!("auto"));
+        assert_eq!(m.text_written("/tmp/a.png"), json!("/tmp/a.png"));
+        let own = json!("/tmp/a.png");
+        assert_eq!(
+            model(&image, &own, "value", &known).plain_text(),
+            "/tmp/a.png"
+        );
+    }
+
+    #[test]
     fn a_pick_reads_its_label() {
         let mut known = Fake::default();
         known.states.insert(
@@ -1613,7 +2020,7 @@ mod tests {
         );
         let place = json!({"kind": "text", "source": "place", "optional": true, "value": null});
         let m = model(&place, &place["value"], "value", &known);
-        assert_eq!(m.pick_label(), ("Search for a place…".into(), true));
+        assert_eq!(m.pick_label(), ("Automatic".into(), true));
         assert!(!m.filtered());
         assert!(!m.custom());
         let set = json!("Paris");

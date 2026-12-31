@@ -24,6 +24,8 @@ pub(crate) const BENTO_CONSENT: &str =
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct Settings {
+    /// The sidebar, each place with its pages.
+    pub categories: Vec<Category>,
     pub sections: Vec<Section>,
     /// The ids of the modules that run.
     pub enabled: Vec<String>,
@@ -33,8 +35,12 @@ pub(crate) struct Settings {
     pub error: Option<Problem>,
     /// What `settings text <path>` printed, for the TOML editor.
     pub editor: Option<Sent>,
-    /// Something was changed in the panel: "Undo all changes" shows.
+    /// Something was changed in the panel: "Undo everything" shows.
     pub changes: bool,
+    /// The modules whose bubbles were moved in the panel.
+    pub moved: Vec<String>,
+    /// Why the changes don't apply, when they don't.
+    pub ignored: Option<String>,
     /// Something is being tried (`settings preview`): Keep or Drop.
     pub previewing: bool,
     /// mochid runs with `--modules`, which decides what runs.
@@ -67,7 +73,7 @@ impl Settings {
         self.sections.iter().find(|entry| entry.id == id)
     }
 
-    /// Every option by path, nested groups included.
+    /// An option by path. One that's on two pages is the same on both.
     pub fn field(&self, path: &str) -> Option<&Field> {
         self.sections
             .iter()
@@ -84,6 +90,30 @@ impl Settings {
     }
 }
 
+/// A place in the sidebar (`mochi_core::options::Category`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Category {
+    pub id: String,
+    pub title: String,
+    /// The heading it's under, like "Plugins". Empty for Mochi's own places.
+    pub group: String,
+    pub icon: String,
+    /// Its pages, by section id.
+    pub sections: Vec<String>,
+}
+
+impl Category {
+    /// Where its pages are, in words: its heading, or the place itself.
+    pub fn place(&self) -> &str {
+        if self.group.is_empty() {
+            &self.title
+        } else {
+            &self.group
+        }
+    }
+}
+
 /// One page of the panel (`mochi_core::options::Section`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -94,13 +124,19 @@ pub(crate) struct Section {
     pub path: String,
     pub title: String,
     pub description: String,
-    /// appearance, shell, modules, plugins, bento or about.
-    pub group: String,
+    /// What it says when it has no options.
+    pub note: String,
+    /// Other words a search finds it by.
+    pub find: String,
     pub icon: String,
     /// The module it sets, for module and plugin pages.
     pub module: Option<String>,
+    /// That module comes from a plugin.
+    pub plugin: bool,
     /// Whether that module runs; only set with `module`.
     pub enabled: Option<bool>,
+    /// What its options' groups are called, in order.
+    pub headings: Vec<Heading>,
     pub fields: Vec<Field>,
 }
 
@@ -109,6 +145,26 @@ impl Section {
     pub fn off(&self) -> bool {
         self.module.is_some() && self.enabled == Some(false)
     }
+}
+
+/// The heading over a group of options (`mochi_core::options::Heading`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Heading {
+    pub title: String,
+    pub help: String,
+    /// The page with more options like these.
+    pub more: Option<String>,
+}
+
+/// What another option must be for one to apply
+/// (`mochi_core::options::When`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct When {
+    pub path: String,
+    /// Any of these; `"*"` is anything but an empty value.
+    pub any: Vec<Value>,
 }
 
 /// One option (`mochi_core::options::Field`), with the value the panel
@@ -120,10 +176,20 @@ pub(crate) struct Field {
     pub path: String,
     pub title: String,
     pub description: String,
-    /// group, bool, int, float, text, color, font, choice, list, map or
-    /// table.
+    /// The heading it sits under.
+    pub group: String,
+    /// Folded at the bottom of its page.
+    pub advanced: bool,
+    /// Other words a search finds it by.
+    pub find: String,
+    /// What must be so for it to apply.
+    pub when: Vec<When>,
+    /// bool, int, float, text, color, font, choice, list, map or table.
     pub kind: String,
     pub choices: Vec<FieldChoice>,
+    /// The swatches of colors of one's own, when they make another look than
+    /// the theme picked.
+    pub own_look: Vec<String>,
     pub min: Option<f64>,
     pub max: Option<f64>,
     /// What a list holds.
@@ -152,17 +218,6 @@ pub(crate) struct Field {
     pub previewed: bool,
 }
 
-impl Field {
-    pub fn group(&self) -> bool {
-        self.kind == "group"
-    }
-
-    /// Changed in the panel: the row has a dot and a reset button.
-    pub fn modified(&self) -> bool {
-        !self.group() && self.changed
-    }
-}
-
 /// One of a choice field's values (`mochi_core::options::Choice`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -179,6 +234,7 @@ pub(crate) struct FieldChoice {
 pub(crate) struct ModuleEntry {
     pub id: String,
     pub title: String,
+    pub description: String,
     pub icon: String,
     pub plugin: bool,
     pub bubbles: Value,
@@ -261,6 +317,9 @@ pub(crate) trait PopupOwner {
         Vec::new()
     }
 
+    /// The menu closed: whoever opened it gets the keyboard back.
+    fn closed(&self, _window: &mut Window, _cx: &mut App) {}
+
     /// Whether `value` is checked in the menu.
     fn is_picked(&self, _value: &str, _cx: &App) -> bool {
         false
@@ -279,7 +338,7 @@ pub(crate) trait PopupOwner {
         false
     }
 
-    /// Something not in the menu may be typed: "Use “typed”" comes first.
+    /// Something not in the menu may be typed: "Use 'typed'" comes last.
     fn custom(&self, _cx: &App) -> bool {
         false
     }
@@ -331,66 +390,126 @@ pub(crate) mod tests {
     /// A trimmed state in the shape `crates/mochid/src/settings.rs` sends.
     pub(crate) fn state() -> Value {
         json!({
+            "categories": [
+                { "id": "basics", "title": "Basics", "icon": "home", "sections": ["basics"] },
+                { "id": "appearance", "title": "Appearance", "icon": "palette",
+                  "sections": ["themes"] },
+                { "id": "shell", "title": "Island and bubbles", "icon": "crop_16_9",
+                  "sections": ["osd", "bubbles"] },
+                { "id": "time", "title": "Time and weather", "icon": "schedule",
+                  "sections": ["weather"] },
+                { "id": "mochi", "title": "About Mochi", "icon": "info",
+                  "sections": ["about", "modules"] },
+                { "id": "plugins", "title": "Discover", "group": "Plugins",
+                  "icon": "storefront", "sections": ["bento"] },
+                { "id": "plugin-pomodoro", "title": "Pomodoro", "group": "Plugins",
+                  "icon": "timer", "sections": ["pomodoro"] }
+            ],
             "sections": [
                 {
-                    "id": "themes", "path": "theme", "title": "Themes",
-                    "description": "", "group": "appearance", "icon": "palette",
+                    "id": "basics", "path": "", "title": "Basics", "description": "", "icon": "home",
+                    "headings": [{ "title": "Look", "more": "themes" }],
                     "fields": [
-                        { "path": "theme.preset", "title": "Preset", "description": "A theme",
-                          "kind": "choice", "optional": false, "default": "obsidian",
-                          "choices": [{ "value": "obsidian", "label": "Obsidian", "colors": ["#000000"] }],
-                          "value": "obsidian", "saved": "obsidian", "changed": false, "previewed": false },
-                        { "path": "theme.colors.accent", "title": "Accent", "description": "",
+                        { "path": "theme.colors.accent", "title": "Accent color",
+                          "description": "", "group": "Look",
                           "kind": "color", "optional": false, "default": "#ff9f0a",
                           "value": "#30d158", "saved": "#ff9f0a", "changed": true, "previewed": true }
                     ]
                 },
                 {
-                    "id": "modules", "path": "config", "title": "Modules",
-                    "description": "What runs.", "group": "shell", "icon": "extension",
+                    "id": "themes", "path": "theme.colors", "title": "Theme and colors",
+                    "description": "How Mochi looks.", "icon": "palette",
+                    "find": "dark light",
+                    "headings": [{ "title": "Theme" }, { "title": "Colors", "help": "Yours." }],
                     "fields": [
-                        { "path": "config.modules", "title": "Modules", "description": "",
-                          "kind": "list", "items": "text", "optional": false, "default": [],
-                          "value": ["osd"], "saved": ["osd"], "changed": true, "previewed": false }
+                        { "path": "theme.preset", "title": "Theme", "description": "",
+                          "group": "Theme", "find": "style",
+                          "kind": "choice", "optional": false, "default": "obsidian",
+                          "choices": [
+                              { "value": "obsidian", "label": "Obsidian", "colors": ["#000000"] },
+                              { "value": "wallpaper", "label": "Wallpaper" }],
+                          "value": "obsidian", "saved": "obsidian", "changed": false, "previewed": false },
+                        { "path": "theme.wallpaper", "title": "Wallpaper to take colors from",
+                          "description": "", "group": "Theme",
+                          "when": [{ "path": "theme.preset", "any": ["wallpaper"] }],
+                          "kind": "text", "source": "file", "optional": false, "default": "",
+                          "value": "", "saved": "", "changed": false, "previewed": false },
+                        { "path": "theme.colors.accent", "title": "Accent",
+                          "description": "What is active.", "group": "Colors",
+                          "kind": "color", "optional": false, "default": "#ff9f0a",
+                          "value": "#30d158", "saved": "#ff9f0a", "changed": true, "previewed": true }
                     ]
                 },
                 {
-                    "id": "osd", "path": "config.module.osd", "title": "OSD",
-                    "description": "Shows volume.", "group": "modules", "icon": "tune",
+                    "id": "osd", "path": "config.module.osd", "title": "Volume and brightness notices",
+                    "description": "Shows the new level.", "icon": "tune",
                     "module": "osd", "enabled": true,
+                    "headings": [{ "title": "Notices" }, { "title": "Rare" }],
                     "fields": [
-                        { "path": "config.module.osd.timeout_ms", "title": "Timeout (ms)",
-                          "description": "How long a notice stays.", "kind": "int", "min": 500.0,
-                          "max": 10000.0, "optional": false, "default": 2000,
+                        { "path": "config.module.osd.timeout_ms", "title": "Stay on screen for",
+                          "description": "How long a notice stays.", "group": "Notices",
+                          "kind": "int", "min": 500.0, "max": 10000.0, "unit": "ms",
+                          "optional": false, "default": 2000,
                           "value": 2500, "saved": 2000, "changed": true, "previewed": false },
-                        { "path": "config.module.osd.show", "title": "Show", "description": "",
-                          "kind": "group", "optional": false, "default": null,
-                          "value": null, "saved": null, "changed": false, "previewed": false },
                         { "path": "config.module.osd.show.volume", "title": "Volume",
-                          "description": "Each kind of notice can be turned off.", "kind": "bool",
+                          "description": "", "group": "Notices", "kind": "bool",
+                          "optional": false, "default": true,
+                          "value": true, "saved": true, "changed": false, "previewed": false },
+                        { "path": "config.module.osd.extra", "title": "Extra",
+                          "description": "", "group": "Rare", "advanced": true, "kind": "bool",
                           "optional": false, "default": true,
                           "value": true, "saved": true, "changed": false, "previewed": false }
                     ]
                 },
                 {
+                    "id": "bubbles", "path": "config.bubbles", "title": "Bubbles",
+                    "description": "Beside the island.", "icon": "bubble_chart", "fields": []
+                },
+                {
                     "id": "weather", "path": "config.module.weather", "title": "Weather",
-                    "description": "Forecasts.", "group": "modules", "icon": "partly_cloudy_day",
+                    "description": "Forecasts.", "icon": "partly_cloudy_day",
+                    "note": "Nothing to set here.",
                     "module": "weather", "enabled": false, "fields": []
                 },
                 {
                     "id": "bento", "path": "config.bento", "title": "Bento",
-                    "description": "", "group": "bento", "icon": "storefront", "fields": []
+                    "description": "", "icon": "storefront", "fields": []
+                },
+                {
+                    "id": "pomodoro", "path": "config.module.pomodoro", "title": "Pomodoro",
+                    "description": "", "icon": "timer", "plugin": true,
+                    "module": "pomodoro", "enabled": false, "fields": []
+                },
+                {
+                    "id": "modules", "path": "config", "title": "Turn parts on or off",
+                    "description": "What runs.", "icon": "toggle_on",
+                    "fields": [
+                        { "path": "config.modules", "title": "Modules", "description": "",
+                          "kind": "list", "items": "text", "optional": false, "default": [],
+                          "value": ["osd"], "saved": ["osd", "weather"], "changed": true,
+                          "previewed": false }
+                    ]
                 },
                 {
                     "id": "about", "path": "", "title": "About",
-                    "description": "", "group": "about", "icon": "info", "fields": []
+                    "description": "", "icon": "info", "fields": []
+                },
+                {
+                    "id": "changes", "path": "", "title": "Your changes",
+                    "description": "What you changed here.", "icon": "undo", "fields": []
                 }
             ],
             "modules": [
-                { "id": "osd", "title": "OSD", "icon": "tune", "plugin": false, "bubbles": [], "enabled": true },
-                { "id": "pomodoro", "title": "Pomodoro", "icon": "timer", "plugin": true, "bubbles": [], "enabled": false }
+                { "id": "osd", "title": "Volume and brightness notices", "description": "",
+                  "icon": "tune", "plugin": false, "bubbles": [], "enabled": true },
+                { "id": "weather", "title": "Weather", "description": "Forecasts.",
+                  "icon": "partly_cloudy_day", "plugin": false, "bubbles": [], "enabled": false },
+                { "id": "pomodoro", "title": "Pomodoro", "description": "",
+                  "icon": "timer", "plugin": true, "bubbles": [], "enabled": false }
             ],
             "placements": {},
+            "moved": ["osd"],
+            "ignored": null,
             "enabled": ["osd"],
             "changes": true,
             "previewing": true,
@@ -409,25 +528,33 @@ pub(crate) mod tests {
     #[test]
     fn the_state_parses() {
         let settings: Settings = payload(&state());
-        assert_eq!(settings.sections.len(), 6);
+        assert_eq!(settings.categories.len(), 7);
+        assert_eq!(settings.categories[2].place(), "Island and bubbles");
+        assert_eq!(settings.categories[6].place(), "Plugins");
+        assert_eq!(settings.categories[2].sections, ["osd", "bubbles"]);
+        assert_eq!(settings.sections.len(), 10);
         assert_eq!(settings.enabled, ["osd"]);
         assert!(settings.changes && settings.previewing && !settings.fixed_modules);
+        assert_eq!(settings.moved, ["osd"]);
+        assert_eq!(settings.ignored, None);
         let osd = settings.section("osd").expect("osd");
         assert_eq!(osd.module.as_deref(), Some("osd"));
-        assert!(!osd.off());
+        assert_eq!(osd.headings[1].title, "Rare");
+        assert!(!osd.off() && osd.fields[2].advanced);
         assert!(settings.section("weather").expect("weather").off());
+        let basics = settings.section("basics").expect("basics");
+        assert_eq!(basics.headings[0].more.as_deref(), Some("themes"));
         let timeout = settings
             .field("config.module.osd.timeout_ms")
             .expect("timeout");
-        assert_eq!(timeout.min, Some(500.));
-        assert!(timeout.modified());
-        assert_eq!(timeout.value, json!(2500));
-        assert!(
-            !settings
-                .field("config.module.osd.show")
-                .expect("group")
-                .modified()
+        assert_eq!(
+            (timeout.min, timeout.group.as_str()),
+            (Some(500.), "Notices")
         );
+        assert!(timeout.changed);
+        assert_eq!(timeout.value, json!(2500));
+        let wallpaper = settings.field("theme.wallpaper").expect("wallpaper");
+        assert_eq!(wallpaper.when[0].any, [json!("wallpaper")]);
         let preset = settings.field("theme.preset").expect("preset");
         assert_eq!(preset.choices[0].colors, ["#000000"]);
         assert_eq!(
@@ -435,7 +562,7 @@ pub(crate) mod tests {
             "too long"
         );
         assert_eq!(settings.error_for("theme.preset"), "");
-        assert!(settings.modules[1].plugin);
+        assert!(settings.modules[2].plugin);
         assert_eq!(settings.editor, None);
     }
 

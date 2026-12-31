@@ -1,0 +1,19 @@
+title = "Desktop widgets"
+summary = "Clocks, notes and other views on the desktop, under your windows."
+find = "desktop conky gadgets grid arrange lock screen"
+
+[[group]]
+title = "Widgets"
+
+[[group.option]]
+key = "grid"
+title = "Size of the grid"
+help = "Widgets line up on it."
+unit = "px"
+min = 4
+max = 64
+
+[[group.option]]
+key = "lock_plugins"
+title = "Plugin widgets on the lock screen"
+help = "They only show. They can't read keys or unlock it."

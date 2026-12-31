@@ -1,0 +1,36 @@
+title = "Screen sharing"
+summary = "What an app gets when it asks to see your screen, in a call for example."
+find = "share screencast meet zoom discord obs portal"
+
+[[group]]
+title = "Sharing"
+
+[[group.option]]
+key = "switchable"
+title = "Switch while you share"
+help = "Click the bubble to share something else, without the app asking again. On Hyprland only."
+
+[[group]]
+title = "Quality"
+help = "The app may still send less."
+
+[[group.option]]
+key = "resolution"
+title = "Resolution"
+when = { switchable = true }
+[group.option.choices]
+native = { title = "Full size", help = "Of your largest screen." }
+480p = { title = "480p", help = "" }
+720p = { title = "720p", help = "" }
+1080p = { title = "1080p", help = "" }
+1440p = { title = "1440p", help = "" }
+
+[[group.option]]
+key = "framerate"
+title = "Images per second"
+find = "fps frame rate"
+unit = "fps"
+min = 1
+max = 240
+control = "number"
+when = { switchable = true }

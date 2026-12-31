@@ -1,0 +1,11 @@
+title = "Network"
+summary = "Wi-Fi, cable, VPN and airplane mode, in the control center."
+find = "wifi wi-fi ethernet vpn internet airplane"
+
+[[group]]
+title = "On the island"
+
+[[group.option]]
+key = "notices"
+title = "Say when the connection changes"
+help = "You connect or disconnect, or a VPN starts or stops."

@@ -142,6 +142,10 @@ impl Module for Power {
         include_str!("../settings.toml")
     }
 
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
+    }
+
     fn needs(&self, table: &mochi_core::toml::Table) -> Vec<mochi_core::Need> {
         let settings: Settings = mochi_core::settings(table).unwrap_or_default();
         let mut needs = Vec::new();

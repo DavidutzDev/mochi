@@ -1,0 +1,24 @@
+title = "Tour"
+summary = "Shows you around Mochi, with made-up data."
+find = "guide help welcome introduction"
+
+[[group]]
+title = "Offer it"
+
+[[group.option]]
+key = "install"
+title = "The first time Mochi starts"
+
+[[group.option]]
+key = "updates"
+title = "After an update"
+help = "A short one, with what's new."
+
+[[group]]
+title = "While it runs"
+
+[[group.option]]
+key = "seconds_per_step"
+title = "Show each step for"
+help = "Space goes on sooner."
+unit = "s"

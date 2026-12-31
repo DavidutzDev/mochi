@@ -22,7 +22,6 @@ use gpui::{
 };
 use mochi_ui_kit::button::{Tone, action_button};
 use mochi_ui_kit::shapes::{Outline, Stroke};
-use mochi_ui_kit::small::section_label;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{ActiveTheme as _, Daemon, DaemonExt as _, Registry, Theme, Ticker, Value};
 
@@ -31,6 +30,8 @@ use crate::bento::js::{self, items, set, text, truthy};
 
 /// How long Copy says "Copied".
 const COPIED: Duration = Duration::from_millis(1600);
+// design: room for the line under the version, before the buttons wrap
+const HEADING: f32 = 260.;
 // design: About.qml's label column
 const LABEL_WIDTH: f32 = 140.;
 
@@ -386,23 +387,16 @@ fn link(page: &'static str) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App)
 }
 
 /// One group: its label, then its lines on the surface.
-fn group(
-    group: &Group,
-    reading: bool,
-    refresh: &FocusHandle,
-    window: &Window,
-    t: &Theme,
-    cx: &App,
-) -> Div {
+fn group(group: &Group, reading: bool, refresh: &FocusHandle, window: &Window, t: &Theme) -> Div {
     let header = div()
         .w_full()
         .flex()
         .items_center()
         .justify_between()
         .child(
-            div()
-                .pl(t.space_medium)
-                .child(section_label(group.title, cx)),
+            t.text(group.title)
+                .pl(t.space_large)
+                .font_weight(t.weight_title),
         );
     // The figures change: read them again.
     let header = header.when(group.title == "Running", |d| {
@@ -410,7 +404,7 @@ fn group(
         d.child(
             div()
                 .id("about-refresh")
-                .mr(t.space_medium)
+                .mr(t.space_large)
                 .track_focus(&refresh.clone().tab_stop(true))
                 .font_family(t.font_family.clone())
                 .text_size(t.text_caption)
@@ -468,9 +462,9 @@ fn group(
                 .w_full()
                 .flex()
                 .flex_col()
-                .px(t.space_medium)
+                .px(t.space_large)
                 .py(t.space_small)
-                .rounded(t.radius_field)
+                .rounded(t.radius_surface)
                 .bg(t.surface)
                 .children(rows),
         )
@@ -478,7 +472,7 @@ fn group(
 
 impl Render for About {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let settings = cx.daemon().state(MODULE).cloned().unwrap_or(Value::Null);
         let about = &settings["about"];
         let reading = settings["about_reading"] == true;
@@ -487,7 +481,7 @@ impl Render for About {
 
         let heading = div()
             .flex_1()
-            .min_w_0()
+            .min_w(px(HEADING))
             .flex()
             .flex_col()
             .gap(t.space_tiny)
@@ -520,21 +514,18 @@ impl Render for About {
                 action_button("about-github", window, cx)
                     .text("GitHub")
                     .icon("code")
-                    .tone(Tone::Ghost)
                     .on_click(link("repository")),
             )
             .child(
                 action_button("about-docs", window, cx)
                     .text("Documentation")
                     .icon("menu_book")
-                    .tone(Tone::Ghost)
                     .on_click(link("documentation")),
             )
             .child(
                 action_button("about-issue", window, cx)
                     .text("Report a bug")
                     .icon("bug_report")
-                    .tone(Tone::Ghost)
                     .on_click(link("issue")),
             )
             .child(
@@ -546,10 +537,12 @@ impl Render for About {
                     .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
             );
 
-        let mut root = div().w_full().flex().flex_col().gap(t.space_large).child(
+        let mut root = div().w_full().flex().flex_col().gap(t.space_huge).child(
             div()
                 .w_full()
                 .flex()
+                // The buttons go under it in a wide font.
+                .flex_wrap()
                 .items_center()
                 .gap(t.space_medium)
                 .child(heading)
@@ -596,7 +589,7 @@ impl Render for About {
         let refresh = self.refresh_focus.clone();
         let blocks: Vec<Div> = groups(about)
             .iter()
-            .map(|entry| group(entry, reading, &refresh, window, &t, cx))
+            .map(|entry| group(entry, reading, &refresh, window, &t))
             .collect();
         root.children(blocks)
     }

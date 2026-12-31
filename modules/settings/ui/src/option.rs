@@ -1,24 +1,30 @@
-//! `Option.qml`: one option, its title and description, and the control its
-//! kind calls for. A helper component, not a view: the panel builds one
-//! [`OptionView`] per option (QML's `Option`) and listens to its
+//! One option of the settings panel: its title, what it does, and the
+//! control its kind calls for. A helper component, not a view: the panel
+//! builds one [`OptionView`] per option and listens to its
 //! [`OptionEvent`]s.
 //!
-//! An option changed here has a dot and, on hover, a button back to what
-//! the files say. A theme option goes out as it moves, at most every 50 ms;
-//! any other waits until it stops changing for 400 ms, since it restarts its
-//! module. `Popup` asks the panel for a menu, the font list or the color
-//! picker, which it draws over everything; the panel then reads the menu
-//! through [`OptionView::choices`], [`OptionView::is_picked`],
-//! [`OptionView::pick`] and the rest, as `Panel.qml` reads `popupOwner`.
+//! An option changed here has a button that undoes it. A theme option goes
+//! out as it moves, at most every 50 ms; any other waits until it stops
+//! changing for 400 ms, since it restarts its module. `Popup` asks the
+//! panel for a menu, the font list or the color picker, which it draws over
+//! everything; the panel then reads the menu through
+//! [`OptionView::choices`], [`OptionView::is_picked`], [`OptionView::pick`]
+//! and the rest.
 //!
-//! A text or a list whose values come from somewhere, its `source`, picks
-//! them from a menu: apps (from the desktop entries, `kit::icons`), audio
-//! devices, tray apps, players, control center cards, modules, time zones.
-//! A command picks a module, then one of its actions, then its arguments. A
-//! file is typed or picked with the desktop's file chooser. A map has a
-//! heading and its entries' options as nested `OptionView`s.
+//! The whole row is one stop for Tab. Enter and Space work its control or
+//! open its menu, Left and Right move its value, Delete undoes its change,
+//! Up and Down go to the rows beside it. What a row has more of, like the
+//! remove button of a list's item, is a stop of its own.
+//!
+//! What the controls show and send is in `option/model.rs`, their drawing
+//! in `option/controls.rs`, and a map's entries, like the launcher's search
+//! engines, in `option/map.rs`.
 
+mod controls;
+mod map;
 mod model;
+mod pictures;
+mod units;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -27,25 +33,25 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, EventEmitter, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, EventEmitter,
+    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
     canvas, div, font, prelude::FluentBuilder as _, px, relative,
 };
-use mochi_ui_kit::button::{action_button, button, icon_button};
+use mochi_ui_kit::button::icon_button;
 use mochi_ui_kit::icons;
 use mochi_ui_kit::outputs::Outputs;
-use mochi_ui_kit::segmented::{SegmentOption, segmented};
-use mochi_ui_kit::slider::slider;
-use mochi_ui_kit::switch::switch;
-use mochi_ui_kit::text_field::TextAlign;
+use mochi_ui_kit::small::look;
 use mochi_ui_kit::symbol::symbol;
-use mochi_ui_kit::theme::{Fonts, LINE_HEIGHT, Theme, parse_color};
+use mochi_ui_kit::text_field::TextAlign;
+use mochi_ui_kit::theme::{LINE_HEIGHT, Theme};
 use mochi_ui_kit::{ActiveTheme as _, DaemonExt as _, Registry, Value, ease};
 use mochi_ui_kit::{Daemon, TransitionExt as _};
 use serde_json::json;
 
 pub(crate) use crate::entry::{Entry, EntryEvent};
+use crate::keys;
 pub(crate) use model::{AppEntry, Choice, Control, Known, Model, Offer, Picked};
 
 /// What an option asks of the panel.
@@ -75,24 +81,8 @@ const SETTLE: Duration = Duration::from_millis(400);
 /// A place search asks the weather module this long after typing stops.
 const PLACE_SEARCH: Duration = Duration::from_millis(300);
 
-// design: Option.qml's control widths.
-const DROP_WIDTH: f32 = 180.;
-const WIDE: f32 = 240.;
-const LIST_WIDTH: f32 = 280.;
-const SLIDER_WIDTH: f32 = 160.;
-const SLIDER_ENTRY: f32 = 64.;
-const NUMBER_ENTRY: f32 = 84.;
-const COLOR_ENTRY: f32 = 110.;
-const FILE_ENTRY: f32 = 200.;
-const TIME_BUTTON: f32 = 76.;
-const MODULE_BUTTON: f32 = 120.;
-const ACTION_BUTTON: f32 = 128.;
-const ARG_NAME: f32 = 72.;
-const ARG_CONTROL: f32 = 200.;
-const SEGMENT_MIN: f32 = 76.;
-const CHIP_HEIGHT: f32 = 26.;
-const DOT: f32 = 6.;
-const CHEVRON: f32 = 12.;
+/// How far inside the row its ring and its fill sit.
+const INSET: f32 = 4.;
 
 /// The installed apps, read once from their desktop entries.
 fn apps() -> &'static [AppEntry] {
@@ -145,6 +135,31 @@ impl Known for Live<'_> {
     }
 }
 
+/// What `field` is set to, in words.
+pub(crate) fn said_now(field: &Value, cx: &App) -> String {
+    said(field, field.get("value").unwrap_or(&Value::Null), cx)
+}
+
+/// What undoing its change goes back to: what the files say, whose colors may
+/// be no theme's.
+pub(crate) fn said_before(field: &Value, cx: &App) -> String {
+    if field.get("own_look_before") == Some(&Value::Bool(true)) {
+        return "Your own colors".into();
+    }
+    said(field, field.get("saved").unwrap_or(&Value::Null), cx)
+}
+
+fn said(field: &Value, value: &Value, cx: &App) -> String {
+    let known = Live(cx);
+    Model {
+        field,
+        value,
+        menu: "value",
+        known: &known,
+    }
+    .said(value)
+}
+
 /// Where a control was drawn, for the popup under it.
 type Anchor = Rc<Cell<Bounds<Pixels>>>;
 
@@ -158,12 +173,16 @@ fn tracked(anchor: &Anchor) -> impl IntoElement {
         .size_full()
 }
 
-/// One option. QML's `Option`.
+/// One option.
 pub(crate) struct OptionView {
     field: Value,
-    /// Shown before the title while searching, like "CPU".
+    /// Shown before the title in a search and among the changes, like
+    /// "CPU".
     prefix: SharedString,
+    note: SharedString,
     error: SharedString,
+    /// What was typed wasn't understood: how to write it.
+    problem: Option<String>,
     highlighted: bool,
     /// What's on the way to the daemon; `None` shows the daemon's value.
     pending: Option<Value>,
@@ -173,7 +192,17 @@ pub(crate) struct OptionView {
     sending: Option<Task<()>>,
     settle: Option<Task<()>>,
     place_search: Option<Task<()>>,
-    hovered: bool,
+    /// Someone chose to write a value of their own.
+    writing: bool,
+    /// The field for it takes the keyboard once it's there.
+    write_now: bool,
+    /// Every theme shows, not only the first ones.
+    unfolded: bool,
+    /// The entry of a map whose options show.
+    opened: Option<String>,
+    focus: FocusHandle,
+    /// The page it's on, to scroll to it.
+    body: Option<ScrollHandle>,
     anchors: HashMap<String, Anchor>,
     entries: HashMap<String, Entity<Entry>>,
     nested: HashMap<(String, usize), Entity<OptionView>>,
@@ -185,18 +214,30 @@ impl EventEmitter<OptionEvent> for OptionView {}
 
 impl OptionView {
     pub fn new(field: Value, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Daemon::watch_state("settings", cx);
+        // Its menus read other modules' states when they open; the panel
+        // hands it a new field when the settings change.
+        let source = field.get("source").and_then(Value::as_str);
+        if let Some(module) = source.and_then(module_behind) {
+            Daemon::watch_state(module, cx);
+        }
         Self {
             field,
             prefix: SharedString::default(),
+            note: SharedString::default(),
             error: SharedString::default(),
+            problem: None,
             highlighted: false,
             pending: None,
             menu: "value".into(),
             sending: None,
             settle: None,
             place_search: None,
-            hovered: false,
+            writing: false,
+            write_now: false,
+            unfolded: false,
+            opened: None,
+            focus: cx.focus_handle(),
+            body: None,
             anchors: HashMap::new(),
             entries: HashMap::new(),
             nested: HashMap::new(),
@@ -208,13 +249,13 @@ impl OptionView {
     /// A new field from the daemon. Its answer replaces what was on the
     /// way, unless more is still to go.
     pub fn set_field(&mut self, field: Value, cx: &mut Context<Self>) {
+        if self.sending.is_none() && self.settle.is_none() && self.pending.take().is_some() {
+            cx.notify();
+        }
         if self.field == field {
             return;
         }
         self.field = field;
-        if self.sending.is_none() && self.settle.is_none() {
-            self.pending = None;
-        }
         cx.notify();
     }
 
@@ -226,10 +267,23 @@ impl OptionView {
         }
     }
 
+    /// What it waits for, when it doesn't count now.
+    pub fn set_note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let note = note.into();
+        if self.note != note {
+            self.note = note;
+            cx.notify();
+        }
+    }
+
     pub fn set_error(&mut self, error: impl Into<SharedString>, cx: &mut Context<Self>) {
         let error = error.into();
         if self.error != error {
             self.error = error;
+            // The daemon refused what was on the way: back to what it has.
+            if !self.error.is_empty() && self.sending.is_none() && self.settle.is_none() {
+                self.pending = None;
+            }
             cx.notify();
         }
     }
@@ -238,6 +292,22 @@ impl OptionView {
         if self.highlighted != highlighted {
             self.highlighted = highlighted;
             cx.notify();
+        }
+    }
+
+    /// The page it's on, which it scrolls to show itself when the keyboard
+    /// reaches it or a link points at it.
+    pub fn set_body(&mut self, body: &ScrollHandle) {
+        if self.body.is_none() {
+            self.body = Some(body.clone());
+        }
+    }
+
+    /// Its menu closed: the row gets the keyboard back, or the field for a
+    /// value of one's own.
+    pub fn menu_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.write_now {
+            window.focus(&self.focus, cx);
         }
     }
 
@@ -257,19 +327,26 @@ impl OptionView {
         }
     }
 
-    fn path(&self) -> String {
+    fn text(&self, key: &str) -> &str {
         self.field
-            .get("path")
+            .get(key)
             .and_then(Value::as_str)
             .unwrap_or_default()
-            .to_owned()
+    }
+
+    fn path(&self) -> String {
+        self.text("path").to_owned()
     }
 
     fn theme_option(&self) -> bool {
         self.path().starts_with("theme.")
     }
 
-    // The menu the panel draws for it, as `Panel.qml` reads `popupOwner`.
+    fn changed(&self) -> bool {
+        self.field.get("changed").and_then(Value::as_bool) == Some(true)
+    }
+
+    // The menu the panel draws for it.
 
     pub fn choices(&self, cx: &App) -> Vec<Choice> {
         self.model(&Live(cx)).choices()
@@ -300,8 +377,19 @@ impl OptionView {
     pub fn pick(&mut self, choice: &str, cx: &mut Context<Self>) {
         let picked = self.model(&Live(cx)).pick(choice);
         match picked {
-            Picked::Send(value) => self.send_now(value, cx),
+            Picked::Send(value) => {
+                if self.menu == "suggest" {
+                    self.writing = false;
+                }
+                self.send_now(value, cx);
+            }
             Picked::AddKey(key) => self.add_key(&key, cx),
+            Picked::Own => {
+                self.writing = true;
+                // A command's parts are menus: the row keeps the keyboard.
+                self.write_now = self.text("source") != "command";
+                cx.notify();
+            }
         }
     }
 
@@ -337,6 +425,7 @@ impl OptionView {
     /// For values that move, like a slider being dragged.
     pub fn send_soon(&mut self, value: Value, cx: &mut Context<Self>) {
         self.pending = Some(value);
+        self.problem = None;
         cx.notify();
         if self.theme_option() {
             if self.sending.is_none() {
@@ -354,16 +443,35 @@ impl OptionView {
     }
 
     pub fn send_now(&mut self, value: Value, cx: &mut Context<Self>) {
+        self.problem = None;
         self.send(&value, cx);
         self.pending = Some(value);
         cx.notify();
     }
 
+    /// Back to what the files say.
+    fn undo(&mut self, cx: &mut Context<Self>) {
+        self.writing = false;
+        self.problem = None;
+        self.sending = None;
+        self.settle = None;
+        self.pending = None;
+        cx.daemon().command("settings", "reset", [self.path()]);
+        cx.notify();
+    }
+
     fn add_key(&mut self, key: &str, cx: &mut Context<Self>) {
         let name = key.trim();
-        if name.is_empty() || self.value().get(name).is_some() {
+        if name.is_empty() {
             return;
         }
+        if self.value().get(name).is_some() {
+            self.problem = Some(format!("There is one called {name} already."));
+            cx.notify();
+            return;
+        }
+        // Its options, to fill in.
+        self.opened = Some(name.to_owned());
         cx.daemon().command(
             "settings",
             "set",
@@ -398,16 +506,109 @@ impl OptionView {
         });
     }
 
-    fn open_menu(&mut self, menu: &str, anchor: &str, cx: &mut Context<Self>) {
+    fn open_menu(&mut self, menu: &str, cx: &mut Context<Self>) {
         self.menu = menu.to_owned();
         // Time zones have a picker of their own, with a search.
-        let timezone = self.field.get("source").and_then(Value::as_str) == Some("timezone");
+        let timezone = self.text("source") == "timezone";
         let kind = if menu == "value" && timezone {
             "zones"
         } else {
             "choice"
         };
-        self.popup(kind, anchor, cx);
+        self.popup(kind, menu, cx);
+    }
+
+    // The keyboard, while the row itself has it.
+
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        if !self.focus.is_focused(window) || keys.modifiers.control || keys.modifiers.alt {
+            return;
+        }
+        let taken = match keys.key.as_str() {
+            "up" => {
+                window.focus_prev(cx);
+                true
+            }
+            "down" => {
+                window.focus_next(cx);
+                true
+            }
+            "delete" | "backspace" if self.changed() => {
+                self.undo(cx);
+                true
+            }
+            "left" => self.nudge(-1, cx),
+            "right" => self.nudge(1, cx),
+            "enter" | "space" => self.act(window, cx),
+            _ => false,
+        };
+        if taken {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Left and Right: the value before or after.
+    fn nudge(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        let known = Live(cx);
+        let m = self.model(&known);
+        match m.control() {
+            Control::Toggle => {
+                let on = by > 0;
+                if m.value != &json!(on) {
+                    self.send_now(json!(on), cx);
+                }
+            }
+            Control::Slider | Control::Number => {
+                let value = m.stepped(by as f64);
+                self.send_soon(value, cx);
+            }
+            Control::Segments | Control::Dropdown | Control::Themes | Control::Pictures => {
+                if let Some(value) = m.beside(by) {
+                    self.send_now(value, cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Enter and Space: what a click on the control does. A switch takes
+    /// them as clicks already.
+    fn act(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let known = Live(cx);
+        let m = self.model(&known);
+        let picks = m.picks() && m.source() != "file";
+        match m.control() {
+            Control::Dropdown | Control::Pick => self.open_menu("value", cx),
+            Control::List if picks => self.open_menu("value", cx),
+            Control::Preset | Control::Command => self.open_menu("suggest", cx),
+            Control::Time => self.open_menu("hour", cx),
+            Control::Font => self.popup("font", "font", cx),
+            Control::Color => self.popup("color", "color", cx),
+            Control::Slider => self.edit_entry("slider", window, cx),
+            Control::Number => self.edit_entry("number", window, cx),
+            Control::Text => self.edit_entry("text", window, cx),
+            Control::File => self.edit_entry("file", window, cx),
+            Control::List => self.edit_entry("list", window, cx),
+            Control::Table => cx.emit(OptionEvent::EditToml),
+            Control::Themes => {
+                self.unfolded = !self.unfolded;
+                cx.notify();
+            }
+            Control::Toggle
+            | Control::Segments
+            | Control::Pictures
+            | Control::Chips
+            | Control::None => return false,
+        }
+        true
+    }
+
+    fn edit_entry(&mut self, role: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(entry) = self.entries.get(role) {
+            entry.update(cx, |entry, cx| entry.focus(window, cx));
+        }
     }
 
     // Text fields.
@@ -424,28 +625,31 @@ impl OptionView {
         let entry = match self.entries.get(role) {
             Some(entry) => entry.clone(),
             None => {
-                // design: Option.qml draws only the color's hex in monospace.
-                let mono = role == "color";
-                // design: Option.qml's horizontalAlignment, right for the
-                // slider's number and centered in the stepper.
+                // Colors and commands line up in monospace.
+                let mono = role == "color" || (role == "own" && self.text("kind") == "list");
                 let align = match role {
                     "slider" => TextAlign::Right,
                     "number" => TextAlign::Center,
                     _ => TextAlign::Left,
                 };
+                let value = ["slider", "number", "color"].contains(&role);
                 let entry = cx.new(|cx| {
                     let mut entry = Entry::new(window, cx);
                     entry.set_mono(mono, cx);
                     entry.set_align(align, cx);
+                    entry.set_selects_on_click(value, cx);
                     entry
                 });
                 let role_name = role.to_owned();
-                self.subscriptions.push(cx.subscribe(
+                self.subscriptions.push(cx.subscribe_in(
                     &entry,
-                    move |this, entry, event: &EntryEvent, cx| {
-                        if let EntryEvent::Accepted(text) = event {
-                            this.accepted(&role_name, text, &entry, cx);
+                    window,
+                    move |this, entry, event: &EntryEvent, window, cx| match event {
+                        EntryEvent::Accepted(text) => {
+                            this.accepted(&role_name, text, entry, cx);
                         }
+                        EntryEvent::Done => window.focus(&this.focus, cx),
+                        EntryEvent::Edited(_) | EntryEvent::Up | EntryEvent::Down => {}
                     },
                 ));
                 self.entries.insert(role.to_owned(), entry.clone());
@@ -461,27 +665,52 @@ impl OptionView {
 
     /// What a field said on Enter or on losing focus.
     fn accepted(&mut self, role: &str, text: &str, entry: &Entity<Entry>, cx: &mut Context<Self>) {
+        cx.notify();
         let known = Live(cx);
         let m = self.model(&known);
         match role {
-            "slider" | "number" => {
-                if let Some(value) = m.typed(text) {
-                    self.send_now(value, cx);
+            "slider" | "number" => match m.typed(text) {
+                Some(value) => self.send_now(value, cx),
+                None => self.problem = Some(m.number_example()),
+            },
+            "own" => {
+                let value = m.own_written(text);
+                self.send_now(value, cx);
+            }
+            "text" => self.send_now(json!(text), cx),
+            "file" => {
+                let value = m.text_written(text.trim());
+                self.send_now(value, cx);
+            }
+            "color" => {
+                let typed = text.trim();
+                // The hash may be left out.
+                let color = if typed.starts_with('#') {
+                    typed.to_owned()
+                } else {
+                    format!("#{typed}")
+                };
+                if mochi_ui_kit::theme::parse_color(&color).is_some() {
+                    self.send_now(json!(color), cx);
+                } else {
+                    self.problem = Some("Write a color like #30d158, or pick one.".into());
                 }
             }
-            "text" | "preset" => self.send_now(json!(text), cx),
-            "file" | "color" => self.send_now(json!(text.trim()), cx),
             "list" => {
                 let item = text.trim().to_owned();
                 let added = m.list_item(&item);
+                let example = m.number_example();
                 let mut list = m.value.as_array().cloned().unwrap_or_default();
                 entry.update(cx, |entry, cx| entry.clear(cx));
                 if item.is_empty() {
                     return;
                 }
-                if let Some(added) = added {
-                    list.push(added);
-                    self.send_now(Value::Array(list), cx);
+                match added {
+                    Some(added) => {
+                        list.push(added);
+                        self.send_now(Value::Array(list), cx);
+                    }
+                    None => self.problem = Some(example),
                 }
             }
             "add" => {
@@ -501,6 +730,7 @@ impl OptionView {
                 let numeric = kind == "int" || kind == "float";
                 let number = trimmed.strip_prefix('+').unwrap_or(trimmed);
                 if numeric && !trimmed.is_empty() && model::js_parse_number(number).is_none() {
+                    self.problem = Some("Write a number.".into());
                     return;
                 }
                 self.set_arg(index, trimmed, cx);
@@ -523,7 +753,12 @@ impl OptionView {
             option.update(cx, |option, cx| option.set_field(field, cx));
             return option;
         }
-        let option = cx.new(|cx| OptionView::new(field, window, cx));
+        let body = self.body.clone();
+        let option = cx.new(|cx| {
+            let mut option = OptionView::new(field, window, cx);
+            option.body = body;
+            option
+        });
         self.subscriptions
             .push(
                 cx.subscribe(&option, |_, owner, event: &OptionEvent, cx| match event {
@@ -541,7 +776,24 @@ impl OptionView {
     }
 }
 
-/// QML's `Text` in the theme's family.
+/// The module whose state a source's menu lists.
+fn module_behind(source: &str) -> Option<&'static str> {
+    Some(match source {
+        "place" => "weather",
+        "audio-output" | "audio-input" | "audio-app" | "audio-target" | "audio-device" => "audio",
+        "bluetooth-device" => "bluetooth",
+        "brightness-display" => "brightness",
+        "power-profile" => "power",
+        "wifi-network" | "vpn" => "network",
+        "tray-app" => "tray",
+        "sound-theme" => "notifications",
+        "pam-service" => "lock",
+        "player" => "media",
+        _ => return None,
+    })
+}
+
+/// Text in the theme's family.
 fn label_text(text: impl Into<SharedString>, size: Pixels, color: Hsla, t: &Theme) -> Div {
     div()
         .font_family(t.font_family.clone())
@@ -552,7 +804,7 @@ fn label_text(text: impl Into<SharedString>, size: Pixels, color: Hsla, t: &Them
 }
 
 /// How wide `text` is in the segments' font: body size, demibold.
-fn label_width(text: &str, t: &Theme, window: &Window) -> f32 {
+pub(crate) fn label_width(text: &str, t: &Theme, window: &Window) -> f32 {
     let mut face = font(t.font_family.clone());
     face.weight = FontWeight::SEMIBOLD;
     let run = TextRun {
@@ -572,915 +824,177 @@ fn label_width(text: &str, t: &Theme, window: &Window) -> f32 {
     f32::from(line.width)
 }
 
-/// A button that opens a menu: its text, and a chevron. `DropButton` in
-/// `Option.qml`.
-fn drop_button(
-    id: impl Into<SharedString>,
-    text: impl Into<SharedString>,
-    muted: bool,
-    enabled: bool,
-    anchor: &Anchor,
-    t: &Theme,
-) -> gpui::Stateful<Div> {
-    let id: SharedString = id.into();
-    div()
-        .id(id)
-        .relative()
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(t.control_height)
-        .w(px(DROP_WIDTH))
-        .pl(t.space_medium)
-        .pr(t.space_medium)
-        .gap(t.space_small)
-        .rounded(t.control_height / 2.)
-        .bg(t.raised)
-        .when(enabled, |d| {
-            let lit = t.highlight;
-            d.cursor_pointer().hover(move |s| s.bg(lit))
-        })
-        .when(!enabled, |d| d.opacity(0.4))
-        .child(tracked(anchor))
-        .child(
-            label_text(
-                text,
-                t.text_body,
-                if muted { t.muted } else { t.foreground },
-                t,
-            )
-            .flex_1()
-            .min_w_0()
-            .truncate(),
-        )
-        .child(symbol("expand_more").size(CHEVRON).color(t.muted))
-}
-
-/// A field of `width` pixels holding `entry`.
-fn sized(entry: Entity<Entry>, width: f32) -> Div {
-    div().flex_none().w(px(width)).child(entry)
-}
-
 impl OptionView {
-    fn control(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let t = cx.theme().clone();
+    /// The title, what the option does, what the value picked does, and
+    /// what went wrong.
+    fn texts(&self, t: &Theme, cx: &App) -> Div {
         let known = Live(cx);
         let m = self.model(&known);
-        let control = m.control();
-        let value = m.value.clone();
-        let path = self.path();
-        let element = match control {
-            Control::None => return None,
-            Control::Toggle => switch("toggle", value == json!(true))
-                .on_toggle(
-                    self.handler(|this, checked: bool, cx| this.send_now(json!(checked), cx)),
-                )
-                .into_any_element(),
-            Control::Segments => {
-                let choices = m.choices();
-                let widest = choices
-                    .iter()
-                    .map(|choice| label_width(&choice.label, &t, window))
-                    .fold(0f32, f32::max);
-                let each = SEGMENT_MIN.max(widest + f32::from(t.space_large) * 2.);
-                let current = value.as_str().unwrap_or_default().to_owned();
-                let options = choices
-                    .into_iter()
-                    .map(|choice| SegmentOption::new(choice.value, choice.label))
-                    .collect::<Vec<_>>();
-                let count = options.len() as f32;
-                segmented("segments", options, current)
-                    .w(px(count * each))
-                    .h(t.control_height)
-                    .on_pick({
-                        let this = self.this.clone();
-                        move |picked: &str, _, cx| {
-                            let value = if picked.is_empty() {
-                                Value::Null
-                            } else {
-                                json!(picked)
-                            };
-                            let _ = this.update(cx, |this, cx| this.send_now(value, cx));
-                        }
-                    })
-                    .into_any_element()
-            }
-            Control::Dropdown => {
-                let shown = model::label(value.as_str().unwrap_or_default());
-                let anchor = self.anchor("value");
-                drop_button("dropdown", shown, false, true, &anchor, &t)
-                    .on_click(cx.listener(|this, _, _, cx| this.open_menu("value", "value", cx)))
-                    .into_any_element()
-            }
-            Control::Font => {
-                // The font's name, in that font; red when it isn't installed.
-                let family = value.as_str().unwrap_or_default().to_owned();
-                let missing = !family.is_empty() && !Fonts::has(&family, cx);
-                let anchor = self.anchor("font");
-                let shown = if family.is_empty() {
-                    "Default".to_owned()
-                } else {
-                    family.clone()
-                };
-                let face = if family.is_empty() {
-                    t.font_family.clone()
-                } else {
-                    SharedString::from(family)
-                };
-                let lit = t.highlight;
-                div()
-                    .id("font")
-                    .relative()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .w(px(WIDE))
-                    .h(t.control_height)
-                    .pl(t.space_medium)
-                    .pr(t.space_medium)
-                    .gap(t.space_small)
-                    .rounded(t.control_height / 2.)
-                    .bg(t.raised)
-                    .hover(move |s| s.bg(lit))
-                    .cursor_pointer()
-                    .child(tracked(&anchor))
-                    .child(
-                        label_text(
-                            shown,
-                            t.text_body,
-                            if missing { t.danger } else { t.foreground },
-                            &t,
-                        )
-                        .font_family(face)
-                        .flex_1()
-                        .min_w_0()
-                        .truncate(),
-                    )
-                    .child(symbol("expand_more").size(CHEVRON).color(t.muted))
-                    .on_click(cx.listener(|this, _, _, cx| this.popup("font", "font", cx)))
-                    .into_any_element()
-            }
-            Control::Slider => {
-                let fraction = m.fraction(&value);
-                let reset = m.reset_fraction();
-                let shown = if value.is_null() {
-                    String::new()
-                } else {
-                    model::js_string(&value)
-                };
-                let entry = self.entry("slider", &shown, "", window, cx);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_small)
-                    .child(
-                        slider("slider", fraction)
-                            .thickness(4.) // design: Option.qml's slider
-                            .fill(t.accent)
-                            .reset(reset)
-                            .w(px(SLIDER_WIDTH))
-                            .on_moved(self.handler(|this, at: f32, cx| {
-                                let value = this.model(&Live(cx)).snap(at);
-                                this.send_soon(value, cx)
-                            }))
-                            .on_released(self.handler(|this, at: f32, cx| {
-                                let value = this.model(&Live(cx)).snap(at);
-                                this.send_now(value, cx)
-                            })),
-                    )
-                    .child(sized(entry, SLIDER_ENTRY))
-                    .into_any_element()
-            }
-            Control::Number => {
-                let shown = if value.is_null() {
-                    String::new()
-                } else {
-                    model::js_string(&value)
-                };
-                let placeholder = if m.optional() { "Auto" } else { "" };
-                let entry = self.entry("number", &shown, placeholder, window, cx);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_tiny)
-                    .child(
-                        icon_button("less", "remove")
-                            .size(14.)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let value = this.model(&Live(cx)).stepped(-1.);
-                                this.send_soon(value, cx)
-                            })),
-                    )
-                    .child(sized(entry, NUMBER_ENTRY))
-                    .child(icon_button("more", "add").size(14.).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            let value = this.model(&Live(cx)).stepped(1.);
-                            this.send_soon(value, cx)
-                        },
-                    )))
-                    .into_any_element()
-            }
-            Control::Text => {
-                let shown = value.as_str().unwrap_or_default().to_owned();
-                let placeholder = if m.default() == &json!("") {
-                    "Default"
-                } else {
-                    ""
-                };
-                let entry = self.entry("text", &shown, placeholder, window, cx);
-                sized(entry, WIDE).into_any_element()
-            }
-            Control::Time => {
-                let [hour, minute] = m.time();
-                let hour_anchor = self.anchor("hour");
-                let minute_anchor = self.anchor("minute");
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_tiny)
-                    .child(
-                        drop_button("hour", hour, false, true, &hour_anchor, &t)
-                            .w(px(TIME_BUTTON))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.open_menu("hour", "hour", cx)),
-                            ),
-                    )
-                    .child(label_text(":", t.text_body, t.muted, &t))
-                    .child(
-                        drop_button("minute", minute, false, true, &minute_anchor, &t)
-                            .w(px(TIME_BUTTON))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.open_menu("minute", "minute", cx)
-                                }),
-                            ),
-                    )
-                    .into_any_element()
-            }
-            Control::Preset => {
-                let shown = m.preset_label();
-                let text = value.as_str().unwrap_or_default().to_owned();
-                let anchor = self.anchor("suggest");
-                let entry = self.entry("preset", &text, "Or type your own", window, cx);
-                div()
-                    .flex()
-                    .flex_col()
-                    .w(px(WIDE))
-                    .gap(t.space_tiny)
-                    .child(
-                        drop_button("preset", shown, false, true, &anchor, &t)
-                            .w_full()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_menu("suggest", "suggest", cx)
-                            })),
-                    )
-                    .child(div().w_full().child(entry))
-                    .into_any_element()
-            }
-            Control::File => {
-                let choosing = cx
-                    .daemon()
-                    .state("settings")
-                    .and_then(|settings| settings.get("choosing"))
-                    .and_then(Value::as_str)
-                    == Some(path.as_str());
-                let shown = value.as_str().unwrap_or_default().to_owned();
-                let placeholder = if m.default() == &json!("") {
-                    "Default"
-                } else {
-                    ""
-                };
-                let entry = self.entry("file", &shown, placeholder, window, cx);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_small)
-                    .child(sized(entry, FILE_ENTRY))
-                    .child(
-                        action_button("choose", window, cx)
-                            .text(if choosing { "Choosing…" } else { "Choose…" })
-                            .icon("folder_open")
-                            .on_click(move |_, _, cx| {
-                                cx.daemon()
-                                    .command("settings", "choose-file", [path.clone()])
-                            }),
-                    )
-                    .into_any_element()
-            }
-            Control::Color => {
-                let shown = value.as_str().unwrap_or_default().to_owned();
-                let swatch = parse_color(&shown)
-                    .map(Hsla::from)
-                    .unwrap_or_else(gpui::transparent_black);
-                let anchor = self.anchor("color");
-                let entry = self.entry("color", &shown, "", window, cx);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_small)
-                    .child(
-                        div()
-                            .id("swatch")
-                            .relative()
-                            .flex_none()
-                            .size(t.control_height)
-                            .rounded(t.radius_control)
-                            .bg(swatch)
-                            .border_1()
-                            .border_color(t.highlight)
-                            .cursor_pointer()
-                            .child(tracked(&anchor))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.popup("color", "color", cx)),
-                            ),
-                    )
-                    .child(sized(entry, COLOR_ENTRY))
-                    .into_any_element()
-            }
-            Control::Pick => {
-                let (shown, muted) = m.pick_label();
-                let anchor = self.anchor("value");
-                drop_button("pick", shown, muted, true, &anchor, &t)
-                    .w(px(WIDE))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_menu("value", "value", cx)))
-                    .into_any_element()
-            }
-            Control::List => self.list_control(&t, window, cx),
-            Control::Command => self.command_control(&t, window, cx),
-            Control::Table => button("toml")
-                .text("Edit as TOML")
-                .icon("code")
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(OptionEvent::EditToml)))
-                .into_any_element(),
-        };
-        Some(element)
-    }
-
-    /// A handler for a kit control that hands over a value.
-    fn handler<T: 'static>(
-        &self,
-        f: impl Fn(&mut Self, T, &mut Context<Self>) + 'static,
-    ) -> impl Fn(T, &mut Window, &mut App) + 'static {
-        let this = self.this.clone();
-        move |value, _, cx| {
-            let _ = this.update(cx, |this, cx| f(this, value, cx));
-        }
-    }
-
-    /// A list: its items as chips, and ways to add: a menu, ready-made
-    /// commands, the file chooser, or typing.
-    fn list_control(
-        &mut self,
-        t: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let known = Live(cx);
-        let m = self.model(&known);
-        let items: Vec<Value> = m.value.as_array().cloned().unwrap_or_default();
-        let labels: Vec<String> = items.iter().map(|item| m.label_for(item)).collect();
-        let source = m.source();
-        let picks = m.picks();
-        let suggested = !m.suggestions().is_empty();
-        let folder = self.field.get("filter").and_then(Value::as_str) == Some("folder");
-        let path = self.path();
-        let choosing = cx
-            .daemon()
-            .state("settings")
-            .and_then(|settings| settings.get("choosing"))
-            .and_then(Value::as_str)
-            == Some(path.as_str());
-        let typed = !picks || source == "file";
-        let placeholder = if suggested {
-            "Or type a word…"
+        let caption = |text: String| label_text(text, t.text_caption, t.muted, t);
+        let choice = m.choice_help();
+        let wrong = if self.error.is_empty() {
+            self.problem.clone().map(SharedString::from)
         } else {
-            "Add…"
+            Some(self.error.clone())
         };
-        let entry = typed.then(|| self.entry("list", "", placeholder, window, cx));
-        let value_anchor = self.anchor("value");
-        let suggest_anchor = self.anchor("suggest");
-
-        let chips = labels.into_iter().enumerate().map(|(index, shown)| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(px(CHIP_HEIGHT))
-                .pl(t.space_small)
-                .gap(t.space_small)
-                .rounded(px(CHIP_HEIGHT / 2.))
-                .bg(t.raised)
-                .child(label_text(shown, t.text_caption, t.foreground, t).whitespace_nowrap())
-                .child(
-                    icon_button(("remove", index), "close")
-                        .size(12.)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let mut list: Vec<Value> =
-                                this.value().as_array().cloned().unwrap_or_default();
-                            if index < list.len() {
-                                list.remove(index);
-                            }
-                            this.send_now(Value::Array(list), cx);
-                        })),
-                )
-        });
-
         div()
             .flex()
             .flex_col()
-            .w(px(LIST_WIDTH))
+            .flex_1()
+            .min_w_0()
             .gap(t.space_tiny)
-            .when(!items.is_empty(), |d| {
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .when(!self.prefix.is_empty(), |d| {
+                        d.child(
+                            label_text(format!("{} › ", self.prefix), t.text_body, t.muted, t)
+                                .whitespace_nowrap(),
+                        )
+                    })
+                    .child(
+                        label_text(self.text("title").to_owned(), t.text_body, t.foreground, t)
+                            .font_weight(t.weight_label),
+                    ),
+            )
+            .when(!self.text("description").is_empty(), |d| {
+                d.child(caption(self.text("description").to_owned()))
+            })
+            .when(!choice.is_empty(), |d| d.child(caption(choice)))
+            .when(!self.note.is_empty(), |d| {
+                d.child(caption(self.note.to_string()))
+            })
+            .when_some(wrong, |d, wrong| {
                 d.child(
                     div()
                         .flex()
-                        .flex_wrap()
-                        .w_full()
                         .gap(t.space_tiny)
-                        .children(chips),
-                )
-            })
-            // Values from the menu, several at a time.
-            .when(picks && source != "file", |d| {
-                d.child(
-                    drop_button("add", "Add…", false, true, &value_anchor, t)
-                        .w_full()
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.open_menu("value", "value", cx)),
+                        .child(symbol("error").size(14.).color(t.danger))
+                        .child(
+                            label_text(wrong, t.text_caption, t.danger, t)
+                                .flex_1()
+                                .min_w_0(),
                         ),
                 )
             })
-            // Ready-made commands, the installed ones.
-            .when(suggested, |d| {
-                d.child(
-                    drop_button(
-                        "ready",
-                        "Pick a ready-made one…",
-                        false,
-                        true,
-                        &suggest_anchor,
-                        t,
-                    )
-                    .w_full()
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.open_menu("suggest", "suggest", cx)),
-                    ),
-                )
-            })
-            // Paths, from the desktop's chooser: a folder, or a file.
-            .when(source == "file", |d| {
-                let text = if choosing {
-                    "Choosing…"
-                } else if folder {
-                    "Add a folder…"
-                } else {
-                    "Add a file…"
-                };
-                d.child(
-                    action_button("choose", window, cx)
-                        .text(text)
-                        .icon("folder_open")
-                        .on_click(move |_, _, cx| {
-                            cx.daemon()
-                                .command("settings", "choose-file", [path.clone()])
-                        }),
-                )
-            })
-            .when_some(entry, |d, entry| d.child(div().w_full().child(entry)))
-            .into_any_element()
     }
 
-    /// A command: a module, one of its actions, then the action's arguments.
-    fn command_control(
-        &mut self,
-        t: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let known = Live(cx);
-        let m = self.model(&known);
-        let module = m.command_module();
-        let action = m.command_action();
-        let set = m.value.as_array().is_some_and(|parts| !parts.is_empty());
-        struct Arg {
-            name: String,
-            kind: String,
-            menu: bool,
-            value: String,
-            label: String,
-            help: String,
-        }
-        let args: Vec<Arg> = m
-            .command_args()
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                let kind = arg
-                    .pointer("/kind/type")
-                    .and_then(Value::as_str)
-                    .unwrap_or("string")
-                    .to_owned();
-                let source = arg
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let name = arg.get("name").map(model::js_string).unwrap_or_default();
-                let optional = arg.get("optional").and_then(Value::as_bool) == Some(true);
-                Arg {
-                    name: if optional { format!("{name}?") } else { name },
-                    menu: kind == "choice" || !source.is_empty(),
-                    kind,
-                    value: m.arg_value(index),
-                    label: m.arg_label(index),
-                    help: arg
-                        .get("help")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                }
-            })
-            .collect();
-        let module_anchor = self.anchor("module");
-        let action_anchor = self.anchor("action");
-
-        let mut rows = Vec::new();
-        for (index, arg) in args.into_iter().enumerate() {
-            let menu = format!("arg:{index}");
-            let control = if arg.menu {
-                let anchor = self.anchor(&menu);
-                drop_button(
-                    SharedString::from(format!("arg-{index}")),
-                    arg.label,
-                    arg.value.is_empty(),
-                    true,
-                    &anchor,
-                    t,
-                )
-                .w(px(ARG_CONTROL))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_menu(&menu, &menu, cx)))
-                .into_any_element()
-            } else if arg.kind == "bool" {
-                let on = ["on", "true", "yes"].contains(&arg.value.as_str());
-                switch(("arg-switch", index), on)
-                    .on_toggle(self.handler(move |this, checked: bool, cx| {
-                        this.set_arg(index, if checked { "on" } else { "off" }, cx)
-                    }))
-                    .into_any_element()
-            } else {
-                let entry = self.entry(&menu, &arg.value, &arg.help, window, cx);
-                // design: Option.qml right-aligns a number argument.
-                let align = if arg.kind == "int" || arg.kind == "float" {
-                    TextAlign::Right
-                } else {
-                    TextAlign::Left
-                };
-                entry.update(cx, |entry, cx| entry.set_align(align, cx));
-                sized(entry, ARG_CONTROL).into_any_element()
-            };
-            rows.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_small)
-                    .child(
-                        label_text(arg.name, t.text_caption, t.muted, t)
-                            .w(px(ARG_NAME))
-                            .flex_none()
-                            .truncate(),
-                    )
-                    .child(control),
-            );
-        }
-
+    /// The button on an option changed here.
+    fn undo_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let was = said_before(&self.field, cx);
         div()
-            .flex()
-            .flex_col()
-            .w(px(LIST_WIDTH))
-            .gap(t.space_tiny)
+            .id("undo-tip")
+            .flex_none()
+            .tooltip(keys::tip(format!("Undo your change, back to {was}")))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_tiny)
-                    .child(
-                        drop_button(
-                            "module",
-                            if module.is_empty() {
-                                "Nothing".to_owned()
-                            } else {
-                                model::label(&module)
-                            },
-                            module.is_empty(),
-                            true,
-                            &module_anchor,
-                            t,
-                        )
-                        .w(px(MODULE_BUTTON))
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.open_menu("module", "module", cx)),
-                        ),
-                    )
-                    .child({
-                        let enabled = !module.is_empty();
-                        let button = drop_button(
-                            "action",
-                            if action.is_empty() {
-                                "Action…".to_owned()
-                            } else {
-                                action.clone()
-                            },
-                            action.is_empty(),
-                            enabled,
-                            &action_anchor,
-                            t,
-                        )
-                        .w(px(ACTION_BUTTON));
-                        if enabled {
-                            button.on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.open_menu("action", "action", cx)
-                                }),
-                            )
-                        } else {
-                            button
-                        }
-                    })
-                    .when(set, |d| {
-                        d.child(
-                            icon_button("clear", "close").size(14.).on_click(
-                                cx.listener(|this, _, _, cx| this.send_now(json!([]), cx)),
-                            ),
-                        )
-                    }),
+                icon_button("undo", "undo")
+                    .size(16.)
+                    .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
             )
-            .children(rows)
             .into_any_element()
-    }
-
-    /// A table's or map's heading, like "CPU" over its levels.
-    fn heading(&self, t: &Theme) -> Div {
-        let title = self
-            .field
-            .get("title")
-            .map(model::js_string)
-            .unwrap_or_default();
-        let description = self
-            .field
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap(t.space_tiny)
-            .child(
-                label_text(title, t.text_body, t.foreground, t)
-                    .font_weight(t.weight_title)
-                    .whitespace_nowrap(),
-            )
-            .when(!description.is_empty(), |d| {
-                d.child(label_text(description, t.text_caption, t.muted, t))
-            })
-    }
-
-    /// A map: its heading, each entry's options as rows of their own, and a
-    /// way to add one.
-    fn render_map(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let known = Live(cx);
-        let m = self.model(&known);
-        let plain = m.plain_map();
-        let keys = m.map_keys();
-        let options: Vec<Value> = self
-            .field
-            .get("entry")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let blocks: Vec<(String, String, Vec<Value>)> = keys
-            .iter()
-            .map(|key| {
-                let title = if m.entry_off(key) {
-                    format!("{} · Off", m.key_label(key))
-                } else {
-                    m.key_label(key)
-                };
-                let fields = options
-                    .iter()
-                    .map(|option| m.entry_field(key, option))
-                    .collect();
-                (key.clone(), title, fields)
-            })
-            .collect();
-        let has_keys = self
-            .field
-            .get("keys")
-            .and_then(Value::as_str)
-            .is_some_and(|keys| !keys.is_empty());
-
-        // Keep the nested options of the entries shown, drop the rest.
-        let wanted: Vec<(String, usize)> = blocks
-            .iter()
-            .flat_map(|(key, _, fields)| (0..fields.len()).map(move |i| (key.clone(), i)))
-            .collect();
-        self.nested.retain(|slot, _| wanted.contains(slot));
-
-        let mut entries = Vec::new();
-        for (key, title, fields) in blocks {
-            let nested: Vec<Entity<OptionView>> = fields
-                .into_iter()
-                .enumerate()
-                .map(|(index, field)| self.nested_option(&key, index, field, window, cx))
-                .collect();
-            let remove_key = key.clone();
-            entries.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .rounded(t.radius_field)
-                    .when(!plain, |d| d.bg(t.surface))
-                    .when(!plain, |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .h(t.row_height)
-                                .px(t.space_medium)
-                                .child(
-                                    label_text(title, t.text_body, t.foreground, t)
-                                        .font_weight(t.weight_title)
-                                        .whitespace_nowrap(),
-                                )
-                                .child(
-                                    icon_button(SharedString::from(format!("drop-{key}")), "close")
-                                        .size(14.)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.remove_key(&remove_key, cx)
-                                        })),
-                                ),
-                        )
-                    })
-                    .children(nested),
-            );
-        }
-
-        let add_anchor = self.anchor("key");
-        let add = (!plain).then(|| {
-            let placeholder = if has_keys {
-                "Or a new one, by name"
-            } else {
-                "Add one, by name"
-            };
-            let entry = self.entry("add", "", placeholder, window, cx);
-            div()
-                .flex()
-                .items_center()
-                .gap(t.space_small)
-                .when(has_keys, |d| {
-                    d.child(
-                        drop_button("add-key", "Add…", false, true, &add_anchor, t).on_click(
-                            cx.listener(|this, _, _, cx| this.open_menu("key", "key", cx)),
-                        ),
-                    )
-                })
-                .child(sized(entry, WIDE))
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(t.space_medium)
-            .gap(t.space_small)
-            .child(self.heading(t))
-            .when(!plain && keys.is_empty(), |d| {
-                d.child(label_text("None yet.", t.text_caption, t.muted, t))
-            })
-            .children(entries)
-            .children(add)
     }
 }
 
 impl Render for OptionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme().clone();
-        let kind = self
-            .field
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let root = div()
-            .id("option")
-            .w_full()
-            .font_family(t.font_family.clone());
-        if kind == "map" {
-            return root.child(self.render_map(&t, window, cx));
-        }
-        if kind == "group" {
-            return root.child(
-                div()
-                    .pt(t.space_medium)
-                    .px(t.space_medium)
-                    .child(self.heading(&t)),
-            );
-        }
+        let t = cx.theme().legible();
+        let control = self.model(&Live(cx)).control();
+        let key = ElementId::from("option");
+        let focused = look::keyboard_focused(&key, &self.focus, window, cx);
+        let show = focused || self.highlighted;
+        let reveal = self
+            .body
+            .clone()
+            .and_then(|body| keys::reveal(&key, show, &body, window, cx));
 
-        let modified = self.field.get("changed").and_then(Value::as_bool) == Some(true);
-        let title = self
-            .field
-            .get("title")
-            .map(model::js_string)
-            .unwrap_or_default();
-        let title = if self.prefix.is_empty() {
-            title
-        } else {
-            format!("{} › {title}", self.prefix)
+        let drawn = match control {
+            Control::None => Some(self.map_control(&t, window, cx)),
+            _ => self.control(control, &t, window, cx),
         };
-        let description = self
-            .field
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        // These take the width of the row, under its title.
+        let wide = matches!(
+            control,
+            Control::Themes | Control::Pictures | Control::Chips | Control::None
+        );
+        let (beside, under) = if wide { (None, drawn) } else { (drawn, None) };
+        let toggle = control == Control::Toggle;
         let fill = if self.highlighted {
-            t.raised
-        } else if self.hovered {
-            t.surface
+            // Fields stay visible on it.
+            t.raised.opacity(0.5)
         } else {
-            gpui::transparent_black()
+            t.raised.opacity(0.)
         };
-        let control = self.control(window, cx);
-        let path = self.path();
 
-        let texts = div()
+        // A control taller than a line lines up with the title.
+        let tall = match control {
+            Control::List => true,
+            Control::Command | Control::Preset => self.writing || self.model(&Live(cx)).own_value(),
+            _ => false,
+        };
+        let head = div()
             .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(2.)) // design: Option.qml's spacing under the title
+            .map(|d| {
+                if tall {
+                    d.items_start()
+                } else {
+                    d.items_center()
+                }
+            })
+            .w_full()
+            .min_h(t.control_height)
+            .gap(t.space_large)
+            .child(self.texts(&t, cx).min_h(t.control_height).justify_center())
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(t.space_small)
-                    .when(modified, |d| {
-                        d.child(div().size(px(DOT)).rounded_full().bg(t.accent))
+                    .flex_none()
+                    .map(|d| {
+                        if tall {
+                            d.items_start()
+                        } else {
+                            d.items_center()
+                        }
                     })
-                    .child(
-                        label_text(title, t.text_body, t.foreground, &t)
-                            .font_weight(t.weight_label)
-                            .whitespace_nowrap(),
-                    ),
-            )
-            .when(!description.is_empty(), |d| {
-                d.child(label_text(description, t.text_caption, t.muted, &t).line_clamp(4))
-            })
-            .when(!self.error.is_empty(), |d| {
-                d.child(label_text(self.error.clone(), t.text_caption, t.danger, &t))
-            });
+                    .gap(t.space_small)
+                    .when(self.changed(), |d| d.child(self.undo_button(cx)))
+                    .children(beside),
+            );
 
-        let controls = div()
+        let row = div()
+            .id(key)
+            .relative()
+            .w_full()
             .flex()
-            .flex_none()
-            .items_center()
-            .gap(t.space_small)
-            .when(modified, |d| {
-                d.child(
-                    div().opacity(if self.hovered { 1. } else { 0. }).child(
-                        icon_button("reset", "restart_alt")
-                            .size(16.)
-                            .on_click(move |_, _, cx| {
-                                cx.daemon().command("settings", "reset", [path.clone()])
-                            }),
-                    ),
-                )
-            })
-            .children(control);
-
-        root.relative()
-            .flex()
-            .items_center()
-            .p(t.space_medium)
+            .flex_col()
             .gap(t.space_medium)
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.hovered = *hovered;
-                cx.notify();
-            }))
+            .px(t.space_large)
+            .py(t.space_medium)
+            .track_focus(&self.focus.clone().tab_stop(true))
+            .on_key_down(cx.listener(Self::on_key))
+            .children(reveal)
+            // What a link pointed at is lit for a moment.
             .child(
                 div()
                     .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
+                    .top(px(INSET))
+                    .left(px(INSET))
+                    .right(px(INSET))
+                    .bottom(px(INSET))
                     .rounded(t.radius_field)
                     .transition("fill", fill, t.fast, ease::linear, |el, fill| el.bg(fill)),
             )
-            .child(texts)
-            .child(controls)
+            // The whole row flips its switch.
+            .when(toggle, |d| {
+                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    let on = this.value() == &json!(true);
+                    this.send_now(json!(!on), cx);
+                }))
+            })
+            .child(head)
+            .children(under.map(|under| div().w_full().child(under)));
+        row.when(focused, |d| d.child(keys::ring(t.radius_field, -INSET, &t)))
     }
 }
 

@@ -1,0 +1,25 @@
+title = "App icons"
+summary = "Icons of apps running in the background, like Discord or Steam."
+find = "tray system tray systray background"
+
+[[group]]
+title = "Icons"
+
+[[group.option]]
+key = "pinned"
+title = "Always in view"
+help = "Each gets a bubble. The others wait in the drawer."
+find = "pin favorite"
+empty = "None"
+
+[[group.option]]
+key = "hidden"
+title = "Never shown"
+find = "hide remove"
+empty = "None"
+
+[[group.option]]
+key = "xembed"
+title = "Icons of old apps"
+help = "Like the ones in Wine. Needs KDE's xembedsniproxy."
+advanced = true

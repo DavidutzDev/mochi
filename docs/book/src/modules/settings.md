@@ -1,28 +1,41 @@
 # Settings
 
-A panel with every option: the theme, the island, the bubbles, which modules run, each module's settings and each plugin's. A change applies as you make it. Theme options apply while you drag. A module's own options apply 400 ms after you stop, since the module restarts to read them. Its Bento pages install plugins, themes and whole setups from the registry, and share yours: see [Bento](../bento.md#in-the-settings).
+A panel with every option: the theme, the island, the bubbles, which modules run, each module's settings and each plugin's. A change applies as you make it. Theme options apply while you drag. A module's own options apply 400 ms after you stop, since the module restarts to read them. Discover, under Plugins in the sidebar, installs plugins and themes from the registry, with whole setups: see [Bento](../bento.md#in-the-settings).
 
-`mochi ipc settings open` opens it, and `mochi ipc settings open osd` opens a section: a module's id, `themes`, `text`, `layout`, `motion`, `island`, `bubbles`, `modules` or `about`. An option's path, like `theme.colors.accent`, opens its section and points at it. The control center's gear opens the panel at the page you're on, and the launcher finds "Settings", each section and each option by name.
+`mochi ipc settings open` opens it. `mochi ipc settings open osd` opens a page: a module's id, `basics`, `themes`, `text`, `layout`, `motion`, `island`, `bubbles`, `modules`, `changes` or `about`. An option's path, like `theme.colors.accent`, opens its page and points at the option. The control center's gear opens the panel at the page you're on, and the launcher finds "Settings", each page and each option by name.
 
-## Using it
+## Finding an option
 
-- A dot marks an option you changed in the panel, and its section in the sidebar. Hovering the option shows a button that undoes the change, back to what your files say, and Reset in the header does it for the whole section. Double-clicking a slider does the same.
-- Typing in the search box looks through every option's name and description. `@modified` lists the ones you changed in the panel. Up and Down move through the sidebar, Ctrl+F goes back to the search box, and Escape closes the menu, the editor, the search, then the panel.
-- The font options list the fonts installed, each drawn in itself, with a search; a font that isn't installed shows in red.
-- Time zones, like the clock's `zones`, pick from every zone the system has, with a search that finds a city, a country or an offset like `utc+9`, the same picker as the clock's World tab. Up, Down and Enter work in it, and a zone's name the list doesn't have can be typed.
-- A file, like the timer's `sound_file` or the theme's `wallpaper`, has a field to type its path and **Choose…**, which opens the desktop's own file chooser through the XDG desktop portal, showing only sound files or images where the option says so. Without a portal, or one without a file chooser, `zenity` or `kdialog` opens one; with none of them, the option says so and the field still takes a path.
-- Options whose values come from somewhere pick them from a menu with a search, and lists pick several: the apps installed, with their icons, for the clipboard's ignored apps and terminals; the outputs and microphones for a recording's audio; the tray's apps for `pinned` and `hidden`; the players for media's `ignore`; the control center's cards for its order. Typing a value that isn't there works too where it makes sense. A command, like the idle clock's click, picks a module, then one of its actions with what it does, then each of its arguments on a row of its own: a menu for a choice, or for what Mochi knows, like the monitors, the control center's pages, the audio devices, the apps or the settings' sections; a switch for on and off; a field for the rest. Command lines, like the lock or the terminal, offer ready-made ones for the programs installed.
-- Every change applies at once and is kept, so what you see is what you get. When something else tries settings without keeping them, like `mochi ipc settings preview`, a bar offers **Keep**, which makes them changes like any other, or **Drop**. A reload drops them too, and Copy leaves them out.
-- TOML shows the section as TOML, every option at its value, to edit by hand. Save checks it first and shows what's wrong instead of changing anything. Options for which the panel has no control, like the launcher's providers, are edited there.
-- Copy gives everything that isn't a default as Nix, the `settings` and `theme` attributes of home-manager's `programs.mochi`, ready to paste. Copy as TOML gives `config.toml` and `theme.toml` instead.
+- The sidebar has fourteen places of Mochi's own, like Notifications, or Screen and power. A place with several pages shows them as tabs. Under them, Plugins has Discover, Installed and Share yours, then an entry for each plugin. One that's off says so, and an arrow under the list says when there is more of it. Basics, the first, has what most people change first, each a copy of the option on its own page.
+- The search looks through names, descriptions, choices, everyday words for them, like "fps" or "transparent", and keys, like `timeout_ms`. When nothing has every word, it lists what has the most of them. Options work in the results, and the page's name opens the page.
+- Options few people change are under **Advanced options**, at the end of their page. An option that only counts with another one, like a wallpaper to take colors from, shows once that one is set. The search finds both kinds, and says what the option waits for.
+- A module's page starts with its switch. Turning a module off keeps its options.
+
+## Changing it
+
+- An option you changed has an undo button, which goes back to what your files say. A dot in the sidebar marks a place with changes. **Your changes**, under the sidebar, lists each one with the value before and after it, and undoes one or all of them. Double-clicking a slider undoes its change too.
+- Themes are cards in their own colors. When your `[colors]` make another look than the theme they're over, a card named Yours comes first, ticked. Picking a theme replaces your colors, and its undo button brings back the ones in `theme.toml`.
+- Numbers take their unit: type `2 min` for a time in seconds. A click on a number selects it.
+- The font options list the fonts installed, each drawn in itself, with a search. A font that isn't installed shows in red.
+- Time zones, like the clock's `zones`, pick from every zone the system has, with a search that finds a city, a country or an offset like `utc+9`. A zone's name the list doesn't have can be typed.
+- A file, like the timer's `sound_file` or the theme's `wallpaper`, has a field to type its path and **Choose…**, which opens the desktop's own file chooser through the XDG desktop portal, showing only sound files or images where the option says so. Without a portal, or one without a file chooser, `zenity` or `kdialog` opens one. With none of them, the option says so and the field still takes a path.
+- Options whose values come from somewhere pick them from a menu, and lists pick several: the apps installed, for the clipboard's ignored apps and terminals; the outputs and microphones for a recording's audio; the tray's apps for `pinned` and `hidden`; the players for media's `ignore`; the control center's cards for its order. A list whose order counts has numbered rows with arrows to move them.
+- A command, like the idle clock's click, picks from what Mochi can do, then takes each of its arguments on a row of its own. Command lines, like the lock or the terminal, offer the programs installed by name, and **Write your own…** takes any other.
+- When something else tries settings without keeping them, like `mochi ipc settings preview`, a bar offers **Keep**, which makes them changes like any other, or **Drop**. A reload drops them too, and Copy leaves them out.
+- The page's ⋯ menu undoes the page's changes, or shows the page as TOML, every option at its value, to edit by hand. Save checks it first and shows what's wrong instead of changing anything.
+- Copy, on Your changes, gives everything that isn't a default as Nix, the `settings` and `theme` attributes of home-manager's `programs.mochi`, ready to paste, or as TOML for `config.toml` and `theme.toml`.
+
+## With the keyboard
+
+Typing searches as soon as the panel opens. Up and Down go through the sidebar, Down from a search goes into its results, and Ctrl+F goes back to the search. Ctrl+Tab goes to the next tab. Tab enters the page, where Up and Down go from option to option: Enter or Space works the option or opens its menu, Left and Right move its value, and Delete undoes its change. Escape closes the menu, the editor, the search, then the panel.
 
 ## About
 
-The About page, at the bottom of the sidebar, says which Mochi runs and where: the version and build, the revision for a build from the source tree, the version of mochi-ui, the distribution, kernel, architecture, processor and memory, the desktop and compositor with its screens, the modules and plugins that run, and the memory and uptime of mochid and of the processes it started. "Copy details" puts all of it on the clipboard as text, to paste into a bug report; "Report a bug" opens a new issue on GitHub. A value in red says something is wrong, like a plugin that failed or a mochi-ui from another release.
+The About page, in the sidebar's About Mochi, says which Mochi runs and where: the version and build, the revision for a build from the source tree, the version of mochi-ui, the distribution, kernel, architecture, processor and memory, the desktop and compositor with its screens, the modules and plugins that run, and the memory and uptime of mochid and of the processes it started. "Copy details" puts all of it on the clipboard as text, to paste into a bug report; "Report a bug" opens a new issue on GitHub. A value in red says something is wrong, like a plugin that failed or a mochi-ui from another release.
 
 ## Where changes go
 
-The panel never writes `config.toml` or `theme.toml`, which home-manager keeps read-only. It keeps its changes in `changes.toml` next to them, and `mochid` lays that file over both every time it reads them. A change goes away by itself once your files say the same, so pasting what Copy gave you and switching leaves nothing behind. Until then the changes survive restarts. "Undo all changes", at the bottom of the sidebar, drops them all.
+The panel never writes `config.toml` or `theme.toml`, which home-manager keeps read-only. It keeps its changes in `changes.toml` next to them, and `mochid` lays that file over both every time it reads them. A change goes away by itself once your files say the same, so pasting what Copy gave you and switching leaves nothing behind. Until then the changes survive restarts. **Undo everything**, on Your changes, drops them all.
 
 When `changes.toml` has an option that no longer fits, after an update renamed it for example, `mochid` starts without the changes and logs why.
 

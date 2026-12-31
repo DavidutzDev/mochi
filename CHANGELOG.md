@@ -9,11 +9,22 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 - Discover installs a plugin or a theme from its card with one click, once Bento is on. The card's button then becomes Settings or Use, or Update when the registry has a newer release. A bento, a link, and a plugin that needs a program you don't have still show what they will do first.
 - Installs and updates in the settings queue up and run one after the other. A line above the list shows what a build prints, with Stop, which leaves nothing behind. A failed one shows the end of its log, with buttons to copy it and to open the plugin's repository. A notification says how an install or an update ended when the panel is closed.
 - Discover's search takes links. A person's page on GitHub lists their packages, a repository's shows its package, and one the registry doesn't have can be looked at and installed from there.
+- Installed says which plugins, themes and bentos are up to date, with a check mark, and when Mochi last looked. One with a newer release has a button that updates it, and one from a link has a button that asks its repository.
 - A package's page says where a plugin shows in Mochi and what it builds, runs and reads, and Discover's theme cards show the theme's colors, with nothing downloaded. The registry's index has a new `details` part for this, which older versions of Mochi skip.
 - Discover and the other Bento pages work with the keyboard: Tab goes through the cards and their buttons, Enter opens a package and Escape goes back to it in the list.
+- The settings have a page with what was changed in the panel, each with the value before and after it and a button that undoes it. Copy as Nix or TOML is there too.
+- Basics, the settings' first page, has the options most people change first.
+- A plugin can name its options in the settings, group them and hide the ones that don't apply, with a `panel.toml` next to its `settings.toml`.
+- Numbers in the settings take a unit, like `2 min` for a time in seconds.
 
 ### Changed
 
+- The settings are laid out again. The sidebar has fourteen places instead of a page for each module, and a place with several pages shows them as tabs. Under them, Plugins has Discover, Installed and Share yours, then an entry for each plugin. Every option has a plain name, a group and a unit in place of its key and the comment from the file. Options few people change are folded under Advanced options, and an option that needs another one shows once that one is set. A module's page starts with its switch.
+- The settings' search finds options by everyday words, like "fps", "how long popup" or "transparent", skips words like "the" and "how", and lists the closest options when nothing has every word. The launcher finds them the same way.
+- Small grey text in the settings has at least a 4.5 to 1 contrast with what it's on, whatever the theme's `muted` color. Danger buttons take the text color that reads best on `danger`.
+- In light mode, the themes to pick show their light colors.
+- With `[colors]` that make another look than the theme they're over, the settings show a ticked card named Yours, in those colors, instead of saying that theme is in use.
+- Searching a time zone and pressing Enter takes the city found. It took the text typed.
 - Listing a package in Bento's registry takes a file of a few lines, `packages/<id>.toml`, with its repository, a commit and tags. The rest is read from the repository. A person approves each pull request by hand, and nothing else runs on it. Mochi's texts no longer say that someone reads each plugin's code, since nobody does.
 - `mochi bento publish` writes that file, moves only its `commit` for a new version, and links to the code and to what changed in the pull request. `--tags dark,purple` takes several tags at once. The one in 0.5.0 can list a new package, and can't update one.
 - `mochi bento check` refuses a plugin that only has QML views, which Mochi no longer draws, and so does Install on the page of one from a link.
@@ -24,6 +35,10 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 
 ### Fixed
 
+- A command in the settings offered programs that aren't installed.
+- When the registry can't be reached, Discover and Installed say so, and how old the copy they show is. They showed the old copy without a word.
+- A package from a registry of your own was compared with the package of the same id in Mochi's registry, so it could offer the wrong update.
+- The end of a scrolled list in a panel darkened the wallpaper outside the panel's round corner.
 - `mochi bento list` showed the version a plugin had when it was first installed, whatever it was updated to since.
 - Stopping `mochi bento add` with Ctrl+C while a plugin was building left the plugin in `bento.toml` as installed.
 - Removing a plugin whose bubble was moved, or whose options were changed, made Mochi ignore every other change made in the settings, and Bento refuse the next install. Removing one now takes its settings with it, and settings for a plugin that isn't there are skipped on their own.

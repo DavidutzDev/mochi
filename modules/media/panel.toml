@@ -1,0 +1,44 @@
+title = "Music and video"
+summary = "What's playing. A new track shows on the island, then becomes a bubble."
+find = "media player spotify mpris song track"
+
+[[group]]
+title = "A new track"
+
+[[group.option]]
+key = "expand_ms"
+title = "Show the player for"
+find = "how long popup duration"
+
+[[group.option]]
+key = "island_ms"
+title = "Then its title for"
+
+[[group.option]]
+key = "paused_ms"
+title = "Keep a paused track for"
+help = "Then its bubble goes."
+
+[[group]]
+title = "Player"
+
+[[group.option]]
+key = "line_color"
+title = "Progress line"
+choices = { foreground = { title = "Text color", help = "" }, accent = { title = "Accent color", help = "" } }
+
+[[group.option]]
+key = "wavy"
+title = "Wavy line"
+help = "While a track plays."
+
+[[group.option]]
+key = "card_seeks"
+title = "Seek from the cards"
+help = "Click or drag the line on the control center's card, and on the desktop widget, to move in the track."
+
+[[group.option]]
+key = "ignore"
+title = "Players to ignore"
+find = "exclude block hide browser firefox"
+empty = "None"

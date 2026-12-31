@@ -1,0 +1,46 @@
+title = "Lock screen"
+summary = "Mochi's lock screen. Only your password opens it."
+find = "locker password screen lock wallpaper sleep pam"
+
+[[group]]
+title = "Look"
+
+[[group.option]]
+key = "background"
+title = "Background"
+find = "wallpaper color blur picture"
+[group.option.choices]
+wallpaper = { title = "Your wallpaper", help = "Blurred." }
+image = { title = "Another image", help = "The one below, blurred." }
+screenshot = { title = "Your screen", help = "As it was before locking, blurred. Your open windows show." }
+none = { title = "Plain color", help = "The theme's background." }
+
+[[group.option]]
+key = "image"
+title = "Image"
+find = "wallpaper picture"
+empty = "None"
+when = { background = "image" }
+
+[[group]]
+title = "When it locks"
+
+[[group.option]]
+key = "before_sleep"
+title = "Before the computer sleeps"
+help = "Waking it up never shows your desktop."
+
+[[group.option]]
+key = "logind"
+title = "When another program asks"
+help = "Like the power menu, or hypridle after a while."
+find = "logind loginctl idle"
+
+[[group]]
+title = "Password check"
+advanced = true
+
+[[group.option]]
+key = "pam_service"
+title = "PAM service"
+help = "The file in /etc/pam.d that checks your password. Mochi won't lock without it."

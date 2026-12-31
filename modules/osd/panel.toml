@@ -1,0 +1,35 @@
+title = "Volume and keys"
+summary = "A short notice on the island when the volume or the keyboard changes."
+find = "osd on-screen display caps lock num lock mute layout"
+
+[[group]]
+title = "Notice"
+
+[[group.option]]
+key = "timeout_ms"
+title = "Stay on screen for"
+find = "how long duration time hide"
+
+[[group]]
+title = "Show it for"
+
+[[group.option]]
+key = "volume"
+title = "Volume"
+
+[[group.option]]
+key = "device"
+title = "Sound output"
+help = "When the sound moves to other speakers or headphones."
+
+[[group.option]]
+key = "microphone"
+title = "Microphone mute"
+
+[[group.option]]
+key = "locks"
+title = "Caps Lock and Num Lock"
+
+[[group.option]]
+key = "layout"
+title = "Keyboard layout"

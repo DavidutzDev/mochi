@@ -1,0 +1,96 @@
+title = "Timers"
+summary = "A focus timer with breaks, and timers of your own."
+find = "pomodoro focus break alarm countdown"
+
+[[group]]
+title = "Focus"
+
+[[group.option]]
+key = "focus_minutes"
+title = "Focus for"
+find = "pomodoro length"
+control = "number"
+
+[[group.option]]
+key = "break_minutes"
+title = "Then rest for"
+control = "number"
+
+[[group.option]]
+key = "auto_break"
+title = "Start the rest by itself"
+help = "Off, Mochi asks."
+
+[[group.option]]
+key = "sessions_before_long_break"
+title = "A long rest after"
+empty = "Never"
+unit = "sessions"
+
+[[group.option]]
+key = "long_break_minutes"
+title = "Long rest"
+control = "number"
+when = { sessions_before_long_break = "*" }
+
+[[group]]
+title = "Timers"
+
+[[group.option]]
+key = "presets"
+title = "Lengths to offer"
+find = "minutes"
+empty = "None"
+
+[[group.option]]
+key = "extend_seconds"
+title = "The +1 min button adds"
+control = "number"
+
+[[group.option]]
+key = "timer_bubbles"
+title = "With several timers, show"
+[group.option.choices]
+each = { title = "All of them", help = "A bubble each." }
+soonest = { title = "The next to end", help = "One bubble." }
+
+[[group]]
+title = "Alarm"
+
+[[group.option]]
+key = "sound"
+title = "Play it when a timer ends"
+
+[[group.option]]
+key = "focus_sound"
+title = "Play it for focus and rests too"
+
+[[group.option]]
+key = "sound_file"
+title = "Sound"
+find = "ringtone music"
+empty = "Mochi's alarm"
+
+[[group.option]]
+key = "volume"
+title = "Volume"
+unit = "%"
+
+[[group.option]]
+key = "pause_media"
+title = "Pause the music or video"
+help = "When a timer ends."
+
+[[group.option]]
+key = "notice_seconds"
+title = "Stay on screen for"
+find = "how long duration"
+control = "number"
+
+[[group.option]]
+key = "sound_command"
+title = "Program that plays it"
+help = "Mochi adds the sound's file at the end. The volume above doesn't count then."
+empty = "Automatic"
+choices = { pw-play = "PipeWire", paplay = "PulseAudio", mpv = "mpv", ffplay = "FFmpeg" }
+advanced = true

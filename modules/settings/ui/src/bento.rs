@@ -20,10 +20,8 @@
 //! another section with [`Go`].
 mod store;
 
-use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
@@ -32,7 +30,7 @@ use gpui::{
     FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit,
     ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
-    canvas, div, img, point, px,
+    div, img, px,
 };
 use mochi_ui_kit::button::{Button, Tone, action_button};
 use mochi_ui_kit::daemon::EventKind;
@@ -49,6 +47,8 @@ use mochi_ui_kit::{ActiveTheme as _, Daemon, DaemonExt as _, Registry, Theme, Ti
 
 use crate::MODULE;
 use crate::about::{spinner, spinner_degrees};
+use crate::keys::{focus_of, reveal, tip};
+use crate::option::label_width;
 
 /// Reading the settings' state as QML does: a missing key or a wrong type
 /// reads as nothing, never as an error.
@@ -130,7 +130,7 @@ pub(crate) mod js {
 }
 
 use js::{items, set, strings, text, truthy, yes};
-use store::{Act, Mark, Offer, Typed};
+use store::{Act, Mark, Offer, Release, Typed};
 
 /// The option that turns Bento on, once the user says they understand
 /// what it installs.
@@ -164,7 +164,8 @@ const SWATCHES: [&str; 6] = [
 ];
 
 // design: Bento.qml's sizes, which have no theme role
-const KINDS_WIDTH: f32 = 360.;
+/// The search keeps this much beside the kinds, which go under it else.
+const SEARCH_WIDTH: f32 = 240.;
 const SHARE_KIND_WIDTH: f32 = 280.;
 const FIELD_WIDTH: f32 = 280.;
 const SHOTS_HEIGHT: f32 = 220.;
@@ -186,7 +187,6 @@ const LINE_FITS: usize = 60;
 /// How many of a plugin's actions its page names.
 const ACTIONS: usize = 4;
 /// What the keyboard reaches shows with this much around it.
-const REVEAL_MARGIN: f32 = 20.;
 const SWATCH: f32 = 18.;
 const SWATCH_OVERLAP: f32 = -4.;
 const ROW_LEADING: f32 = 26.;
@@ -608,11 +608,13 @@ pub(crate) enum FieldEvent {
     Accepted,
 }
 
-/// Bento.qml's `Field`: a text input on the surface color, with a thin
+/// Bento.qml's `Field`: a text input a shade over what it's on, with a thin
 /// ring while it has the keyboard. Escape clears it, or closes the panel
 /// when it's empty.
 pub(crate) struct Field {
     input: Entity<TextField>,
+    /// It's on a card, not on the page.
+    on_card: bool,
     _events: Subscription,
 }
 
@@ -653,8 +655,14 @@ impl Field {
         });
         Self {
             input,
+            on_card: false,
             _events: events,
         }
+    }
+
+    pub(crate) fn on_card(mut self) -> Self {
+        self.on_card = true;
+        self
     }
 
     pub(crate) fn text(&self, cx: &App) -> String {
@@ -680,8 +688,8 @@ impl Render for Field {
             .items_center()
             .px(t.space_medium)
             .rounded(t.radius_field)
-            .bg(t.surface)
-            .when(focused, |d| d.border_1().border_color(t.raised))
+            .bg(if self.on_card { t.raised } else { t.surface })
+            .when(focused, |d| d.border_1().border_color(t.accent))
             .cursor_text()
             .on_click(move |_, window, cx| {
                 input.update(cx, |input, cx| input.focus(window, cx));
@@ -726,8 +734,8 @@ pub(crate) struct Bento {
     /// it turns on.
     was_on: Option<bool>,
     ticker: Ticker,
-    /// Counts the seconds of the job that runs.
-    clock: Option<Task<()>>,
+    /// Draws the page again every so many seconds, for the times it says.
+    clock: Option<(u64, Task<()>)>,
     log: ScrollHandle,
     /// The page's scroll area, the panel's, to bring what the keyboard
     /// reaches into view.
@@ -805,6 +813,12 @@ impl Now {
                     .color(t.success)
                     .into_any_element(),
             ),
+            Mark::New => Some(
+                symbol("update")
+                    .size(size)
+                    .color(t.accent)
+                    .into_any_element(),
+            ),
             Mark::Bad => Some(
                 symbol("error")
                     .size(size)
@@ -830,8 +844,8 @@ impl Bento {
             }
         });
         let search = cx.new(|cx| Field::new("Search, or paste a link", "", window, cx));
-        let folder = cx.new(|cx| Field::new("~/my-bento", "~/my-bento", window, cx));
-        let title = cx.new(|cx| Field::new("Cozy desk", "", window, cx));
+        let folder = cx.new(|cx| Field::new("~/my-bento", "~/my-bento", window, cx).on_card());
+        let title = cx.new(|cx| Field::new("Cozy desk", "", window, cx).on_card());
         let subscriptions = vec![
             cx.subscribe(&search, |this: &mut Self, field, event, cx| {
                 match event {
@@ -996,11 +1010,10 @@ impl Bento {
     }
 }
 
-/// Bento.qml's `Note`: a wrapped caption in the muted color, a little in.
+/// Bento.qml's `Note`: a wrapped caption in the muted color.
 fn note(content: impl Into<SharedString>, t: &Theme) -> Div {
     t.text(content)
         .w_full()
-        .px(t.space_medium)
         .whitespace_normal()
         .text_size(t.text_caption)
         .text_color(t.muted)
@@ -1031,7 +1044,6 @@ fn fact(item: &Fact, t: &Theme) -> Div {
         .flex()
         .items_start()
         .gap(t.space_small)
-        .px(t.space_medium)
         .child(symbol(item.icon).size(f32::from(t.text_body)).color(color))
         .child(
             t.text(item.text.clone())
@@ -1061,7 +1073,7 @@ fn group(label: &'static str, list: &[Fact], t: &Theme, cx: &App) -> Option<Div>
             .flex()
             .flex_col()
             .gap(t.space_small)
-            .child(div().px(t.space_medium).child(section_label(label, cx)))
+            .child(section_label(label, cx))
             .child(facts(list, t))
     })
 }
@@ -1144,72 +1156,29 @@ fn tile(entry: &Value, size: f32, t: &Theme) -> Div {
         )
 }
 
-/// A row of buttons, `space_small` apart, a little in.
+/// Rows on one card, like the options' on the other pages.
+fn card(t: &Theme) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(2.)) // design: as between the kit's rows elsewhere
+        .p(t.space_tiny)
+        .rounded(t.radius_surface)
+        .bg(t.surface)
+}
+
+/// A row of buttons, `space_small` apart.
 fn buttons(children: Vec<AnyElement>, t: &Theme) -> Div {
     div()
         .flex()
         .items_center()
         .gap(t.space_small)
-        .px(t.space_medium)
         .children(children)
 }
 
 fn id(prefix: &str, key: &str) -> ElementId {
     ElementId::Name(SharedString::from(format!("bento-{prefix}-{key}")))
-}
-
-/// Scrolls `body` so the element this lies over shows whole, once, when
-/// the keyboard reaches it: Tab goes past the edge of the page.
-fn reveal(
-    key: &ElementId,
-    reached: bool,
-    body: &ScrollHandle,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    let shown = window
-        .use_keyed_state(look::child_id(key, "shown"), cx, |_, _| {
-            Rc::new(Cell::new(false))
-        })
-        .read(cx)
-        .clone();
-    if !reached {
-        shown.set(false);
-        return None;
-    }
-    if shown.get() {
-        return None;
-    }
-    let body = body.clone();
-    Some(
-        canvas(
-            move |bounds, window, _| {
-                shown.set(true);
-                let view = body.bounds();
-                let over = (view.top() + px(REVEAL_MARGIN) - bounds.top()).max(px(0.));
-                let under = (bounds.bottom() + px(REVEAL_MARGIN) - view.bottom()).max(px(0.));
-                let by = if over > px(0.) { over } else { -under };
-                if by != px(0.) {
-                    let offset = body.offset();
-                    let y = (offset.y + by).clamp(-body.max_offset().y, px(0.));
-                    body.set_offset(point(offset.x, y));
-                    window.request_animation_frame();
-                }
-            },
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .size_full()
-        .into_any_element(),
-    )
-}
-
-/// The handle that takes the keyboard for `key`, kept across frames.
-fn focus_of(key: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
-    window
-        .use_keyed_state(look::child_id(key, "focus"), cx, |_, cx| cx.focus_handle())
-        .read(cx)
-        .clone()
 }
 
 impl Bento {
@@ -1244,9 +1213,7 @@ impl Bento {
             .flex()
             .flex_none()
             .items_center()
-            .gap(t.space_small)
-            .pl(t.space_medium)
-            .pr(t.space_tiny);
+            .gap(t.space_small);
         let Some(job) = store::job_now(now.jobs()) else {
             return self.idle(row, now, window, cx);
         };
@@ -1261,6 +1228,8 @@ impl Bento {
             .map(|(_, line)| line);
         let waiting = store::waiting(now.jobs());
         row = row
+            .pl(t.space_medium)
+            .pr(t.space_tiny)
             .rounded(t.radius_field)
             .bg(t.surface)
             .children(now.mark(mark, f32::from(t.text_title)))
@@ -1351,15 +1320,21 @@ impl Bento {
         let discover = self.page == "bento";
         let mut why = None;
         let (mark, said) = if loading {
-            let what = if discover {
-                "Reading the registry"
-            } else {
-                "Reading what Bento installed"
+            let what = match (discover, now.on) {
+                (true, _) => "Reading the registry",
+                (_, true) => "Looking for updates",
+                _ => "Reading what Bento installed",
             };
             (Mark::Busy, what.to_owned())
         } else if set(&catalog["error"]) && now.on {
             why = Some(store::unread(text(&catalog["error"])));
             (Mark::Bad, "Can't read the registry".to_owned())
+        } else if set(&catalog["stale"]) && now.on {
+            // The lists are from the last time.
+            why = Some(store::unread(text(&catalog["stale"])));
+            let last = store::checked(catalog, now.seconds);
+            let last = last.map_or_else(String::new, |last| format!(", last {last}"));
+            (Mark::Bad, format!("Can't reach the registry{last}"))
         } else if discover {
             let found = store::listed(packages, &self.kind, &self.query).len();
             (
@@ -1367,9 +1342,10 @@ impl Bento {
                 store::count_text(found, packages.len(), updates),
             )
         } else {
-            let count = items(&catalog["installed"]).len();
-            (Mark::None, store::count_text(count, count, updates))
+            (Mark::None, store::installed_text(catalog, now.seconds))
         };
+        // Each row of Installed has its own Update.
+        let all = updates > if discover { 0 } else { 1 };
         let row = row
             .children(now.mark(mark, f32::from(t.text_title)))
             .child(
@@ -1381,7 +1357,7 @@ impl Bento {
                     .text_size(t.text_caption)
                     .text_color(ink(mark, t)),
             )
-            .when(now.on && updates > 0, |d| {
+            .when(now.on && all, |d| {
                 d.child(
                     action_button("bento-update-all", window, cx)
                         .text(if updates == 1 {
@@ -1390,17 +1366,30 @@ impl Bento {
                             "Update all"
                         })
                         .icon("update")
-                        .tone(Tone::Accent)
+                        .tone(if discover {
+                            Tone::Accent
+                        } else {
+                            Tone::Neutral
+                        })
                         .on_click(Self::command("bento-update", Vec::new())),
                 )
             })
             .when(now.on, |d| {
                 d.child(
-                    action_button("bento-reload", window, cx)
-                        .icon("refresh")
-                        .tone(Tone::Ghost)
-                        .disabled(loading)
-                        .on_click(|_, _, cx| Self::load(true, cx)),
+                    div()
+                        .id("bento-reload-tip")
+                        .tooltip(tip(if discover {
+                            "Read the registry again"
+                        } else {
+                            "Look for updates"
+                        }))
+                        .child(
+                            action_button("bento-reload", window, cx)
+                                .icon("refresh")
+                                .tone(Tone::Ghost)
+                                .disabled(loading)
+                                .on_click(|_, _, cx| Self::load(true, cx)),
+                        ),
                 )
             });
         div()
@@ -1483,9 +1472,11 @@ impl Bento {
             .flex()
             .flex_col()
             .gap(t.space_medium)
+            .p(t.space_large)
+            .rounded(t.radius_surface)
+            .bg(t.surface)
             .child(
                 t.text("Before you turn on Bento")
-                    .px(t.space_medium)
                     .text_size(t.text_title)
                     .font_weight(t.weight_title),
             )
@@ -1494,7 +1485,7 @@ impl Bento {
             .child(body_note("Someone approves each package before the registry lists it. That isn't a code review, so nobody has checked what a plugin's code does, and nobody has looked at what you install from a link. Install on a plugin from the registry installs it at once, and its page says what it runs and links to its code. Install one when you'd trust its author with any other program on your computer.", t))
             .child(note(format!("The switch at the top of this page turns Bento off again. That stops new installs and updates, and what you already installed stays until you remove it. In config.toml, the same switch is [bento] {key} = true."), t))
             .child(
-                div().flex().px(t.space_medium).child(
+                div().flex().child(
                     action_button("bento-consent", window, cx)
                         .text("I understand, turn on Bento")
                         .icon("check")
@@ -1509,11 +1500,10 @@ impl Bento {
 
     /// The way back to the list, with the page's focus.
     fn back(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        div().flex().pt(px(RING)).pl(px(RING)).child(
+        div().flex().pt(px(RING)).child(
             action_button("bento-back", window, cx)
                 .text("All packages")
                 .icon("arrow_back")
-                .tone(Tone::Ghost)
                 .on_click(cx.listener(|this, _, _, cx| this.leave(cx))),
         )
     }
@@ -1526,7 +1516,6 @@ impl Bento {
             .flex()
             .items_center()
             .gap(t.space_medium)
-            .px(t.space_medium)
             .child(tile(entry, PAGE_ICON, t))
             .child(
                 div()
@@ -1579,7 +1568,6 @@ impl Bento {
                     .flex()
                     .items_center()
                     .gap(t.space_small)
-                    .px(t.space_medium)
                     .children(now.mark(Mark::Busy, f32::from(t.text_title)))
                     .child(
                         t.text(format!("Reading {source}"))
@@ -1674,7 +1662,6 @@ impl Bento {
                 div()
                     .flex()
                     .gap(t.space_large)
-                    .px(t.space_medium)
                     .child(swatches(&plan["theme"]["dark"], t))
                     .child(swatches(&plan["theme"]["light"], t)),
             );
@@ -1794,7 +1781,7 @@ impl Bento {
                 ));
         }
         if let Some(bands) = bands(&entry["theme"], t.radius_field, t.radius_field) {
-            column = column.child(div().px(t.space_medium).child(bands.h(px(PICTURE_HEIGHT))));
+            column = column.child(div().child(bands.h(px(PICTURE_HEIGHT))));
         }
         column = column.children(group(
             "What it brings",
@@ -1807,7 +1794,6 @@ impl Bento {
                 action_button("bento-repository", window, cx)
                     .text("Open its repository")
                     .icon("open_in_new")
-                    .tone(Tone::Ghost)
                     .on_click(Self::command("bento-repository", vec![key]))
                     .into_any_element(),
             ],
@@ -2017,12 +2003,12 @@ impl Bento {
             .collect();
         let named = groups.len() > 1;
         for (label, of) in groups {
-            let mut rows = div().w_full().flex().flex_col().gap(t.space_small);
+            let mut rows = div().w_full().flex().flex_col().gap(t.space_medium);
             if named {
-                rows = rows.child(div().px(t.space_medium).child(section_label(label, cx)));
+                rows = rows.child(section_label(label, cx));
             }
             for pair in of.chunks(COLUMNS) {
-                let mut row = div().w_full().flex().gap(t.space_small);
+                let mut row = div().w_full().flex().gap(t.space_medium);
                 for entry in pair {
                     row = row.child(self.card(entry, now, window, cx));
                 }
@@ -2078,15 +2064,26 @@ impl Bento {
     }
 
     /// Discover's field and kinds.
-    fn filter(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn filter(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        // Each as wide as the longest, with air around it in any font.
+        let kind = KINDS
+            .iter()
+            .map(|(_, label)| label_width(label, t, window))
+            .fold(0., f32::max)
+            + f32::from(t.space_medium) * 2.;
         div()
             .w_full()
             .pt(px(RING))
-            .pr(px(RING))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(t.space_small)
-            .child(div().flex_1().min_w_0().child(self.search.clone()))
+            .gap(t.space_medium)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(SEARCH_WIDTH))
+                    .child(self.search.clone()),
+            )
             .child(
                 segmented(
                     "bento-kinds",
@@ -2096,7 +2093,7 @@ impl Bento {
                         .collect(),
                     self.kind.clone(),
                 )
-                .w(px(KINDS_WIDTH))
+                .w(px(kind * KINDS.len() as f32))
                 .h(t.control_height)
                 .flex_none()
                 .keyboard(true)
@@ -2120,7 +2117,7 @@ impl Bento {
         let catalog = now.catalog();
         let installed = items(&catalog["installed"]);
         let loading = yes(&now.bento()["loading"]);
-        let mut column = div().w_full().flex().flex_col().gap(px(2.)); // design: Bento.qml's Installed column spacing
+        let mut column = div().w_full().flex().flex_col().gap(t.space_small);
         if !now.on {
             column = column.child(
                 note("Bento is off: you can switch back to your own setup, change themes and remove what's installed, but not install, update or switch to a bento.", t)
@@ -2129,7 +2126,14 @@ impl Bento {
         }
         if installed.is_empty() && !loading {
             column = column
-                .child(note("Bento installed nothing yet.", t).pb(t.space_small))
+                .child(body_note("Nothing installed yet.", t).font_weight(t.weight_label))
+                .child(
+                    note(
+                        "Themes and plugins you install are listed here, to update or remove.",
+                        t,
+                    )
+                    .pb(t.space_medium),
+                )
                 .child(buttons(
                     vec![
                         action_button("bento-to-discover", window, cx)
@@ -2141,10 +2145,11 @@ impl Bento {
                     t,
                 ));
         }
-        for entry in installed_rows(catalog) {
-            column = column.child(self.installed_row(&entry, now, window, cx));
-        }
-        column
+        let rows: Vec<AnyElement> = installed_rows(catalog)
+            .iter()
+            .map(|entry| self.installed_row(entry, now, window, cx))
+            .collect();
+        column.when(!rows.is_empty(), |d| d.child(card(t).children(rows)))
     }
 
     fn installed_row(
@@ -2205,13 +2210,39 @@ impl Bento {
                         .into_any_element(),
                 );
             }
-            if on && set(&entry["update"]) {
-                trailing.push(
-                    action_button(id("row-act", &key), window, cx)
-                        .text(format!("Update to {}", js::show(entry.get("update"))))
-                        .on_click(Self::command("bento-update", vec![key.clone()]))
+            let update = |label: String, window: &mut Window, cx: &mut Context<Self>| {
+                action_button(id("row-act", &key), window, cx)
+                    .text(label)
+                    .icon("update")
+                    .on_click(Self::command("bento-update", vec![key.clone()]))
+            };
+            match store::release(entry) {
+                _ if !on => {}
+                Release::Old(newer) => trailing.push(
+                    update(format!("Update to {newer}"), window, cx)
+                        .tone(Tone::Accent)
                         .into_any_element(),
-                );
+                ),
+                Release::Ask => trailing.push(
+                    update("Look for an update".into(), window, cx)
+                        .tone(Tone::Ghost)
+                        .into_any_element(),
+                ),
+                Release::Newest => trailing.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.space_tiny)
+                        .pr(t.space_small)
+                        .children(now.mark(Mark::Good, f32::from(t.text_body)))
+                        .child(
+                            t.text("Up to date")
+                                .text_size(t.text_caption)
+                                .text_color(t.muted),
+                        )
+                        .into_any_element(),
+                ),
+                Release::Unknown => {}
             }
             if let Some(section) = store::section_of(&now.settings, &key)
                 .filter(|_| kind == "plugin")
@@ -2325,7 +2356,7 @@ impl Bento {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let parts = &bento["parts"];
         let theme = self.share_kind == "theme";
         let picked: Vec<String> = share_keys(parts)
@@ -2365,8 +2396,8 @@ impl Bento {
             .w_full()
             .flex()
             .flex_col()
-            .gap(t.space_small)
-            .child(div().flex().px(t.space_medium).child(kinds))
+            .gap(t.space_medium)
+            .child(div().flex().child(kinds))
             .child(note(
                 if theme {
                     "Your colors, in their dark and light versions, and the fonts, shape and motion you set, as a theme others install with `mochi bento add`. Nothing else from your setup goes in."
@@ -2382,7 +2413,7 @@ impl Bento {
             ));
         }
         if !theme {
-            let mut list = div().w_full().flex().flex_col().gap(px(2.)); // design: Bento.qml's parts spacing
+            let mut list = card(&t);
             let part = |key: String, icon: SharedString, title: String, subtitle: String| {
                 let on = !self.off.contains(&key);
                 let this = this.clone();
@@ -2483,7 +2514,7 @@ impl Bento {
             picked.clone()
         };
         let ready = !sharing && !folder_text.trim().is_empty() && (theme || !picked.is_empty());
-        column = column
+        let place = card(&t)
             .child(
                 list_row("bento-folder")
                     .w_full()
@@ -2491,7 +2522,7 @@ impl Bento {
                     .leading_size(ROW_LEADING)
                     .icon("folder")
                     .title("Where to write it")
-                    .subtitle("A new directory; its name becomes the id people install it by")
+                    .subtitle("A new directory. Its name is the id people install.")
                     .trailing(div().w(px(FIELD_WIDTH)).child(self.folder.clone())),
             )
             .child(
@@ -2501,28 +2532,28 @@ impl Bento {
                     .leading_size(ROW_LEADING)
                     .icon("badge")
                     .title("Its name")
-                    .subtitle("What people see in lists; the directory's name without one")
+                    .subtitle("Shown in lists. Empty uses the directory's name.")
                     .trailing(div().w(px(FIELD_WIDTH)).child(self.title.clone())),
-            )
-            .child(
-                div().flex().px(t.space_medium).child(
-                    action_button("bento-make", window, cx)
-                        .text(if sharing {
-                            "Writing\u{2026}"
-                        } else if theme {
-                            "Make the theme"
-                        } else {
-                            "Make the bento"
-                        })
-                        .icon("ios_share")
-                        .tone(Tone::Accent)
-                        .disabled(!ready)
-                        .on_click(Self::command(
-                            "bento-share",
-                            share_args(&folder_text, &what, &name_text),
-                        )),
-                ),
             );
+        column = column.child(place).child(
+            div().flex().child(
+                action_button("bento-make", window, cx)
+                    .text(if sharing {
+                        "Writing\u{2026}"
+                    } else if theme {
+                        "Make the theme"
+                    } else {
+                        "Make the bento"
+                    })
+                    .icon("ios_share")
+                    .tone(Tone::Accent)
+                    .disabled(!ready)
+                    .on_click(Self::command(
+                        "bento-share",
+                        share_args(&folder_text, &what, &name_text),
+                    )),
+            ),
+        );
         let shared = &bento["shared"];
         if set(&shared["error"]) {
             column = column.child(fact(
@@ -2578,23 +2609,32 @@ impl Render for Bento {
         let reading =
             yes(&bento["loading"]) || (set(&bento["planning"]) && bento["plan"].is_null());
         let degrees = spinner_degrees(&mut self.ticker, !share && (running || reading), cx);
-        if running && self.clock.is_none() {
-            // The spinner's ticker stops under reduced motion; the seconds
-            // still count.
-            self.clock = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
+        // The spinner's ticker stops under reduced motion; the seconds of a
+        // job still count, and the minutes since the registry was read.
+        let every = match self.page.as_str() {
+            _ if running => Some(1),
+            "bento-installed" => Some(30),
+            _ => None,
+        };
+        if self.clock.as_ref().map(|(every, _)| *every) != every {
+            self.clock = every.map(|seconds| {
+                let pause = Duration::from_secs(seconds);
+                let ticks = cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(pause).await;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
                     }
-                }
-            }));
-        } else if !running {
-            self.clock = None;
+                });
+                (seconds, ticks)
+            });
+        }
+        if !running {
             self.building = None;
         }
         let now = Now {
-            t: cx.theme().clone(),
+            t: cx.theme().legible(),
             on,
             degrees,
             seconds: (now_ms() / 1000.) as u64,
@@ -2611,8 +2651,17 @@ impl Render for Bento {
             return root.child(self.share(now.bento(), &now.settings, window, cx));
         }
         if self.page == "bento-installed" {
-            let status = self.status(&now, window, cx);
-            return root.child(status).child(self.installed(&now, window, cx));
+            let bento = now.bento();
+            let failed = on && set(&now.catalog()["error"]);
+            // Nothing to count, and nothing going on.
+            let quiet = items(&now.catalog()["installed"]).is_empty()
+                && store::job_now(now.jobs()).is_none()
+                && !yes(&bento["loading"])
+                && !failed;
+            let status = (!quiet).then(|| self.status(&now, window, cx));
+            return root
+                .children(status)
+                .child(self.installed(&now, window, cx));
         }
         if !on {
             return root.child(self.consent(&now.t, window, cx));
@@ -2628,7 +2677,7 @@ impl Render for Bento {
         };
         self.land(shows, window, cx);
         if shows.is_empty() {
-            let filter = self.filter(&now.t, cx);
+            let filter = self.filter(&now.t, window, cx);
             let status = self.status(&now, window, cx);
             return root
                 .child(filter)

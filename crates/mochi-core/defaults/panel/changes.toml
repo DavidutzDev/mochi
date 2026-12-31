@@ -1,0 +1,3 @@
+title = "Your changes"
+summary = "What you changed here counts over config.toml and theme.toml. It's kept in changes.toml, next to them."
+find = "undo reset export nix toml copy"

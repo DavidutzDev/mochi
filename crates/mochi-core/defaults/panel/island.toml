@@ -1,0 +1,36 @@
+title = "Island"
+summary = "Which monitor it opens on, and when it closes."
+find = "monitor screen output click outside"
+
+[[group]]
+title = "With several monitors"
+
+[[group.option]]
+key = "panels"
+title = "Open panels on"
+help = "The launcher, the control center and other views you open yourself."
+find = "monitor screen primary focused"
+[group.option.choices]
+focus = { title = "The active monitor", help = "The one with the keyboard." }
+pointer = { title = "The one under the mouse", help = "On Hyprland. Elsewhere, the active one." }
+all = { title = "Every monitor", help = "" }
+
+[[group.option]]
+key = "notices"
+title = "Show notices on"
+help = "Notifications, the volume, and what else shows by itself."
+find = "monitor screen primary popup"
+[group.option.choices]
+focus = { title = "The active monitor", help = "The one with the keyboard." }
+pointer = { title = "The one under the mouse", help = "On Hyprland. Elsewhere, the active one." }
+all = { title = "Every monitor", help = "" }
+
+[[group]]
+title = "Closing"
+
+[[group.option]]
+key = "click_outside"
+title = "A click outside closes"
+[group.option.choices]
+all = { title = "Whatever it shows", help = "Except the clock and quick notices, like the volume." }
+expanded = { title = "Only what you opened", help = "Notifications and other notices stay." }

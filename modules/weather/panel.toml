@@ -1,0 +1,61 @@
+title = "Weather"
+summary = "The forecast, from Open-Meteo. Nothing is sent until you pick a place."
+find = "forecast temperature rain city location celsius fahrenheit"
+
+[[group]]
+title = "Forecast"
+
+[[group.option]]
+key = "place"
+title = "Your city"
+help = "Type its name and pick it from the list."
+find = "location town place where"
+empty = "Not set"
+
+[[group.option]]
+key = "units"
+title = "Units"
+find = "celsius fahrenheit metric imperial"
+[group.option.choices]
+metric = { title = "°C and km/h", help = "" }
+imperial = { title = "°F and mph", help = "" }
+
+[[group.option]]
+key = "prompt"
+title = "Remind me to pick a city"
+help = "On the weather cards, as long as there is none."
+
+[[group]]
+title = "Exact position"
+help = "Used instead of looking the city up."
+advanced = true
+
+[[group.option]]
+key = "latitude"
+title = "Latitude"
+help = "Negative in the south."
+empty = "From the city"
+unit = "°"
+control = "number"
+
+[[group.option]]
+key = "longitude"
+title = "Longitude"
+help = "Negative in the west."
+empty = "From the city"
+unit = "°"
+control = "number"
+
+[[group]]
+title = "Refreshing"
+advanced = true
+
+[[group.option]]
+key = "refresh_minutes"
+title = "Get the forecast every"
+find = "update"
+
+[[group.option]]
+key = "stale_minutes"
+title = "Say how old it is after"
+help = "Like when you were offline. At least twice the time above."

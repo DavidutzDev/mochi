@@ -1,0 +1,57 @@
+title = "Text"
+summary = "The fonts Mochi writes in, and how big."
+find = "font typeface size"
+
+[[group]]
+title = "Fonts"
+
+[[group.option]]
+key = "family"
+title = "Font"
+empty = "Mochi's own"
+help = "For everything but the clocks. Mochi's own is Inter."
+find = "typeface"
+
+[[group.option]]
+key = "display_family"
+title = "Clock font"
+empty = "Same as the rest"
+help = "For the big numbers, like the time."
+find = "typeface"
+
+[[group]]
+title = "Sizes"
+
+[[group.option]]
+key = "body"
+title = "Normal text"
+help = "Rows, buttons and messages."
+find = "font size bigger smaller zoom scale"
+unit = "px"
+
+[[group.option]]
+key = "caption"
+title = "Small text"
+help = "Descriptions and labels."
+find = "font size bigger smaller"
+unit = "px"
+
+[[group.option]]
+key = "title"
+title = "Titles"
+help = "Cards, tracks and sections."
+find = "font size"
+unit = "px"
+
+[[group.option]]
+key = "headline"
+title = "Page titles"
+find = "font size"
+unit = "px"
+
+[[group.option]]
+key = "display"
+title = "Big numbers"
+help = "Like the clock in the control center."
+find = "font size time"
+unit = "px"

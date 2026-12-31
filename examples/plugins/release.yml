@@ -106,7 +106,7 @@ jobs:
         run: |
           # The plugin as it should be installed, in one directory.
           mkdir -p "pack/$ID"
-          for path in mochi-plugin.toml settings.toml README.md LICENSE "$VIEWS" "$EXEC"; do
+          for path in mochi-plugin.toml settings.toml panel.toml README.md LICENSE "$VIEWS" "$EXEC"; do
             if [ -n "$path" ] && [ -e "$path" ]; then
               cp -r --parents "$path" "pack/$ID/"
             fi

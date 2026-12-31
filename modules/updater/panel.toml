@@ -1,0 +1,32 @@
+title = "Updates"
+summary = "New releases of Mochi, and what changed in them."
+find = "upgrade version release changelog"
+
+[[group]]
+title = "Looking for updates"
+
+[[group.option]]
+key = "check"
+title = "Look for new releases"
+help = "On GitHub. Nothing about you is sent."
+
+[[group.option]]
+key = "interval_hours"
+title = "Look every"
+when = { check = true }
+
+[[group]]
+title = "Installing them"
+advanced = true
+
+[[group.option]]
+key = "command"
+title = "Your own update command"
+help = "Runs instead of the one for how you installed Mochi."
+empty = "Automatic"
+
+[[group.option]]
+key = "terminal"
+title = "Terminal it runs in"
+empty = "Automatic"
+choices = { kitty = "kitty", foot = "foot", alacritty = "Alacritty", ghostty = "Ghostty", wezterm = "WezTerm", konsole = "Konsole", gnome-terminal = "GNOME Terminal", xterm = "XTerm" }

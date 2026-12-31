@@ -1,0 +1,54 @@
+title = "Passwords"
+summary = "What asks for your password on the island, and how long it stays remembered."
+find = "auth sudo ssh keyring polkit admin remember"
+
+[[group]]
+title = "Ask on the island"
+help = "Instead of a separate window."
+
+[[group.option]]
+key = "polkit"
+title = "Administrator password"
+help = "For apps that change the system. Turn off other agents first, like hyprpolkitagent."
+
+[[group.option]]
+key = "keyring"
+title = "Keyring password"
+help = "Where apps keep your saved passwords, and your SSH keys."
+
+[[group]]
+title = "Forget after"
+
+[[group.option]]
+key = "remember_sudo"
+title = "sudo in a terminal"
+[group.option.choices]
+until-locked = { title = "The screen locks", help = "" }
+own-timeout = { title = "sudo's own time", help = "Usually 5 minutes, even if the screen locks." }
+
+[[group.option]]
+key = "remember_polkit"
+title = "Administrator password"
+[group.option.choices]
+until-locked = { title = "The screen locks", help = "" }
+own-timeout = { title = "5 minutes", help = "Even if the screen locks." }
+
+[[group.option]]
+key = "remember_ssh_keys"
+title = "SSH keys"
+[group.option.choices]
+until-locked = { title = "The screen locks", help = "" }
+1h = { title = "1 hour", help = "Even if the screen locks." }
+4h = { title = "4 hours", help = "Even if the screen locks." }
+8h = { title = "8 hours", help = "Even if the screen locks." }
+until-logout = { title = "You log out", help = "" }
+
+[[group.option]]
+key = "remember_keyring"
+title = "Keyring"
+[group.option.choices]
+until-locked = { title = "The screen locks", help = "" }
+1h = { title = "1 hour", help = "Even if the screen locks." }
+4h = { title = "4 hours", help = "Even if the screen locks." }
+8h = { title = "8 hours", help = "Even if the screen locks." }
+until-logout = { title = "You log out", help = "" }

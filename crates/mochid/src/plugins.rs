@@ -91,6 +91,8 @@ pub struct PluginModule {
     defaults: Option<mochi_core::toml::Table>,
     /// Its `settings.toml`, for the settings panel's descriptions.
     example: String,
+    /// Its `panel.toml`: how its settings page reads.
+    page: mochi_core::options::Page,
 }
 
 impl PluginModule {
@@ -133,18 +135,34 @@ impl PluginModule {
                 }
             }
         }
+        let page = std::fs::read_to_string(dir.join("panel.toml"))
+            .ok()
+            .and_then(|text| {
+                mochi_core::options::Page::parse(&text)
+                    .inspect_err(|error| {
+                        tracing::warn!(plugin = id, "ignoring its panel.toml: {error}");
+                    })
+                    .ok()
+            })
+            .unwrap_or_default();
         Self {
             id,
             dir,
             manifest,
             defaults,
             example,
+            page,
         }
     }
 
     /// Its `settings.toml`, empty without one.
     pub fn example(&self) -> &str {
         &self.example
+    }
+
+    /// Its `panel.toml`, blank without one.
+    pub fn page(&self) -> &mochi_core::options::Page {
+        &self.page
     }
 
     pub fn views_dir(&self) -> PathBuf {
@@ -1065,7 +1083,10 @@ mod tests {
             (refresh.kind, refresh.min, refresh.max),
             (Kind::Int, Some(5.0), Some(120.0))
         );
-        assert_eq!(refresh.title, "Refresh (min)");
+        assert_eq!(
+            (refresh.title.as_str(), refresh.unit.as_deref()),
+            ("Refresh", Some("min"))
+        );
         assert!(
             refresh.description.starts_with("How often"),
             "{}",

@@ -35,6 +35,10 @@ impl Module for Notes {
         include_str!("../settings.toml")
     }
 
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
+    }
+
     fn contributions(&self) -> Vec<ContributionSpec> {
         let mut offers = vec![
             ContributionSpec::new("widgets", "widget", "todo", "Todo", "To-do")

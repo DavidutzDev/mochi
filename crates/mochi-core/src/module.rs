@@ -48,6 +48,13 @@ pub trait Module: Send + 'static {
         ""
     }
 
+    /// How its page in the settings panel reads, as a
+    /// [`Page`](crate::options::Page): usually
+    /// `include_str!("../panel.toml")`. Every option should be in it.
+    fn settings_page(&self) -> &'static str {
+        ""
+    }
+
     /// Checks its `[module.<id>]` table the way `run` will read it, so a typo
     /// fails at startup or reload with the file and the key, not later.
     /// Usually `settings::<Settings>(table).map(drop)`.

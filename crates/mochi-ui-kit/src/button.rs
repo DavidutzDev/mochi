@@ -175,10 +175,10 @@ impl RenderOnce for Button {
             window,
             cx,
         );
-        let ink = if self.tone == Tone::Accent {
-            t.on_accent
-        } else {
-            t.foreground
+        let ink = match self.tone {
+            Tone::Accent => t.on_accent,
+            Tone::Danger => crate::contrast::ink_on(t.danger, t.foreground, t.background),
+            Tone::Neutral | Tone::Ghost => t.foreground,
         };
         let focused = match &self.focus {
             Some(focus) => look::keyboard_focused(&self.id, focus, window, cx),

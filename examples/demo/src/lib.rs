@@ -57,6 +57,12 @@ impl Module for Demo {
         Assets::Names(VIEWS)
     }
 
+    fn settings_page(&self) -> &'static str {
+        "title = \"Demo\"\n\
+         summary = \"Sample views, for people who work on Mochi.\"\n\
+         note = \"Nothing to set.\"\n"
+    }
+
     fn actions(&self) -> Vec<ActionSpec> {
         let view = || ArgSpec::choice("view", "Which view to show", SHOWN);
         let text = || {

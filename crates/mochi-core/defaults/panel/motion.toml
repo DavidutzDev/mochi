@@ -1,0 +1,86 @@
+title = "Animations"
+summary = "How things move, and how fast."
+find = "motion speed bounce spring waves scrolling accessibility"
+
+[[group]]
+title = "Animations"
+
+[[group.option]]
+key = "reduced"
+title = "Turn animations off"
+help = "Views change at once, without moving or fading."
+find = "reduce motion"
+
+[[group.option]]
+key = "speed"
+title = "Speed"
+help = "2× is twice as fast."
+find = "faster slower animation"
+unit = "×"
+when = { reduced = false }
+
+[[group.option]]
+key = "waves"
+title = "Wavy lines and rings"
+help = "Progress lines wave while something goes on, like a track playing."
+
+[[group]]
+title = "Scrolling"
+
+[[group.option]]
+key = "smooth_scroll"
+title = "Smooth scrolling"
+help = "Lists glide instead of jumping."
+
+[[group.option]]
+key = "scroll_step"
+title = "Distance per wheel step"
+unit = "px"
+
+[[group]]
+title = "How the island changes size"
+advanced = true
+
+[[group.option]]
+key = "spring"
+title = "Stiffness"
+help = "Higher takes the new size sooner."
+when = { reduced = false }
+
+[[group.option]]
+key = "damping"
+title = "Damping"
+help = "Lower bounces more."
+when = { reduced = false }
+
+[[group]]
+title = "Durations"
+help = "At normal speed."
+advanced = true
+
+[[group.option]]
+key = "fast_ms"
+title = "Color changes"
+help = "Like a button under the pointer."
+when = { reduced = false }
+
+[[group.option]]
+key = "move_ms"
+title = "Things moving in a view"
+when = { reduced = false }
+
+[[group.option]]
+key = "fade_out_ms"
+title = "The old view fading out"
+when = { reduced = false }
+
+[[group.option]]
+key = "fade_delay_ms"
+title = "Wait before the new view"
+help = "So the island changes shape first."
+when = { reduced = false }
+
+[[group.option]]
+key = "fade_in_ms"
+title = "The new view fading in"
+when = { reduced = false }

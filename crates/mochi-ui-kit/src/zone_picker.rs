@@ -19,6 +19,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 
+use crate::contrast::readable;
 use crate::small::look::{self, Look, Turn, symbol};
 use crate::small::section_label;
 use crate::text_field::{TextEvent, TextField};
@@ -352,7 +353,7 @@ impl ZonePicker {
                         d.child(
                             div()
                                 .text_size(px(t.text_caption))
-                                .text_color(t.muted)
+                                .text_color(readable(t.muted, t.raised, t.foreground))
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -372,7 +373,7 @@ impl ZonePicker {
             None => "Reading the system's time zones\u{2026}".to_owned(),
             Some(zones) if zones.is_empty() => "This system lists no time zones: its zone database (tzdata) is missing. A zone's name, like Europe/Paris, can still be typed in the settings.".to_owned(),
             Some(_) => format!(
-                "No time zone matches \u{201c}{}\u{201d}. Try a city, a country or an offset like UTC+9.",
+                "No time zone matches \"{}\". Try a city, a country or an offset like UTC+9.",
                 self.query.trim()
             ),
         }
@@ -418,7 +419,7 @@ impl Render for ZonePicker {
                         .font_family(t.font_family.clone())
                         .line_height(gpui::relative(look::LINE_HEIGHT))
                         .text_size(px(t.text_body))
-                        .text_color(t.muted)
+                        .text_color(readable(t.muted, t.raised, t.foreground))
                         .child(self.empty_text()),
                 )
             })

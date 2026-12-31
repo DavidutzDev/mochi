@@ -1,0 +1,14 @@
+title = "Microphone and camera"
+summary = "An icon next to the island while an app uses them. Click the microphone to mute it."
+find = "privacy webcam recording indicator"
+
+[[group]]
+title = "Show an icon for"
+
+[[group.option]]
+key = "microphone"
+title = "Microphone"
+
+[[group.option]]
+key = "camera"
+title = "Camera"

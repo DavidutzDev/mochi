@@ -16,6 +16,7 @@ pub mod view;
 
 // Drawn controls (W0-C).
 pub mod clock_time;
+pub mod contrast;
 pub mod edge_light;
 pub mod gradient;
 pub mod icons;

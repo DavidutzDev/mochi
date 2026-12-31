@@ -68,6 +68,10 @@ impl Module for Emoji {
         include_str!("../settings.toml")
     }
 
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
+    }
+
     fn needs(&self, _settings: &mochi_core::toml::Table) -> Vec<mochi_core::Need> {
         vec![mochi_core::Need::new(
             "wl-copy",

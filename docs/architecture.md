@@ -17,7 +17,7 @@ For working on Mochi itself. The book's [How it works](book/src/how-it-works.md)
 | `crates/mochi-ui-kit` | The kit every view is built on: the theme, the daemon client, the view registry, the controls and the declarative views. |
 | `crates/mochi-ui-capture` | Screen copies for the views that show the screen. |
 | `crates/mochi-lock` | The lock screen's own process: the session lock, PAM, and the private display `mochi-ui --lock-face` draws on. |
-| `modules/<id>` | One crate per builtin module: `src/`, `ui/` with its views (crate `mochi-view-<id>`), and `settings.toml`, the commented example that also feeds the settings panel and the docs. |
+| `modules/<id>` | One crate per builtin module: `src/`, `ui/` with its views (crate `mochi-view-<id>`), `settings.toml`, the commented example that also feeds the settings panel and the docs, and `panel.toml`, what the panel calls its options. |
 
 ## The daemon loop
 
@@ -47,7 +47,7 @@ Modules offer each other views with `ContributionSpec::new(target, kind, id, vie
 
 ## Configuration and the settings panel
 
-`config.toml` and `theme.toml` are read as tables. `crates/mochid/src/settings.rs`, the `Store`, lays the panel's changes from `changes.toml` over them, and what's being tried over those, then checks the result as the daemon would run it. A refused change never applies. The panel's pages come from each module's settings schema (`schemars`) and the comments of its `settings.toml`, so a setting needs no UI code.
+`config.toml` and `theme.toml` are read as tables. `crates/mochid/src/settings.rs`, the `Store`, lays the panel's changes from `changes.toml` over them, and what's being tried over those, then checks the result as the daemon would run it. A refused change never applies. The panel's pages come from each module's settings schema (`schemars`), which gives each option its kind and default, and its `panel.toml`, which gives it a name, a group and the everyday words the search finds it by, so a setting needs no UI code. The shell's own pages have theirs in `crates/mochi-core/defaults/panel/`. An option a `panel.toml` leaves out shows by its key, with the comment from `settings.toml`; the test `every_option_has_its_words` fails for a builtin module that leaves one out. `categories` in `settings.rs` puts the pages in the sidebar's places, and each plugin in its own under the Plugins heading.
 
 Renamed module ids keep working through `mochi_protocol::RENAMED_MODULES`: the config is migrated when read, and commands and plugin manifests resolve the old id.
 

@@ -315,6 +315,10 @@ fn ended(job: &Job, catalog: &Value) -> News {
             "Bento's updates are in".to_owned(),
             "Everything it installed is at its newest release.".to_owned(),
         ),
+        ("update", None) if job.done.is_empty() => (
+            format!("{name} has nothing newer"),
+            "It was at its newest release already.".to_owned(),
+        ),
         ("update", None) => (
             format!("{name} is updated"),
             "It runs its new release now.".to_owned(),
@@ -606,6 +610,20 @@ mod tests {
         assert_eq!(
             end("add", "chrono", "", Err("no network\nmore".into())),
             ("Clock didn't install".into(), "no network".into())
+        );
+        assert_eq!(
+            end(
+                "update",
+                "chrono",
+                r#"{"done":{"kind":"plugin","id":"chrono","name":"Clock"}}"#,
+                Ok(())
+            )
+            .0,
+            "Clock is updated"
+        );
+        assert_eq!(
+            end("update", "chrono", "", Ok(())).0,
+            "Clock has nothing newer"
         );
         assert_eq!(end("remove", "chrono", "", Ok(())).0, "State");
     }

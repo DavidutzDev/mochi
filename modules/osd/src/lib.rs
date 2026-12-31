@@ -103,6 +103,10 @@ impl Module for Osd {
         include_str!("../settings.toml")
     }
 
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
+    }
+
     fn settings_schema(&self) -> Option<serde_json::Value> {
         Some(mochi_core::options::schema_of::<Settings>())
     }

@@ -16,11 +16,17 @@ use gpui::{
 use mochi_ui_kit::text_field::{TextAlign, TextEvent, TextField};
 use mochi_ui_kit::{ActiveTheme as _, Registry};
 
-/// What an [`Entry`] tells its owner: QML's `accepted` and `edited`.
+/// What an [`Entry`] tells its owner: QML's `accepted` and `edited`, and
+/// the keys that aren't its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum EntryEvent {
     Accepted(String),
     Edited(String),
+    /// Enter or Escape: whoever had the keyboard before may take it back.
+    Done,
+    /// The arrows, in a `live` field: they move in the list under it.
+    Up,
+    Down,
 }
 
 pub(crate) struct Entry {
@@ -58,13 +64,17 @@ impl Entry {
                         cx.emit(EntryEvent::Accepted(text));
                     } else {
                         this.commit(cx);
+                        cx.emit(EntryEvent::Done);
                     }
                 }
                 TextEvent::Escape => {
                     let text = this.text.clone();
                     field.update(cx, |field, cx| field.set_text(text, cx));
                     window.blur(cx);
+                    cx.emit(EntryEvent::Done);
                 }
+                TextEvent::Up if this.live => cx.emit(EntryEvent::Up),
+                TextEvent::Down if this.live => cx.emit(EntryEvent::Down),
                 TextEvent::Up | TextEvent::Down => {}
             }
             cx.notify();
@@ -94,11 +104,9 @@ impl Entry {
         cx: &mut Context<Self>,
     ) {
         let text = text.into();
-        if text == self.text {
-            return;
-        }
-        self.text = text.clone();
-        if !self.editing(window, cx) {
+        self.text.clone_from(&text);
+        // What was typed may read otherwise now, like "8" as "8 s".
+        if !self.editing(window, cx) && self.field.read(cx).text() != text {
             self.field.update(cx, |field, cx| field.set_text(text, cx));
         }
     }
@@ -117,9 +125,16 @@ impl Entry {
         self.live = live;
     }
 
+    /// A click in it selects its text, for a value one replaces.
+    pub(crate) fn set_selects_on_click(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.field
+            .update(cx, |field, _| field.set_selects_on_click(on));
+    }
+
     /// QML's `horizontalAlignment`.
     pub(crate) fn set_align(&mut self, align: TextAlign, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.set_align(align, cx));
+        self.field
+            .update(cx, |field, cx| field.set_align(align, cx));
     }
 
     /// QML's `mono`: monospace, for colors and paths.
@@ -144,10 +159,19 @@ impl Entry {
         self.field.update(cx, |field, cx| field.set_text("", cx));
     }
 
+    /// Gives it the keyboard, with everything in it selected.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(cx);
+        });
+    }
+
     /// Says `accepted` when what's typed differs from `text`.
     pub(crate) fn commit(&mut self, cx: &mut Context<Self>) {
         let typed = self.field.read(cx).text().to_owned();
         if typed != self.text {
+            self.text.clone_from(&typed);
             cx.emit(EntryEvent::Accepted(typed));
         }
     }

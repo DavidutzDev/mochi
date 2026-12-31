@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::button::OnClick;
+use crate::contrast::readable;
 use crate::small::look::{self, Look, Turn, child_id, hovered, symbol, track_hover, tween};
 
 /// A row in a list: something at the start (an icon, an image, or any
@@ -222,7 +223,8 @@ impl RenderOnce for ListRow {
                 d.child(
                     div()
                         .text_size(px(t.text_caption))
-                        .text_color(t.muted)
+                        // On a card, a theme's `muted` can be hard to read.
+                        .text_color(readable(t.muted, t.surface, t.foreground))
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()

@@ -1,0 +1,15 @@
+title = "Bluetooth"
+summary = "Your headphones, mice and other devices, in the control center."
+find = "pair headphones devices wireless"
+
+[[group]]
+title = "Devices"
+
+[[group.option]]
+key = "notices"
+title = "Say when a device connects"
+help = "Or disconnects."
+
+[[group.option]]
+key = "scan_seconds"
+title = "Look for new devices for"

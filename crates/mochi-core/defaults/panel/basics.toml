@@ -1,0 +1,84 @@
+title = "Basics"
+summary = "What most people change first."
+find = "start common simple"
+
+[[group]]
+title = "Look"
+more = "themes"
+
+[[group.option]]
+key = "theme.preset"
+title = "Theme"
+control = "themes"
+choices = { wallpaper = { title = "Wallpaper", help = "Colors made from your wallpaper." } }
+
+[[group.option]]
+key = "theme.appearance"
+title = "Light or dark"
+[group.option.choices]
+dark = { title = "Dark", help = "" }
+light = { title = "Light", help = "" }
+auto = { title = "System", help = "Light or dark, as the rest of your system." }
+
+[[group.option]]
+key = "theme.colors.accent"
+title = "Accent color"
+help = "What is active or important."
+
+[[group.option]]
+key = "theme.text.family"
+title = "Font"
+empty = "Mochi's own"
+
+[[group]]
+title = "Island"
+more = "layout"
+
+[[group.option]]
+key = "theme.layout.mode"
+title = "Shape"
+control = "pictures"
+[group.option.choices]
+island = { title = "Island", help = "Floats apart from the edge, rounded all around." }
+notch = { title = "Notch", help = "Attached to the edge, with corners that curve into it." }
+bar = { title = "Bar", help = "A strip along the whole edge. The island grows out of it." }
+
+[[group.option]]
+key = "theme.layout.anchor"
+title = "Screen edge"
+choices = { top = "Top", bottom = "Bottom" }
+
+[[group.option]]
+key = "config.module.idle.format"
+title = "Clock"
+help = "How the island shows the time."
+
+[[group]]
+title = "Notifications"
+more = "notifications"
+
+[[group.option]]
+key = "config.module.notifications.timeout_ms"
+title = "Stay on screen for"
+help = "Unless the app asks for another time."
+
+[[group.option]]
+key = "config.module.notifications.sounds"
+title = "Play sounds"
+
+[[group]]
+title = "Weather"
+more = "weather"
+
+[[group.option]]
+key = "config.module.weather.place"
+title = "Your city"
+help = "Type its name and pick it from the list."
+empty = "Not set"
+
+[[group.option]]
+key = "config.module.weather.units"
+title = "Units"
+[group.option.choices]
+metric = { title = "°C and km/h", help = "" }
+imperial = { title = "°F and mph", help = "" }

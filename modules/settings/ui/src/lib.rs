@@ -10,6 +10,7 @@ mod bubbles;
 mod color_popover;
 mod editor;
 mod entry;
+mod keys;
 mod option;
 mod panel;
 mod skeleton;

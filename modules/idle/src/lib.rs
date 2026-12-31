@@ -37,10 +37,10 @@ struct Settings {
     #[schemars(extend("x-suggest" = [{"value": "HH:mm", "label": "24-hour, like 14:05"}, {"value": "h:mm AP", "label": "12-hour, like 2:05 PM"}, {"value": "HH:mm:ss", "label": "24-hour with seconds, like 14:05:09"}, {"value": "h:mm:ss AP", "label": "12-hour with seconds, like 2:05:09 PM"}]))]
     format: String,
     /// What a click runs: a module, its action, then the arguments.
-    #[schemars(extend("x-source" = "command"))]
+    #[schemars(extend("x-source" = "command", "x-suggest" = [{"value": ["control-center", "toggle"], "label": "Opens the control center"}, {"value": ["launcher", "toggle"], "label": "Opens the launcher"}, {"value": ["clock", "toggle"], "label": "Opens the clock panel"}, {"value": ["notifications", "history"], "label": "Shows missed notifications"}, {"value": ["workspaces", "show"], "label": "Shows your workspaces"}]))]
     click: Vec<String>,
     /// What resting the pointer on it runs, the same way.
-    #[schemars(extend("x-source" = "command"))]
+    #[schemars(extend("x-source" = "command", "x-suggest" = [{"value": ["control-center", "toggle"], "label": "Opens the control center"}, {"value": ["launcher", "toggle"], "label": "Opens the launcher"}, {"value": ["clock", "toggle"], "label": "Opens the clock panel"}, {"value": ["notifications", "history"], "label": "Shows missed notifications"}, {"value": ["workspaces", "show"], "label": "Shows your workspaces"}]))]
     hover: Vec<String>,
     /// How long the pointer rests before `hover` runs, so passing over it
     /// or clicking it doesn't.
@@ -73,6 +73,10 @@ impl Module for Idle {
 
     fn settings_example(&self) -> &'static str {
         include_str!("../settings.toml")
+    }
+
+    fn settings_page(&self) -> &'static str {
+        include_str!("../panel.toml")
     }
 
     fn settings_schema(&self) -> Option<serde_json::Value> {

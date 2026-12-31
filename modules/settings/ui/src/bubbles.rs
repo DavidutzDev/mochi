@@ -25,10 +25,10 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext as _, Bounds, Context, Div, DragMoveEvent,
-    ElementId, FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    anchored, canvas, deferred, div, px,
+    Anchor, AnyElement, App, AppContext as _, Bounds, Context, Div, DragMoveEvent, ElementId,
+    FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
+    Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, anchored,
+    canvas, deferred, div, px,
 };
 use mochi_ui_kit::button::{Tone, icon_button};
 use mochi_ui_kit::list_row::list_row;
@@ -454,23 +454,6 @@ impl Render for Ghost {
     }
 }
 
-/// The chip's name under the pointer, like `BubbleTip`.
-struct Tip {
-    text: SharedString,
-}
-
-impl Render for Tip {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme();
-        t.text(self.text.clone())
-            .px(t.space_small)
-            .py(t.space_tiny)
-            .rounded(t.radius_control)
-            .bg(t.raised)
-            .text_size(t.text_caption)
-    }
-}
-
 pub(crate) struct Bubbles {
     /// The chip whose options show.
     selected: String,
@@ -606,7 +589,7 @@ impl Bubbles {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let focus = self.focus_of(&chip.id, cx);
         let focused = focus.is_focused(window);
         let dragged = cx.has_active_drag() && self.dragging.as_deref() == Some(chip.id.as_str());
@@ -692,10 +675,7 @@ impl Bubbles {
                 .size_full(),
             )
             .when(!cx.has_active_drag(), |d| {
-                d.tooltip(move |_, cx| -> AnyView {
-                    let text = title.clone();
-                    cx.new(|_| Tip { text }).into()
-                })
+                d.tooltip(crate::keys::tip(title))
             })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 window.focus(&press_focus, cx);
@@ -741,7 +721,7 @@ impl Bubbles {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let area = AREAS[index];
         let hosts_island = area_key(t.island_area) == area;
         // The island sits at the screen's edge in the side areas and next
@@ -793,7 +773,7 @@ impl Bubbles {
 
     /// The tray: what's hidden, to drag back.
     fn tray(&mut self, chips: &[Chip], window: &Window, cx: &mut Context<Self>) -> Div {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let dropping = cx.has_active_drag() && self.over == Some(Over::Tray);
         let hidden: Vec<&Chip> = chips.iter().filter(|chip| !chip.shown).collect();
         let layout = self.layout.clone();
@@ -851,7 +831,7 @@ impl Bubbles {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let id = current.id.clone();
         let close = icon_button("bubbles-close", "close")
             .size(CLOSE_SIZE)
@@ -1024,7 +1004,7 @@ impl Bubbles {
         current: &Chip,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let rows: Vec<AnyElement> = pill_choices(chips, current)
             .into_iter()
             .enumerate()
@@ -1122,7 +1102,7 @@ impl Bubbles {
 
 impl Render for Bubbles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme().clone();
+        let t = cx.theme().legible();
         let chips = Self::chips(cx);
         if !cx.has_active_drag() {
             self.dragging = None;

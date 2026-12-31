@@ -1,0 +1,54 @@
+title = "Night light"
+summary = "Warmer colors in the evening. Turn off other night lights, like hyprsunset."
+find = "blue light filter redshift warm sunset temperature"
+
+[[group]]
+title = "Night light"
+
+[[group.option]]
+key = "schedule"
+title = "Turn on"
+find = "automatic sunset sunrise time hours"
+[group.option.choices]
+manual = { title = "By hand", help = "From the control center." }
+times = { title = "At set times", help = "" }
+sun = { title = "From sunset to sunrise", help = "" }
+
+[[group.option]]
+key = "start"
+title = "From"
+when = { schedule = "times" }
+
+[[group.option]]
+key = "end"
+title = "To"
+when = { schedule = "times" }
+
+[[group.option]]
+key = "latitude"
+title = "Latitude"
+help = "Where you are. Negative in the south."
+unit = "°"
+control = "number"
+when = { schedule = "sun" }
+
+[[group.option]]
+key = "longitude"
+title = "Longitude"
+help = "Negative in the west."
+unit = "°"
+control = "number"
+when = { schedule = "sun" }
+
+[[group.option]]
+key = "temperature"
+title = "Color"
+help = "Lower is warmer. Daylight is 6500 K."
+find = "kelvin warmth warmer orange"
+unit = "K"
+
+[[group.option]]
+key = "fade_minutes"
+title = "Change over"
+empty = "At once"
+when = { schedule = ["times", "sun"] }

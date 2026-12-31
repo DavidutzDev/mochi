@@ -1,0 +1,66 @@
+title = "Notifications"
+summary = "Pop-ups from your apps, and the ones you missed."
+find = "popup alerts messages do not disturb dnd history sound"
+
+[[group]]
+title = "Pop-ups"
+
+[[group.option]]
+key = "timeout_ms"
+title = "Stay on screen for"
+help = "Unless the app asks for another time."
+find = "popup how long duration time hide disappear"
+
+[[group.option]]
+key = "same_app"
+title = "Several from one app"
+find = "stack group replace queue"
+[group.option.choices]
+replace = { title = "Show the latest", help = "A new one takes the place of the one on screen." }
+stack = { title = "Show each in turn", help = "They come one after the other." }
+
+[[group.option]]
+key = "markdown"
+title = "Formatted text"
+help = "Bold, italics and links, in messages from apps like Discord."
+find = "bold html markup"
+
+[[group]]
+title = "Missed notifications"
+
+[[group.option]]
+key = "history"
+title = "Keep the last"
+find = "number limit"
+empty = "None"
+unit = "notifications"
+
+[[group.option]]
+key = "save_history"
+title = "Keep them after a restart"
+help = "Without their buttons. Only you can read the file."
+when = { history = "*" }
+
+[[group]]
+title = "Sounds"
+
+[[group.option]]
+key = "sounds"
+title = "Play sounds"
+help = "When the app asks for one, and never in do not disturb."
+find = "mute silent"
+
+[[group.option]]
+key = "sound_theme"
+title = "Sound theme"
+advanced = true
+when = { sounds = true }
+
+[[group.option]]
+key = "sound_command"
+title = "Program that plays them"
+empty = "Automatic"
+choices = { pw-play = "PipeWire", paplay = "PulseAudio", mpv = "mpv", ffplay = "FFmpeg" }
+help = "Mochi adds the sound's file at the end."
+advanced = true
+when = { sounds = true }

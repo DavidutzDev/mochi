@@ -8,7 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use mochi_core::changes::{self, Changes, File};
-use mochi_core::options::{self, Comments, Field, Group, Kind, Section};
+use mochi_core::options::page::shell;
+use mochi_core::options::{self, Category, Comments, Field, Kind, Page, Section};
 use mochi_core::toml::{self, Table, Value};
 use mochi_core::{BubblesConfig, Config, ConfigError, IslandConfig, Module, examples};
 use mochi_protocol::{Colors, Layout, Motion, Text, Theme};
@@ -37,6 +38,7 @@ impl Tables {
 pub struct Available {
     pub id: String,
     pub title: String,
+    pub description: String,
     pub icon: String,
     pub plugin: bool,
     /// Where its bubbles go by default, for one that shows some.
@@ -397,7 +399,11 @@ impl Store {
     /// section, so it's back to what the files say: their value, or the
     /// default where they say nothing.
     fn reset(&self, changes: &mut Changes, path: &str) -> Result<(), String> {
-        let known = self.sections.iter().any(|section| section.path == path);
+        // Or where a module's bubbles are.
+        let known = self.sections.iter().any(|section| section.path == path)
+            || path
+                .strip_prefix("config.bubbles.")
+                .is_some_and(|id| self.available.iter().any(|module| module.id == id));
         if !known {
             self.field(path)?;
         }
@@ -489,6 +495,11 @@ impl Store {
         // A color's default is the preset's.
         let palette = self.palette(&theme);
         let (saved_config, saved_theme) = (saved(File::Config), saved(File::Theme));
+        let own = own_look(&theme, &palette);
+        // The files' look may be no theme's either: what undoing gives back.
+        let own_before =
+            own_look(&saved_theme, &self.palette(self.base.get(File::Theme))).is_some();
+        let light = mochi_core::config::is_light(&theme, self.system_light);
         let enabled: Vec<String> = match changes::get(&config, &["modules"]) {
             Some(Value::Array(ids)) => ids
                 .iter()
@@ -496,6 +507,7 @@ impl Store {
                 .collect(),
             _ => Vec::new(),
         };
+        let runs = |module: &str| enabled.iter().any(|id| id == module);
         let sections: Vec<Json> = self
             .sections
             .iter()
@@ -503,6 +515,9 @@ impl Store {
                 let fields: Vec<Json> = section
                     .fields
                     .iter()
+                    // The basics leave out what belongs to a module that
+                    // doesn't run.
+                    .filter(|field| section.id != BASICS || module_of(&field.path).is_none_or(runs))
                     .map(|field| {
                         let (file, parts) = File::split(&field.path).expect("a known file");
                         let table = if file == File::Config {
@@ -530,8 +545,17 @@ impl Store {
                         {
                             field["default"] = options::to_json(color);
                         }
+                        if field["path"] == "theme.preset" {
+                            if light {
+                                lighten(&mut field);
+                            }
+                            if let Some(own) = &own {
+                                field["own_look"] = json!(own);
+                            }
+                            field["own_look_before"] = Json::Bool(own_before);
+                        }
                         if field.get("suggestions").is_some() {
-                            field["suggestions"] = installed(&field["suggestions"]);
+                            field["suggestions"] = installed(&field);
                         }
                         field["value"] = value;
                         field["saved"] = saved;
@@ -543,7 +567,7 @@ impl Store {
                 let mut section = serde_json::to_value(section).expect("serializes");
                 section["fields"] = Json::Array(fields);
                 if let Some(module) = section.get("module").and_then(Json::as_str) {
-                    let on = enabled.iter().any(|id| id == module);
+                    let on = runs(module);
                     section["enabled"] = Json::Bool(on);
                 }
                 section
@@ -556,6 +580,7 @@ impl Store {
                 json!({
                     "id": module.id,
                     "title": module.title,
+                    "description": module.description,
                     "icon": module.icon,
                     "plugin": module.plugin,
                     "bubbles": module.bubbles,
@@ -572,9 +597,21 @@ impl Store {
                 .collect(),
             _ => serde_json::Map::new(),
         };
+        // The modules whose bubbles the bubble editor moved.
+        let moved: Vec<&String> = match self.changes.config.get("bubbles") {
+            Some(Value::Table(bubbles)) => bubbles
+                .iter()
+                .filter(|(_, value)| value.is_table())
+                .map(|(module, _)| module)
+                .collect(),
+            _ => Vec::new(),
+        };
         json!({
+            "categories": categories(&self.sections),
             "sections": sections,
             "modules": modules,
+            "moved": moved,
+            "ignored": self.ignored,
             "placements": placements,
             "enabled": enabled,
             // Ones that don't apply can still be undone.
@@ -686,6 +723,11 @@ fn arranged(placements: &Json) -> Result<Vec<Arranged<'_>>, String> {
         }
     }
     Ok(out)
+}
+
+/// The module whose option `path` is.
+fn module_of(path: &str) -> Option<&str> {
+    path.strip_prefix("config.module.")?.split('.').next()
 }
 
 fn leaf_paths(table: &Table, prefix: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
@@ -862,75 +904,230 @@ fn actions(catalog: &Catalog) -> Json {
     Json::Object(map)
 }
 
-/// A field's ready-made values: commands whose program is installed, and
-/// plain values.
-fn installed(suggestions: &Json) -> Json {
-    let kept: Vec<Json> = suggestions
+/// A field's ready-made values: programs that are installed, Mochi's own
+/// commands and plain values.
+fn installed(field: &Json) -> Json {
+    let programs = field["source"] != "command";
+    let kept: Vec<Json> = field["suggestions"]
         .as_array()
         .into_iter()
         .flatten()
         // A command's program must be there; a plain value, like a time
         // format, always is.
-        .filter(|suggestion| match suggestion.get(0) {
-            Some(program) => program.as_str().is_some_and(mochi_core::process::installed),
-            None => true,
+        .filter(|suggestion| {
+            let value = suggestion.get("value").unwrap_or(suggestion);
+            match value.get(0).filter(|_| programs) {
+                Some(program) => program.as_str().is_some_and(mochi_core::process::installed),
+                None => true,
+            }
         })
         .cloned()
         .collect();
     Json::Array(kept)
 }
 
-/// The panel's pages, in sidebar order.
+/// The panel's sidebar: each place with its icon and its pages, by section
+/// id. The plugins come after them, see [`categories`].
+const CATEGORIES: [(&str, &str, &str, &[&str]); 14] = [
+    ("basics", "Basics", "home", &["basics"]),
+    (
+        "appearance",
+        "Appearance",
+        "palette",
+        &["themes", "text", "layout", "motion"],
+    ),
+    (
+        "shell",
+        "Island and bubbles",
+        "crop_16_9",
+        &["island", "idle", "bubbles", "workspaces", "tray", "osd"],
+    ),
+    (
+        "notifications",
+        "Notifications",
+        "notifications",
+        &["notifications"],
+    ),
+    (
+        "control-center",
+        "Control center",
+        "space_dashboard",
+        &["control-center"],
+    ),
+    (
+        "tools",
+        "Launcher and tools",
+        "search",
+        &["launcher", "clipboard", "emoji", "colors", "drop"],
+    ),
+    ("sound", "Sound and music", "volume_up", &["audio", "media"]),
+    (
+        "connections",
+        "Network and Bluetooth",
+        "wifi",
+        &["network", "bluetooth"],
+    ),
+    (
+        "computer",
+        "Screen and power",
+        "light_mode",
+        &[
+            "brightness",
+            "nightlight",
+            "battery",
+            "power",
+            "performance",
+        ],
+    ),
+    (
+        "security",
+        "Lock and privacy",
+        "lock",
+        &["lock", "auth", "privacy"],
+    ),
+    (
+        "captures",
+        "Capture and sharing",
+        "screenshot_region",
+        &["capture", "share"],
+    ),
+    (
+        "time",
+        "Time and weather",
+        "schedule",
+        &["clock", "timer", "weather"],
+    ),
+    ("desktop", "Desktop", "widgets", &["widgets", "notes"]),
+    (
+        "mochi",
+        "About Mochi",
+        "info",
+        &["about", "updater", "modules", "tour"],
+    ),
+];
+
+/// The heading over Bento's pages and the plugins'.
+const PLUGINS: &str = "Plugins";
+
+/// Where Bento's pages are in the sidebar: a place's id, and its page's.
+/// `settings open plugins` opens the first.
+const BENTO: [(&str, &str); 3] = [
+    ("plugins", "bento"),
+    ("bento-installed", "bento-installed"),
+    ("bento-share", "bento-share"),
+];
+
+/// The sidebar, with the pages of the modules that are there: Mochi's own
+/// places, then Bento's pages and each plugin under a heading.
+fn categories(sections: &[Section]) -> Vec<Category> {
+    let own = CATEGORIES.iter().map(|(id, title, icon, pages)| Category {
+        id: (*id).to_owned(),
+        title: (*title).to_owned(),
+        group: String::new(),
+        icon: (*icon).to_owned(),
+        sections: pages
+            .iter()
+            .filter(|page| sections.iter().any(|section| section.id == **page))
+            .map(|page| (*page).to_owned())
+            .collect(),
+    });
+    let alone = |id: String, section: &Section| Category {
+        id,
+        title: section.title.clone(),
+        group: PLUGINS.to_owned(),
+        icon: section.icon.clone(),
+        sections: vec![section.id.clone()],
+    };
+    let bento = BENTO.iter().filter_map(|(id, page)| {
+        let section = sections.iter().find(|section| section.id == *page)?;
+        Some(alone((*id).to_owned(), section))
+    });
+    // A plugin may be called like one of the places above.
+    let plugins = sections
+        .iter()
+        .filter(|section| section.plugin)
+        .map(|section| alone(format!("plugin-{}", section.id), section));
+    own.chain(bento).chain(plugins).collect()
+}
+
+/// A page's words. A builtin's are checked in a test.
+fn page(text: &str) -> Page {
+    Page::parse(text).unwrap_or_else(|error| {
+        tracing::warn!("a settings page doesn't parse: {error}");
+        Page::default()
+    })
+}
+
+/// A page of the panel, its fields as `page` words them. `root` is where
+/// the page's keys start.
+fn laid(id: &str, path: &str, icon: &str, page: &Page, root: &str, fields: Vec<Field>) -> Section {
+    let (headings, fields) = page.lay(fields, root);
+    Section {
+        id: id.to_owned(),
+        path: path.to_owned(),
+        title: page.title.clone(),
+        description: page.summary.clone(),
+        note: page.note.clone(),
+        find: page.find.clone(),
+        icon: icon.to_owned(),
+        headings,
+        fields,
+        ..Section::default()
+    }
+}
+
+/// The swatches of `theme` when its own `[colors]` make it another look than
+/// its preset's `palette`: the panel then doesn't say that preset is in use.
+/// Another accent, or a clearer background, is still the preset.
+fn own_look(theme: &Table, palette: &Table) -> Option<Vec<String>> {
+    let swatches = |table: &Table| -> Option<Vec<String>> {
+        mochi_core::palette::SWATCHES
+            .iter()
+            .map(|role| {
+                changes::get(table, &["colors", role])
+                    .and_then(Value::as_str)
+                    .map(str::to_ascii_lowercase)
+            })
+            .collect()
+    };
+    // `#aarrggbb` without its alpha.
+    let solid = |color: &str| color[color.len().saturating_sub(6)..].to_owned();
+    let own = swatches(theme)?;
+    let differ = own
+        .iter()
+        .zip(swatches(palette)?)
+        .filter(|(own, preset)| solid(own) != solid(preset))
+        .count();
+    (differ > 1).then_some(own)
+}
+
+/// The themes to pick in their light version, as they'd look.
+fn lighten(field: &mut Json) {
+    let choices = field.get_mut("choices").and_then(Json::as_array_mut);
+    for choice in choices.into_iter().flatten() {
+        let id = choice["value"].as_str().unwrap_or_default();
+        let colors = mochi_core::palette::swatches(id, true);
+        if !colors.is_empty() {
+            choice["colors"] = json!(colors);
+        }
+    }
+}
+
+/// The panel's pages.
 fn sections(catalog: &Catalog) -> Vec<Section> {
     let theme_defaults = Table::try_from(Theme::default()).expect("the theme serializes");
     let theme_comments = Comments::parse(examples::THEME);
-    let mut out = Vec::new();
-    // The page's id, then its table in theme.toml. The colors page is
-    // "themes", since the colors module has a page of its own.
-    let appearance = [
-        (
-            "themes",
-            "colors",
-            "Themes",
-            "palette",
-            options::schema_of::<Colors>(),
-        ),
-        (
-            "text",
-            "text",
-            "Text",
-            "text_fields",
-            options::schema_of::<Text>(),
-        ),
-        (
-            "layout",
-            "layout",
-            "Layout",
-            "dashboard",
-            options::schema_of::<Layout>(),
-        ),
-        (
-            "motion",
-            "motion",
-            "Motion",
-            "animation",
-            options::schema_of::<Motion>(),
-        ),
-    ];
-    // The preset, its light or dark version, and the wallpaper go first on
-    // the Themes page.
-    let mut look: Vec<Field> = options::fields(
-        &options::schema_of::<Theme>(),
-        "theme",
-        "",
-        &theme_comments,
-        &theme_defaults,
-    )
-    .into_iter()
-    .filter(|field| {
-        ["theme.preset", "theme.appearance", "theme.wallpaper"].contains(&field.path.as_str())
-    })
-    .collect();
+    let theme_fields = |schema: &Json, table: &str| {
+        options::fields(schema, "theme", table, &theme_comments, &theme_defaults)
+    };
+    // The preset, its light or dark version, and the wallpaper are on the
+    // Theme page, with the colors.
+    let mut look: Vec<Field> = theme_fields(&options::schema_of::<Theme>(), "")
+        .into_iter()
+        .filter(|field| {
+            ["theme.preset", "theme.appearance", "theme.wallpaper"].contains(&field.path.as_str())
+        })
+        .collect();
     for field in &mut look {
         if field.path == "theme.preset" {
             // The themes Mochi brings and the installed ones, then the
@@ -953,185 +1150,166 @@ fn sections(catalog: &Catalog) -> Vec<Section> {
                 .collect();
         }
     }
-    for (id, table, title, icon, schema) in appearance {
-        let description = theme_comments
-            .heading(table)
-            .map(|(_, description)| description)
-            .unwrap_or_default();
-        out.push(Section {
-            id: id.to_owned(),
-            path: format!("theme.{table}"),
-            title: title.to_owned(),
-            description,
-            group: Group::Appearance,
-            icon: icon.to_owned(),
-            module: None,
-            fields: if table == "colors" {
-                look.drain(..)
-                    .chain(options::fields(
-                        &schema,
-                        "theme",
-                        table,
-                        &theme_comments,
-                        &theme_defaults,
-                    ))
-                    .collect()
-            } else {
-                options::fields(&schema, "theme", table, &theme_comments, &theme_defaults)
-            },
-        });
+    look.extend(theme_fields(&options::schema_of::<Colors>(), "colors"));
+    // The colors' page is "themes", since the color picker's module has
+    // "colors".
+    let mut out = vec![laid(
+        "themes",
+        "theme.colors",
+        "palette",
+        &page(shell::THEMES),
+        "theme",
+        look,
+    )];
+    for (id, icon, text, schema) in [
+        (
+            "text",
+            "text_fields",
+            shell::TEXT,
+            options::schema_of::<Text>(),
+        ),
+        (
+            "layout",
+            "dashboard",
+            shell::LAYOUT,
+            options::schema_of::<Layout>(),
+        ),
+        (
+            "motion",
+            "animation",
+            shell::MOTION,
+            options::schema_of::<Motion>(),
+        ),
+    ] {
+        let path = format!("theme.{id}");
+        let fields = theme_fields(&schema, id);
+        out.push(laid(id, &path, icon, &page(text), &path, fields));
     }
 
     let config_defaults = defaults(catalog).config;
-    let shell = [
+    // Bento's first page holds the switch that turns Bento on, which the
+    // page draws as its consent; search still finds it.
+    for (id, icon, text, example, schema) in [
         (
             "island",
-            "Island",
             "crop_16_9",
+            shell::ISLAND,
             examples::ISLAND,
             options::schema_of::<IslandConfig>(),
         ),
         (
             "bubbles",
-            "Bubbles",
             "bubble_chart",
+            shell::BUBBLES,
             examples::BUBBLES,
             options::schema_of::<BubblesConfig>(),
         ),
-    ];
-    for (id, title, icon, example, schema) in shell {
+        (
+            "bento",
+            "storefront",
+            shell::BENTO,
+            examples::BENTO,
+            options::schema_of::<mochi_core::BentoConfig>(),
+        ),
+    ] {
+        let path = format!("config.{id}");
         let comments = Comments::parse(example);
-        let description = comments
-            .heading(id)
-            .map(|(_, description)| description)
-            .unwrap_or_default();
-        out.push(Section {
-            id: id.to_owned(),
-            path: format!("config.{id}"),
-            title: title.to_owned(),
-            description,
-            group: Group::Shell,
-            icon: icon.to_owned(),
-            module: None,
-            fields: options::fields(&schema, "config", id, &comments, &config_defaults),
-        });
+        let fields = options::fields(&schema, "config", id, &comments, &config_defaults);
+        out.push(laid(id, &path, icon, &page(text), &path, fields));
     }
 
     // The list of modules, which the panel shows as a switch per module.
-    out.push(Section {
-        id: "modules".to_owned(),
-        path: "config.modules".to_owned(),
-        title: "Modules".to_owned(),
-        description: "What runs. A module turned off stops at once, and one turned on starts."
-            .to_owned(),
-        group: Group::Shell,
-        icon: "extension".to_owned(),
-        module: None,
-        fields: vec![Field {
+    out.push(laid(
+        "modules",
+        "config.modules",
+        "extension",
+        &page(shell::MODULES),
+        "config.modules",
+        vec![Field {
             path: "config.modules".to_owned(),
-            title: "Modules".to_owned(),
-            description: String::new(),
             kind: Kind::List,
-            choices: Vec::new(),
-            min: None,
-            max: None,
             items: Some(Kind::Text),
             source: Some("module".to_owned()),
-            filter: None,
-            suggestions: Vec::new(),
-            format: None,
-            entry: Vec::new(),
-            keys: None,
-            remove: None,
-            optional: false,
             default: json!(mochi_core::config::DEFAULT_MODULES),
+            ..Field::blank()
         }],
-    });
+    ));
 
     for module in &catalog.modules {
         let id = module.id();
         let plugin = catalog.plugins.contains_key(id);
-        let example = example(catalog, module.as_ref());
-        let comments = Comments::parse(&example);
+        let comments = Comments::parse(&example(catalog, module.as_ref()));
         let table = format!("module.{id}");
-        let (title, description) = comments.heading(&table).unwrap_or_default();
-        let (name, icon) = called(catalog, id);
-        let title = if title.is_empty() { name } else { title };
         let schema = module.settings_schema().unwrap_or_else(|| json!({}));
+        let path = format!("config.{table}");
+        let (_, icon) = called(catalog, id);
+        let words = words(catalog, module.as_ref());
+        let fields = options::fields(&schema, "config", &table, &comments, &config_defaults);
         out.push(Section {
-            id: id.to_owned(),
-            path: format!("config.{table}"),
-            title,
-            description,
-            group: if plugin {
-                Group::Plugins
-            } else {
-                Group::Modules
-            },
-            icon,
             module: Some(id.to_owned()),
-            fields: options::fields(&schema, "config", &table, &comments, &config_defaults),
+            plugin,
+            ..laid(id, &path, &icon, &words, &path, fields)
         });
     }
-    // Bento's pages, which the panel draws itself: the registry, what Bento
-    // installed, and sharing this setup.
-    for (id, title, icon, description) in [
-        (
-            "bento",
-            "Discover",
-            "storefront",
-            "Plugins, themes and whole setups other people share, from Bento's registry or their own repositories.",
-        ),
-        (
-            "bento-installed",
-            "Installed",
-            "inventory_2",
-            "What Bento installed, with newer releases and what the registry withdrew.",
-        ),
-        (
-            "bento-share",
-            "Share",
-            "ios_share",
-            "Make a bento of this setup: its settings, theme, widgets and plugins, without what belongs to this machine or to you.",
-        ),
+    // The pages the panel draws itself: what Bento installed, sharing this
+    // setup, the panel's changes, and which Mochi runs on what.
+    for (id, icon, text) in [
+        ("bento-installed", "inventory_2", shell::BENTO_INSTALLED),
+        ("bento-share", "ios_share", shell::BENTO_SHARE),
+        ("changes", "edit_note", shell::CHANGES),
+        ("about", "info", shell::ABOUT),
     ] {
-        // Discover holds the switch that turns Bento on, which the page draws
-        // as its consent; search still finds it.
-        let (path, fields) = if id == "bento" {
-            let comments = Comments::parse(examples::BENTO);
-            let schema = options::schema_of::<mochi_core::BentoConfig>();
-            (
-                "config.bento".to_owned(),
-                options::fields(&schema, "config", "bento", &comments, &config_defaults),
-            )
-        } else {
-            (id.to_owned(), Vec::new())
-        };
-        out.push(Section {
-            id: id.to_owned(),
-            path,
-            title: title.to_owned(),
-            description: description.to_owned(),
-            group: Group::Bento,
-            icon: icon.to_owned(),
-            module: None,
-            fields,
-        });
+        out.push(laid(id, id, icon, &page(text), id, Vec::new()));
     }
-    // Which Mochi runs, on what, for a bug report.
-    out.push(Section {
-        id: "about".to_owned(),
-        path: "about".to_owned(),
-        title: "About".to_owned(),
-        description:
-            "The version, the system it runs on and how it's doing, to copy into a bug report."
-                .to_owned(),
-        group: Group::About,
-        icon: "info".to_owned(),
-        module: None,
-        fields: Vec::new(),
-    });
+    // The options most people change first, from their own pages.
+    let basics = page(shell::BASICS);
+    let picked: Vec<Field> = basics
+        .keys()
+        .filter_map(|key| {
+            out.iter()
+                .flat_map(|section| &section.fields)
+                .find(|field| field.path == key)
+                .cloned()
+        })
+        .collect();
+    out.push(laid(BASICS, BASICS, "home", &basics, "", picked));
     out
+}
+
+/// The page with the options most people change first, each a copy of the
+/// one on its own page.
+const BASICS: &str = "basics";
+
+/// How a module's page reads: its `panel.toml`, with the name and the
+/// description a plugin gives elsewhere when it has none.
+fn words(catalog: &Catalog, module: &dyn Module) -> Page {
+    let id = module.id();
+    let mut page = match catalog.plugins.get(id) {
+        Some(plugin) => plugin.page().clone(),
+        None => page(module.settings_page()),
+    };
+    if page.title.is_empty() || page.summary.is_empty() {
+        let (title, description) = Comments::parse(&example(catalog, module))
+            .heading(&format!("module.{id}"))
+            .unwrap_or_default();
+        if page.title.is_empty() {
+            page.title = if title.is_empty() {
+                called(catalog, id).0
+            } else {
+                title
+            };
+        }
+        if page.summary.is_empty() {
+            page.summary = description;
+        }
+    }
+    // What its manifest says in one line, else.
+    if page.summary.is_empty()
+        && let Some(plugin) = catalog.plugins.get(id)
+    {
+        page.summary = plugin.manifest().plugin.description.clone();
+    }
+    page
 }
 
 fn available(catalog: &Catalog) -> Vec<Available> {
@@ -1140,17 +1318,12 @@ fn available(catalog: &Catalog) -> Vec<Available> {
         .iter()
         .map(|module| {
             let id = module.id();
-            let (name, icon) = called(catalog, id);
-            let comments = Comments::parse(&example(catalog, module.as_ref()));
-            let title = comments
-                .heading(&format!("module.{id}"))
-                .map(|(title, _)| title)
-                .filter(|title| !title.is_empty())
-                .unwrap_or(name);
+            let page = words(catalog, module.as_ref());
             Available {
                 id: id.to_owned(),
-                title,
-                icon,
+                title: page.title,
+                description: page.summary,
+                icon: called(catalog, id).1,
                 plugin: catalog.plugins.contains_key(id),
                 bubbles: module.bubbles(),
             }
@@ -1239,8 +1412,18 @@ mod tests {
     fn settings_with_a_few_values_are_menus_not_text() {
         let catalog = modules::catalog(Path::new("/nonexistent/config.toml")).unwrap();
         let mut disguised = Vec::new();
-        for section in sections(&catalog) {
-            for field in &section.fields {
+        // As the example describes them, before the page's own words.
+        let raw = catalog.modules.iter().map(|module| {
+            options::fields(
+                &module.settings_schema().unwrap_or_default(),
+                "config",
+                &format!("module.{}", module.id()),
+                &Comments::parse(module.settings_example()),
+                &Table::new(),
+            )
+        });
+        for fields in raw {
+            for field in &fields {
                 let free = field.kind == Kind::Text
                     && field.source.is_none()
                     && field.suggestions.is_empty();
@@ -1378,7 +1561,6 @@ mod tests {
             .iter()
             .find(|section| section.id == "themes")
             .unwrap();
-        assert_eq!(themes.title, "Themes");
         assert_eq!(themes.path, "theme.colors");
         assert!(
             themes
@@ -1386,6 +1568,189 @@ mod tests {
                 .iter()
                 .any(|field| field.path == "theme.colors.accent")
         );
+    }
+
+    /// The builtin pages with their words, as `(section, page, root)`.
+    fn builtin_pages(catalog: &Catalog) -> Vec<(String, Page, String)> {
+        let shell = [
+            ("basics", shell::BASICS, ""),
+            ("themes", shell::THEMES, "theme"),
+            ("text", shell::TEXT, "theme.text"),
+            ("layout", shell::LAYOUT, "theme.layout"),
+            ("motion", shell::MOTION, "theme.motion"),
+            ("island", shell::ISLAND, "config.island"),
+            ("bubbles", shell::BUBBLES, "config.bubbles"),
+            ("modules", shell::MODULES, "config.modules"),
+            ("bento", shell::BENTO, "config.bento"),
+            ("bento-installed", shell::BENTO_INSTALLED, ""),
+            ("bento-share", shell::BENTO_SHARE, ""),
+            ("changes", shell::CHANGES, ""),
+            ("about", shell::ABOUT, ""),
+        ]
+        .map(|(id, text, root)| (id.to_owned(), text, root.to_owned()));
+        let modules = catalog.modules.iter().map(|module| {
+            let id = module.id().to_owned();
+            let root = format!("config.module.{id}");
+            (id, module.settings_page(), root)
+        });
+        shell
+            .into_iter()
+            .chain(modules)
+            .map(|(id, text, root)| {
+                let page = Page::parse(text).unwrap_or_else(|error| panic!("{id}: {error}"));
+                (id, page, root)
+            })
+            .collect()
+    }
+
+    /// Someone who never opens the TOML files reads only these words, so
+    /// every option has some, and none is left from an option that's gone.
+    #[test]
+    fn every_option_has_its_words() {
+        let catalog = modules::catalog(Path::new("/nonexistent/config.toml")).unwrap();
+        let sections = sections(&catalog);
+        let ids: Vec<&str> = sections.iter().map(|section| section.id.as_str()).collect();
+        for (id, page, root) in builtin_pages(&catalog) {
+            let section = sections.iter().find(|section| section.id == id).unwrap();
+            assert!(!page.title.is_empty() && !page.summary.is_empty(), "{id}");
+            assert!(!section.fields.is_empty() || page.groups.is_empty(), "{id}");
+            let mut named: Vec<String> = page
+                .keys()
+                .map(|key| match (root.as_str(), key) {
+                    ("", path) => path.to_owned(),
+                    (root, "") => root.to_owned(),
+                    (root, key) => format!("{root}.{key}"),
+                })
+                .collect();
+            let order: Vec<&str> = section
+                .fields
+                .iter()
+                .map(|field| field.path.as_str())
+                .collect();
+            assert_eq!(named, order, "{id}: the page and its options differ");
+            named.sort();
+            named.dedup();
+            assert_eq!(named.len(), order.len(), "{id}: an option is there twice");
+            let mut titles = std::collections::BTreeSet::new();
+            for heading in &section.headings {
+                assert!(
+                    titles.insert(&heading.title),
+                    "{id}: {} twice",
+                    heading.title
+                );
+                if let Some(more) = &heading.more {
+                    assert!(ids.contains(&more.as_str()), "{id}: no page {more}");
+                }
+            }
+        }
+    }
+
+    /// The words themselves: a name for every option and choice, and
+    /// dependencies on options of the same page.
+    #[test]
+    fn the_words_fit_their_options() {
+        const CONTROLS: [&str; 4] = ["themes", "pictures", "number", "order"];
+        let catalog = modules::catalog(Path::new("/nonexistent/config.toml")).unwrap();
+        let sections = sections(&catalog);
+        for (id, page, _) in builtin_pages(&catalog) {
+            let section = sections.iter().find(|section| section.id == id).unwrap();
+            let looks = page.groups.iter().flat_map(|group| &group.options);
+            for (look, field) in looks.zip(&section.fields) {
+                let path = &field.path;
+                assert!(!look.title.is_empty(), "{path} has no title");
+                for value in look.choices.keys() {
+                    // Ready-made commands go by their program.
+                    let ready = field
+                        .suggestions
+                        .iter()
+                        .any(|ready| ready["value"][0] == value.as_str());
+                    assert!(
+                        ready || field.choices.iter().any(|choice| choice.value == *value),
+                        "{path} has no choice {value}"
+                    );
+                }
+                for entry in &look.entry {
+                    assert!(
+                        field.entry.iter().any(|option| option.path == entry.key),
+                        "{path} has no {} in its entries",
+                        entry.key
+                    );
+                }
+                for when in &field.when {
+                    assert!(
+                        section.fields.iter().any(|field| field.path == when.path),
+                        "{path} depends on {}, which isn't on its page",
+                        when.path
+                    );
+                }
+                if let Some(control) = &field.control {
+                    assert!(CONTROLS.contains(&control.as_str()), "{path}: {control}");
+                }
+                // Something to show in place of an empty field.
+                let bare = field.kind == Kind::Text || field.kind == Kind::List;
+                let empty = field.default == json!("") || field.default == json!([]);
+                assert!(!bare || !empty || field.empty.is_some(), "{path}: empty");
+                for text in [&field.title, &field.description] {
+                    assert!(!text.contains('\u{2014}'), "{path}: {text}");
+                    assert!(!text.contains('`'), "{path}: {text}");
+                    assert!(text.chars().count() <= 130, "{path}: too long: {text}");
+                }
+            }
+        }
+    }
+
+    /// Every page is somewhere in the sidebar, once.
+    #[test]
+    fn the_sidebar_has_every_page_once() {
+        let catalog = modules::catalog(Path::new("/nonexistent/config.toml")).unwrap();
+        let sections = sections(&catalog);
+        let categories = categories(&sections);
+        for section in &sections {
+            let places = categories
+                .iter()
+                .flat_map(|category| &category.sections)
+                .filter(|id| **id == section.id)
+                .count();
+            // The sidebar's own button opens the changes; these two have
+            // nothing to set.
+            let apart = ["changes", "settings", "demo"].contains(&section.id.as_str());
+            assert_eq!(places, usize::from(!apart), "{}", section.id);
+        }
+        for category in &categories {
+            assert!(!category.sections.is_empty(), "{} is empty", category.id);
+        }
+        for (_, title, _, pages) in &CATEGORIES {
+            for page in *pages {
+                assert!(
+                    sections.iter().any(|section| section.id == *page),
+                    "{title}: no page {page}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_basics_leave_out_what_does_not_run() {
+        let config = temp("basics");
+        std::fs::write(&config, "modules = [\"idle\"]\n").unwrap();
+        let (store, _) = Store::load(&config, None).unwrap();
+        let snapshot = store.snapshot();
+        let basics = snapshot["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["id"] == "basics")
+            .unwrap();
+        let paths: Vec<&str> = basics["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|field| field["path"].as_str())
+            .collect();
+        assert!(paths.contains(&"theme.preset"));
+        assert!(paths.contains(&"config.module.idle.format"));
+        assert!(!paths.contains(&"config.module.weather.place"), "{paths:?}");
+        std::fs::remove_dir_all(config.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -1399,6 +1764,7 @@ mod tests {
                 dir.join("mochi-plugin.toml"),
                 format!(
                     "[plugin]\nid = \"{id}\"\nname = \"The {id}\"\nversion = \"0.1.0\"\napi = 1\n\
+                     description = \"One line.\"\n\
                      [[contributions]]\ntarget = \"control-center\"\nkind = \"card\"\n\
                      id = \"card\"\ntitle = \"{id}\"\nicon = \"alarm\"\nview = \"Card\"\n"
                 ),
@@ -1419,8 +1785,38 @@ mod tests {
             ),
         )
         .unwrap();
+        std::fs::write(
+            home.join("meteo/panel.toml"),
+            "summary = \"What's coming.\"\n[[group]]\ntitle = \"Days\"\n\
+             [[group.option]]\nkey = \"count\"\ntitle = \"Show\"\nunit = \"days\"\n",
+        )
+        .unwrap();
         let catalog = modules::catalog(&config).unwrap();
         let sections = sections(&catalog);
+        let categories = categories(&sections);
+        // Each has its own place in the sidebar, after Bento's pages.
+        let plugins: Vec<(&str, &str, &str)> = categories
+            .iter()
+            .filter(|place| place.group == PLUGINS)
+            .map(|place| {
+                (
+                    place.id.as_str(),
+                    place.title.as_str(),
+                    place.sections[0].as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            plugins,
+            [
+                ("plugins", "Discover", "bento"),
+                ("bento-installed", "Installed", "bento-installed"),
+                ("bento-share", "Share yours", "bento-share"),
+                ("plugin-chrono", "The chrono", "chrono"),
+                ("plugin-meteo", "Forecast", "meteo"),
+            ]
+        );
+        assert_eq!(categories.last().unwrap().id, "plugin-meteo");
         let of = |id: &str| {
             let section = sections.iter().find(|section| section.id == id).unwrap();
             (section.title.as_str(), section.icon.as_str())
@@ -1428,6 +1824,26 @@ mod tests {
         assert_eq!(of("chrono"), ("The chrono", "alarm"));
         // Its settings.toml names it.
         assert_eq!(of("meteo"), ("Forecast", "alarm"));
+        // And says what it's for: its panel.toml, else its manifest.
+        let about = |id: &str| {
+            let section = sections.iter().find(|section| section.id == id).unwrap();
+            section.description.clone()
+        };
+        assert_eq!(about("meteo"), "What's coming.");
+        assert_eq!(about("chrono"), "One line.");
+        // And its panel.toml words its options; without one, they keep their
+        // keys and their comments.
+        let field = |id: &str| {
+            let section = sections.iter().find(|section| section.id == id).unwrap();
+            let field = &section.fields[0];
+            (
+                field.title.as_str(),
+                field.description.as_str(),
+                field.group.as_str(),
+            )
+        };
+        assert_eq!(field("meteo"), ("Show", "", "Days"));
+        assert_eq!(field("chrono"), ("Count", "How many.", ""));
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -1446,7 +1862,6 @@ mod tests {
             assert!(!section.fields.is_empty(), "{} has no fields", module.id());
         }
         let osd = sections.iter().find(|section| section.id == "osd").unwrap();
-        assert_eq!(osd.title, "OSD");
         let timeout = osd
             .fields
             .iter()
@@ -1738,6 +2153,92 @@ mod tests {
         assert!(store.reload().is_err());
         std::fs::write(&config, "").unwrap();
         assert_eq!(store.reload().unwrap().config.modules, ["idle"]);
+        std::fs::remove_dir_all(config.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn themes_to_pick_show_their_light_version_when_the_look_is_light() {
+        let config = temp("light-previews");
+        let (mut store, _) = Store::load(&config, None).unwrap();
+        let shown = |store: &Store| {
+            let snapshot = store.snapshot();
+            let fields = snapshot["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|section| section["fields"].as_array())
+                .flatten();
+            let preset = fields
+                .into_iter()
+                .find(|field| field["path"] == "theme.preset")
+                .unwrap();
+            let choices = preset["choices"].as_array().unwrap();
+            let nord = choices.iter().find(|choice| choice["value"] == "nord");
+            nord.unwrap()["colors"].clone()
+        };
+        let swatches = |light: bool| json!(mochi_core::palette::swatches("nord", light));
+        assert_ne!(swatches(false), swatches(true));
+        assert_eq!(shown(&store), swatches(false));
+        store
+            .change(&set("theme.appearance", json!("light")))
+            .unwrap();
+        assert_eq!(shown(&store), swatches(true));
+
+        // "auto" is what the system prefers.
+        store
+            .change(&set("theme.appearance", json!("auto")))
+            .unwrap();
+        assert_eq!(shown(&store), swatches(false));
+        store.set_system_light(true);
+        assert_eq!(shown(&store), swatches(true));
+        std::fs::remove_dir_all(config.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn colors_of_ones_own_are_a_look_of_their_own() {
+        let config = temp("own-look");
+        let theme = config.with_file_name("theme.toml");
+        let look = |store: &Store| {
+            let snapshot = store.snapshot();
+            let page = snapshot["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|section| section["id"] == "themes")
+                .unwrap();
+            let preset = page["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|field| field["path"] == "theme.preset")
+                .unwrap();
+            let before = preset["own_look_before"].as_bool().unwrap();
+            (preset.get("own_look").cloned(), before)
+        };
+        // An accent, and a clearer background: still the preset.
+        std::fs::write(
+            &theme,
+            "[colors]\naccent = \"#cba6f7\"\nbackground = \"#e0000000\"\n",
+        )
+        .unwrap();
+        let (mut store, _) = Store::load(&config, None).unwrap();
+        assert_eq!(look(&store), (None, false));
+
+        std::fs::write(
+            &theme,
+            "[colors]\naccent = \"#CBA6F7\"\nbackground = \"#f511111b\"\n",
+        )
+        .unwrap();
+        store.reload().unwrap();
+        let (own, before) = look(&store);
+        assert!(before);
+        let own = own.expect("a look of its own");
+        assert_eq!(own[0], "#f511111b");
+        assert_eq!(own[2], "#cba6f7");
+
+        // A preset picked takes their place.
+        store.change(&set("theme.preset", json!("nord"))).unwrap();
+        assert_eq!(look(&store), (None, true));
         std::fs::remove_dir_all(config.parent().unwrap()).unwrap();
     }
 

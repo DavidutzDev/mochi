@@ -1,0 +1,53 @@
+title = "Battery"
+summary = "Your laptop's battery, and those of your mouse, keyboard and controller."
+find = "charge laptop low power level"
+
+[[group]]
+title = "When it gets low"
+
+[[group.option]]
+key = "notices"
+title = "Say it at"
+help = "A short notice as the battery goes past each level."
+find = "warn warning notification percent"
+empty = "Never"
+unit = "%"
+
+[[group.option]]
+key = "warning"
+title = "Keep a bubble in view at"
+help = "And below, while unplugged."
+find = "warn percent"
+unit = "%"
+min = 0
+max = 100
+
+[[group.option]]
+key = "critical"
+title = "Turn red at"
+help = "And below. That notice stays ten seconds."
+find = "warn percent empty"
+unit = "%"
+min = 0
+max = 100
+
+[[group.option]]
+key = "peripherals"
+title = "Warn about a device at"
+help = "A mouse, a keyboard or a controller."
+empty = "Never"
+unit = "%"
+min = 0
+max = 100
+
+[[group]]
+title = "Charging"
+
+[[group.option]]
+key = "plugged"
+title = "Say when it's plugged in or out"
+
+[[group.option]]
+key = "wavy"
+title = "Wavy ring"
+help = "While it charges."

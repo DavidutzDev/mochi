@@ -1,0 +1,27 @@
+title = "Color picker"
+summary = "Copies the color of any pixel on your screen."
+find = "colors hex rgb eyedropper pipette"
+
+[[group]]
+title = "Colors"
+
+[[group.option]]
+key = "format"
+title = "Copy as"
+[group.option.choices]
+hex = { title = "Hex", help = "Like #1e1e2e." }
+rgb = { title = "RGB", help = "Like rgb(30, 30, 46)." }
+hsl = { title = "HSL", help = "Hue, saturation and lightness." }
+oklch = { title = "OKLCH", help = "Lightness, chroma and hue." }
+
+[[group.option]]
+key = "uppercase"
+title = "Capital letters"
+help = "#1E1E2E instead of #1e1e2e."
+when = { format = "hex" }
+
+[[group.option]]
+key = "history"
+title = "Remember the last"
+empty = "None"
+unit = "colors"

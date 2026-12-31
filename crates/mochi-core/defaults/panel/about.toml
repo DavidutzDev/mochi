@@ -1,0 +1,3 @@
+title = "About"
+summary = "Which Mochi runs, on what, and how it's doing. Copy it into a bug report."
+find = "version system help bug report doctor"

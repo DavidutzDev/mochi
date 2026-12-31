@@ -1,0 +1,129 @@
+title = "Screenshots and recordings"
+summary = "What a capture takes, where it goes and what it's called."
+find = "capture screenshot screen recording video record picture"
+
+[[group]]
+title = "Every capture"
+
+[[group.option]]
+key = "mode"
+title = "Start with"
+help = "You can switch while picking."
+find = "region window whole screen area"
+[group.option.choices]
+region = { title = "An area", help = "A rectangle you draw." }
+window = { title = "A window", help = "The one you click." }
+screen = { title = "A screen", help = "The one you click." }
+all = { title = "Every screen", help = "As one picture. A recording starts with an area instead." }
+
+[[group.option]]
+key = "copy"
+title = "Copy to the clipboard"
+help = "A screenshot as an image, a recording as a file."
+
+[[group.option]]
+key = "preview_ms"
+title = "Show the result for"
+find = "how long thumbnail duration"
+
+[[group]]
+title = "Screenshots"
+
+[[group.option]]
+key = "screenshots"
+title = "Save them in"
+find = "folder directory path location"
+empty = "Pictures/Screenshots"
+
+[[group.option]]
+key = "screenshot_name"
+title = "File name"
+find = "filename date"
+
+[[group.option]]
+key = "editor"
+title = "Edit them with"
+help = "What the Edit button opens."
+find = "annotate draw satty swappy"
+empty = "Nothing, without the button"
+choices = { satty = "Satty", swappy = "Swappy", gimp = "GIMP", krita = "Krita" }
+
+[[group]]
+title = "Recordings"
+
+[[group.option]]
+key = "recordings"
+title = "Save them in"
+find = "folder directory path location"
+empty = "Videos/Recordings"
+
+[[group.option]]
+key = "recording_name"
+title = "File name"
+find = "filename date"
+
+[[group.option]]
+key = "record_audio"
+title = "Record the computer's sound"
+find = "audio"
+
+[[group.option]]
+key = "record_microphone"
+title = "Record your microphone"
+
+[[group.option]]
+key = "resolution"
+title = "Resolution"
+[group.option.choices]
+native = { title = "Full size", help = "" }
+480p = { title = "480p", help = "" }
+720p = { title = "720p", help = "" }
+1080p = { title = "1080p", help = "" }
+1440p = { title = "1440p", help = "" }
+
+[[group.option]]
+key = "framerate"
+title = "Images per second"
+find = "fps frame rate"
+unit = "fps"
+min = 1
+max = 240
+control = "number"
+
+[[group]]
+title = "Sound sources"
+advanced = true
+
+[[group.option]]
+key = "audio"
+title = "Computer's sound"
+empty = "None"
+
+[[group.option]]
+key = "microphone"
+title = "Microphone"
+empty = "None"
+
+[[group]]
+title = "Video file"
+advanced = true
+
+[[group.option]]
+key = "container"
+title = "File type"
+find = "format mp4 mkv webm"
+[group.option.choices]
+mp4 = { title = "MP4", help = "Plays everywhere." }
+mkv = { title = "MKV", help = "Survives a crash while recording." }
+webm = { title = "WebM", help = "For the web. Takes AV1, VP9 and VP8 only." }
+
+[[group.option]]
+key = "codec"
+title = "Codec"
+help = "Automatic uses your graphics card when it can."
+empty = "Automatic"
+
+[[group.option]]
+key = "recorder"
+title = "Recorder"
+help = "Another program has to take gpu-screen-recorder's options."

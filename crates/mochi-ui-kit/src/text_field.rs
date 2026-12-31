@@ -17,10 +17,10 @@ use std::ops::Range;
 use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    GlobalElementId, Hsla, InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton,
-    Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
-    SharedString, Style, Styled, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
-    actions, div, fill, point, px, relative, size,
+    GlobalElementId, Hsla, InteractiveElement, IntoElement, KeyBinding, LayoutId, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
+    Render, SharedString, Style, Styled, TextRun, UTF16Selection, UnderlineStyle, Window,
+    WrappedLine, actions, div, fill, point, px, relative, size,
 };
 
 use crate::small::look::{LINE_HEIGHT, Look};
@@ -159,6 +159,7 @@ pub struct TextField {
     read_only: bool,
     disabled: bool,
     submit_modifiers: Modifiers,
+    selects_on_click: bool,
     selected: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
@@ -212,6 +213,7 @@ impl TextField {
             read_only: false,
             disabled: false,
             submit_modifiers: Modifiers::default(),
+            selects_on_click: false,
             selected: 0..0,
             reversed: false,
             marked: None,
@@ -254,6 +256,12 @@ impl TextField {
         self.goal_x = None;
         cx.emit(TextEvent::Changed);
         cx.notify();
+    }
+
+    /// The click that gives it the keyboard selects everything in it, for
+    /// values one replaces, like a number.
+    pub fn set_selects_on_click(&mut self, on: bool) {
+        self.selects_on_click = on;
     }
 
     /// The grey text shown while it's empty.
@@ -683,10 +691,12 @@ impl TextField {
         if self.disabled {
             return;
         }
+        let arrives = !self.focus.is_focused(window);
         window.focus(&self.focus, cx);
         self.goal_x = None;
         let at = self.index_for_mouse(event.position);
         match event.click_count {
+            1 if arrives && self.selects_on_click => self.select_all(cx),
             2 => {
                 let word = word_around(&self.content, at);
                 self.selected = word;
@@ -765,7 +775,11 @@ impl Render for TextField {
             })
             .w_full()
             .min_h(line_height)
-            .font_family(self.font_family.clone().unwrap_or_else(|| t.font_family.clone()))
+            .font_family(
+                self.font_family
+                    .clone()
+                    .unwrap_or_else(|| t.font_family.clone()),
+            )
             .text_size(px(self.size(&t)))
             .line_height(line_height)
             .text_color(self.color.unwrap_or(t.foreground))
@@ -1179,7 +1193,8 @@ impl Element for TextElement {
             let run = TextRun {
                 len: input.placeholder.len(),
                 font: style.font(),
-                color: t.muted,
+                // Fields are as light as `raised`.
+                color: crate::contrast::readable(t.muted, t.raised, t.foreground),
                 background_color: None,
                 underline: None,
                 strikethrough: None,

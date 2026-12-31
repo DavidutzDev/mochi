@@ -1,0 +1,11 @@
+title = "Discover"
+summary = "Plugins, themes and whole setups other people share."
+find = "store install download extensions community registry"
+
+[[group]]
+title = "Discover"
+
+[[group.option]]
+key = "i_really_understand_that_bento_can_harm_and_contain_malicious_content"
+title = "Allow installing from Bento"
+help = "What it installs can harm your computer and contain malicious content. Turning it off leaves what you installed."

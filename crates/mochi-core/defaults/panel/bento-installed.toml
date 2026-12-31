@@ -1,0 +1,3 @@
+title = "Installed"
+summary = "What you installed, with newer releases and what the registry withdrew."
+find = "update remove uninstall"

@@ -1,0 +1,61 @@
+title = "Control center"
+summary = "The panel with your cards, and a page for sound, network and the rest."
+find = "quick settings dashboard cards tiles pages"
+
+[[group]]
+title = "Home"
+help = "The pencil in the control center arranges the cards too."
+
+[[group.option]]
+key = "order"
+title = "Order of the cards"
+help = "Cards you don't list come after."
+find = "move sort arrange"
+empty = "Mochi's order"
+control = "order"
+
+[[group.option]]
+key = "hidden"
+title = "Cards to hide"
+find = "remove"
+empty = "None"
+
+[[group]]
+title = "Pages"
+
+[[group.option]]
+key = "pages"
+title = "Order of the pages"
+help = "Home is always first. Pages you don't list come after."
+find = "move sort arrange tabs"
+empty = "Mochi's order"
+control = "order"
+
+[[group.option]]
+key = "hidden_pages"
+title = "Pages to hide"
+help = "They still open from their cards."
+find = "remove tabs"
+empty = "None"
+
+[[group]]
+title = "Size"
+
+[[group.option]]
+key = "width"
+title = "Width"
+find = "wider bigger"
+unit = "px"
+min = 480
+max = 2400
+control = "number"
+
+[[group.option]]
+key = "height"
+title = "Tallest page"
+help = "What is taller scrolls."
+find = "taller bigger"
+unit = "px"
+min = 240
+max = 1600
+control = "number"

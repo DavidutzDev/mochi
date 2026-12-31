@@ -1,0 +1,30 @@
+title = "Island clock"
+summary = "The clock the island shows when nothing else is on it."
+find = "idle time date hours 12 24"
+
+[[group]]
+title = "Clock"
+
+[[group.option]]
+key = "format"
+title = "Time format"
+find = "12 24 hours am pm seconds date"
+
+[[group.option]]
+key = "click"
+title = "A click on it"
+find = "mouse button action"
+empty = "Does nothing"
+
+[[group.option]]
+key = "hover"
+title = "Resting the pointer on it"
+help = "Like showing your workspaces."
+find = "mouse"
+empty = "Does nothing"
+
+[[group.option]]
+key = "hover_delay_ms"
+title = "Wait before that"
+empty = "No wait"
+when = { hover = "*" }

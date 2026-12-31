@@ -1,0 +1,126 @@
+title = "Launcher"
+summary = "Finds apps, files, windows and more, and does sums."
+find = "search apps run start menu spotlight"
+
+[[group]]
+title = "Results"
+
+[[group.option]]
+key = "layout"
+title = "Lines per result"
+find = "compact subtitle"
+[group.option.choices]
+comfortable = { title = "Two", help = "The name, and what it is under it." }
+compact = { title = "One", help = "Only the selected result says what it is." }
+
+[[group.option]]
+key = "max_results"
+title = "Show at most"
+find = "number limit"
+unit = "results"
+min = 1
+
+[[group]]
+title = "Searching the web"
+
+[[group.option]]
+key = "engines"
+title = "Search engines"
+help = "Type \"!w rust\" to search DuckDuckGo for rust. g, gh, yt, nix and wiki work too. Add yours by the letters to type after the \"!\"."
+find = "google duckduckgo bang browser"
+empty = "None of your own yet"
+
+[[group.option.entry]]
+key = "title"
+title = "Name"
+help = "Over its results."
+empty = "Its letters"
+
+[[group.option.entry]]
+key = "url"
+title = "Address"
+help = "With %s where your words go."
+empty = "Like https://example.com/?q=%s"
+
+[[group]]
+title = "Searching files"
+
+[[group.option]]
+key = "files.roots"
+title = "Folders to search"
+find = "directory path home"
+empty = "Your home folder"
+
+[[group.option]]
+key = "files.ignore"
+title = "Names to leave out"
+help = "Files and folders with these names. Hidden ones are always left out."
+find = "exclude skip hide"
+empty = "None"
+
+[[group.option]]
+key = "files.watch"
+title = "Follow changes live"
+help = "New files show at once. Off, the list is made when you search."
+advanced = true
+
+[[group.option]]
+key = "files.max"
+title = "Most files to list"
+unit = "files"
+advanced = true
+
+[[group]]
+title = "Behind the scenes"
+advanced = true
+
+[[group.option]]
+key = "providers"
+title = "Where results come from"
+help = "Turn a source off, change its order, or add a script of your own."
+empty = "All of them, in Mochi's order"
+find = "providers sources script plugins calculator"
+
+[[group.option.entry]]
+key = "enabled"
+title = "On"
+
+[[group.option.entry]]
+key = "title"
+title = "Name"
+help = "Over its results."
+empty = "The name it has now"
+
+[[group.option.entry]]
+key = "prefix"
+title = "Only when the search starts with"
+empty = "Every search"
+
+[[group.option.entry]]
+key = "order"
+title = "Order"
+help = "Lower shows first. Apps are at 0."
+
+[[group.option.entry]]
+key = "command"
+title = "Your script"
+help = "Mochi adds what you type at the end."
+empty = "None"
+
+[[group.option.entry]]
+key = "pick"
+title = "When you pick a result"
+help = "Mochi adds the result's id at the end."
+empty = "Nothing"
+
+[[group.option.entry]]
+key = "timeout_ms"
+title = "Give up after"
+
+[[group.option]]
+key = "terminal"
+title = "Terminal"
+help = "Opens the apps that run in one."
+find = "console kitty foot alacritty ghostty"
+empty = "Automatic"
+choices = { kitty = "kitty", foot = "foot", alacritty = "Alacritty", ghostty = "Ghostty", wezterm = "WezTerm", konsole = "Konsole", gnome-terminal = "GNOME Terminal", xterm = "XTerm" }

@@ -1,0 +1,95 @@
+title = "Clock"
+summary = "A panel with today, your calendar and reminders, a stopwatch and world clocks."
+find = "calendar reminders stopwatch timezone world time date 12 24 hours week"
+
+[[group]]
+title = "Time and date"
+
+[[group.option]]
+key = "hours"
+title = "Hours"
+help = "In this panel. The island's clock has its own page."
+find = "12 24 am pm format"
+[group.option.choices]
+24 = { title = "24", help = "Like 14:05." }
+12 = { title = "12", help = "Like 2:05 PM." }
+
+[[group.option]]
+key = "first_day"
+title = "Weeks start on"
+find = "calendar monday sunday"
+choices = { monday = "Monday", sunday = "Sunday" }
+
+[[group.option]]
+key = "zones"
+title = "World clocks"
+help = "Up to 8."
+find = "timezone time zones cities"
+empty = "None"
+control = "order"
+
+[[group]]
+title = "Panel"
+
+[[group.option]]
+key = "tab"
+title = "Open on"
+find = "default"
+[group.option.choices]
+today = { title = "Today", help = "The time, the weather and your next reminder." }
+calendar = { title = "Calendar", help = "The month and its reminders." }
+timer = { title = "Timer", help = "The focus timer." }
+stopwatch = { title = "Stopwatch", help = "" }
+world = { title = "World", help = "The time in other places." }
+
+[[group.option]]
+key = "notice_seconds"
+title = "Show a reminder for"
+find = "how long duration"
+control = "number"
+
+[[group]]
+title = "Today's clock"
+
+[[group.option]]
+key = "shape"
+title = "Shape behind it"
+[group.option.choices]
+none = { title = "None", help = "" }
+circle = { title = "Circle", help = "" }
+pentagon = { title = "Pentagon", help = "" }
+cookie = { title = "Cookie", help = "" }
+clover = { title = "Clover", help = "" }
+burst = { title = "Burst", help = "" }
+hexagon = { title = "Hexagon", help = "" }
+octagon = { title = "Octagon", help = "" }
+squircle = { title = "Squircle", help = "" }
+pill = { title = "Pill", help = "" }
+
+[[group.option]]
+key = "seconds"
+title = "Show the seconds"
+
+[[group.option]]
+key = "day_progress"
+title = "How far the day is"
+[group.option.choices]
+line = { title = "A line", help = "Under the date." }
+ring = { title = "A ring", help = "Around the clock." }
+none = { title = "Don't show", help = "" }
+
+[[group]]
+title = "Stopwatch"
+
+[[group.option]]
+key = "precision"
+title = "Count"
+choices = { tenths = { title = "Tenths", help = "Like 1:02.3." }, hundredths = { title = "Hundredths", help = "Like 1:02.34." } }
+
+[[group.option]]
+key = "history"
+title = "Remember the last"
+empty = "None"
+unit = "runs"
+min = 0
+max = 50

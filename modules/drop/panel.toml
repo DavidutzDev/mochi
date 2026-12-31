@@ -1,0 +1,20 @@
+title = "Dropping files"
+summary = "Drag files onto the island to zip, convert, merge or open them."
+find = "drag drop convert zip extract pdf"
+
+[[group]]
+title = "On a drop"
+
+[[group.option]]
+key = "actions"
+title = "Offer"
+help = "Only what fits the files shows."
+empty = "Nothing"
+choices = { zip = "Zip", extract = "Extract", merge = "Merge PDFs", convert = "Convert", copy = "Copy the paths", open = "Open" }
+
+[[group.option]]
+key = "video_encoder"
+title = "Video encoder"
+help = "What a video conversion starts with."
+empty = "Automatic"
+advanced = true

@@ -1,0 +1,41 @@
+title = "Workspaces"
+summary = "A dot for each workspace, shown when you switch. Click a dot to go there, or scroll over them."
+find = "desktops switch dots monitors"
+
+[[group]]
+title = "Dots"
+
+[[group.option]]
+key = "timeout_ms"
+title = "Stay on screen for"
+help = "Each time they show."
+find = "how long duration time hide"
+
+[[group]]
+title = "Also show them when"
+help = "They always show when you switch workspace."
+
+[[group.option]]
+key = "focus"
+title = "You move to another monitor"
+
+[[group.option]]
+key = "urgent"
+title = "A window asks for attention"
+
+[[group.option]]
+key = "changes"
+title = "A workspace opens or closes"
+
+[[group]]
+title = "Monitors"
+
+[[group.option]]
+key = "labels"
+title = "Names"
+help = "Shown with two monitors or more."
+find = "rename label"
+
+[[group.option.entry]]
+key = ""
+empty = "Its own name"

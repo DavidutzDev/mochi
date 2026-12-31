@@ -6,6 +6,12 @@
 //! file gives its description, from the comment above its `# key = value`
 //! line, and the order fields show in. The defaults table gives its
 //! default.
+//!
+//! A [`Page`] then gives them the panel's own words, groups and order.
+
+pub mod page;
+
+pub use page::{Heading, Look, Page, PageGroup, Wanted, When, Wording};
 
 use std::collections::HashMap;
 
@@ -23,20 +29,22 @@ pub fn schema_of<T: JsonSchema>() -> Json {
     generator.into_root_schema_for::<T>().to_value()
 }
 
-/// Where a section shows in the panel's sidebar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Group {
-    Appearance,
-    Shell,
-    Modules,
-    Plugins,
-    Bento,
-    About,
+/// A place in the panel's sidebar, with the pages it holds as tabs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Category {
+    /// What `mochi ipc settings open` takes too: `basics`, `time`.
+    pub id: String,
+    pub title: String,
+    /// The heading it's listed under, with the places that share it. Empty
+    /// for Mochi's own.
+    pub group: String,
+    pub icon: String,
+    /// Its pages' ids, in order.
+    pub sections: Vec<String>,
 }
 
 /// One page of the panel.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Section {
     /// What `mochi ipc settings open` takes: `colors`, `island`, `osd`.
     pub id: String,
@@ -45,11 +53,20 @@ pub struct Section {
     pub path: String,
     pub title: String,
     pub description: String,
-    pub group: Group,
+    /// What the page says when it has no options.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// Other words a search finds it by.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub find: String,
     pub icon: String,
     /// The module it sets, for module and plugin pages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
+    /// That module comes from a plugin.
+    pub plugin: bool,
+    /// The headings its fields name as their `group`, in order.
+    pub headings: Vec<Heading>,
     pub fields: Vec<Field>,
 }
 
@@ -97,6 +114,29 @@ pub struct Field {
     pub path: String,
     pub title: String,
     pub description: String,
+    /// The heading it sits under on its page.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Folded at the bottom of its page.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub advanced: bool,
+    /// Other words a search finds it by.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub find: String,
+    /// What a number counts, like `ms`, `%` or `px`: shown with it, and
+    /// durations are written the way people say them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// What an empty value or a 0 means, like "Never" or "Automatic".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty: Option<String>,
+    /// A control in place of the one its kind calls for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    /// The options that must have some value for it to apply. The panel
+    /// hides it otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub when: Vec<When>,
     pub kind: Kind,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
@@ -145,6 +185,38 @@ pub struct Field {
     pub optional: bool,
     /// `null` when unset by default.
     pub default: Json,
+}
+
+impl Field {
+    /// A field with nothing said about it, to fill in.
+    pub fn blank() -> Self {
+        Self {
+            path: String::new(),
+            title: String::new(),
+            description: String::new(),
+            group: String::new(),
+            advanced: false,
+            find: String::new(),
+            unit: None,
+            empty: None,
+            control: None,
+            when: Vec::new(),
+            kind: Kind::Table,
+            choices: Vec::new(),
+            min: None,
+            max: None,
+            items: None,
+            source: None,
+            filter: None,
+            suggestions: Vec::new(),
+            format: None,
+            entry: Vec::new(),
+            keys: None,
+            remove: None,
+            optional: false,
+            default: Json::Null,
+        }
+    }
 }
 
 /// The prose of an example file: the comment above each `# key = value`
@@ -291,6 +363,9 @@ fn collect(
             path: format!("{file}.{path}"),
             title: title(key),
             description,
+            unit: unit(key)
+                .filter(|_| matches!(shape.kind, Kind::Int | Kind::Float))
+                .map(str::to_owned),
             kind: shape.kind,
             choices: shape.choices,
             min: shape.min,
@@ -309,6 +384,7 @@ fn collect(
             remove: shape.remove,
             optional: shape.optional,
             default,
+            ..Field::blank()
         };
         out.push(field);
         if shape.kind == Kind::Group {
@@ -344,8 +420,6 @@ fn entry_fields(map: &Json) -> Vec<Field> {
     }
     let shape = Shape::of(value);
     vec![Field {
-        path: String::new(),
-        title: String::new(),
         description: shape.description.unwrap_or_default(),
         kind: shape.kind,
         choices: shape.choices,
@@ -356,11 +430,8 @@ fn entry_fields(map: &Json) -> Vec<Field> {
         filter: shape.filter,
         suggestions: shape.suggestions,
         format: shape.format,
-        entry: Vec::new(),
-        keys: None,
-        remove: None,
         optional: shape.optional,
-        default: Json::Null,
+        ..Field::blank()
     }]
 }
 
@@ -564,23 +635,34 @@ fn range(schema: &Json, format: &str) -> (Option<f64>, Option<f64>) {
     (min, max)
 }
 
-/// A key as a row title: `timeout_ms` reads "Timeout (ms)".
+/// The endings of a key that say what its number counts.
+const UNITS: [(&str, &str); 6] = [
+    ("_ms", "ms"),
+    ("_seconds", "s"),
+    ("_minutes", "min"),
+    ("_hours", "h"),
+    ("_mb", "MB"),
+    ("_percent", "%"),
+];
+
+/// What a key's number counts, from its ending: `ms` for `timeout_ms`.
+pub fn unit(key: &str) -> Option<&'static str> {
+    UNITS
+        .iter()
+        .find(|(suffix, _)| key.ends_with(suffix))
+        .map(|(_, unit)| *unit)
+}
+
+/// A key as a row title: `timeout_ms` reads "Timeout". Its unit shows with
+/// the value.
 pub fn title(key: &str) -> String {
-    const UNITS: [(&str, &str); 6] = [
-        ("_ms", "ms"),
-        ("_seconds", "s"),
-        ("_minutes", "min"),
-        ("_hours", "h"),
-        ("_mb", "MB"),
-        ("_percent", "%"),
-    ];
     const ACRONYMS: [&str; 10] = [
         "cpu", "gpu", "osd", "url", "ui", "id", "dnd", "fps", "ip", "ms",
     ];
-    let (stem, unit) = UNITS
+    let stem = UNITS
         .iter()
-        .find_map(|(suffix, unit)| key.strip_suffix(suffix).map(|stem| (stem, Some(*unit))))
-        .unwrap_or((key, None));
+        .find_map(|(suffix, _)| key.strip_suffix(suffix))
+        .unwrap_or(key);
     let words: Vec<String> = stem
         .split(['_', '-'])
         .filter(|word| !word.is_empty())
@@ -592,11 +674,7 @@ pub fn title(key: &str) -> String {
             }
         })
         .collect();
-    let mut text = capitalize(&words.join(" "));
-    if let Some(unit) = unit {
-        text.push_str(&format!(" ({unit})"));
-    }
-    text
+    capitalize(&words.join(" "))
 }
 
 fn capitalize(text: &str) -> String {
@@ -774,7 +852,8 @@ mod tests {
         );
 
         let timeout = field(&fields, "config.module.clock.timeout_ms");
-        assert_eq!(timeout.title, "Timeout (ms)");
+        assert_eq!(timeout.title, "Timeout");
+        assert_eq!(timeout.unit.as_deref(), Some("ms"));
         assert_eq!(
             timeout.description,
             "How long a notice stays, in milliseconds."
@@ -855,10 +934,12 @@ mod tests {
     #[test]
     fn titles_read_like_words() {
         assert_eq!(title("max_volume"), "Max volume");
-        assert_eq!(title("sustain_seconds"), "Sustain (s)");
+        assert_eq!(title("sustain_seconds"), "Sustain");
+        assert_eq!(unit("sustain_seconds"), Some("s"));
+        assert_eq!(unit("history"), None);
         assert_eq!(title("gpu"), "GPU");
         assert_eq!(title("click_outside"), "Click outside");
-        assert_eq!(title("max_item_mb"), "Max item (MB)");
+        assert_eq!(title("max_item_mb"), "Max item");
     }
 
     #[test]

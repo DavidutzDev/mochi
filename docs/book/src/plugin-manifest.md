@@ -155,3 +155,54 @@ An option without a table shows as its default's kind: a switch, a number, a tex
 ## `settings.toml`
 
 Not part of the manifest, but next to it by convention: the plugin's `[module.<id>]` section with every setting commented out at its default, for users to copy into `config.toml`. The backend gets the section in `hello`, and the settings panel shows each setting from it.
+
+## `panel.toml`
+
+Also next to the manifest, and optional: how the plugin's page reads in the settings panel. Without it, an option is called by its key and explained by its comment in `settings.toml`. Those comments are for people who edit the files, so a plugin with more than a few options reads better with a `panel.toml`.
+
+```toml
+title = "Weather"
+summary = "The forecast on the island and in the control center."
+find = "rain temperature"
+
+[[group]]
+title = "Forecast"
+
+[[group.option]]
+key = "refresh_minutes"
+title = "Get it every"
+unit = "min"
+
+[[group.option]]
+key = "units"
+title = "Units"
+choices = { metric = "°C and km/h", imperial = "°F and mph" }
+
+[[group]]
+title = "Exact position"
+advanced = true
+
+[[group.option]]
+key = "latitude"
+title = "Latitude"
+when = { city = "" }
+```
+
+The page has `title`, `summary`, `find` and its groups. A `[[group]]` is a card of options with a `title`, a `help` line and, with `advanced = true`, a place under Advanced options. A `[[group.option]]` takes:
+
+| Key | |
+|---|---|
+| `key` | The option's key in `settings.toml`, with dots for one in a table, like `cpu.notice`. |
+| `title` | What it's called. |
+| `help` | A sentence under the title, when the title isn't enough. |
+| `find` | Other words people may search it by. |
+| `unit` | What a number counts: `ms`, `s`, `min`, `h`, `%`, `px`, or a word like `files`. A key that ends in `_ms`, `_seconds`, `_minutes` or `_hours` has its unit already. |
+| `empty` | What an empty value or a 0 means, like "Never". |
+| `choices` | What each value is called: `{ a = "First" }`, or `{ a = { title = "First", help = "What it does." } }`. |
+| `when` | The options it depends on, by key. It shows when each has the value given, or one of a list. `"*"` is any value but an empty one. |
+| `min`, `max` | A number's range, when the manifest gives none. |
+| `control` | `number` for a field with - and + in place of the slider a number with both `min` and `max` gets, `order` for a list whose order counts. |
+| `advanced` | It goes under Advanced options. |
+| `[[group.option.entry]]` | For a table of tables, how each entry's options read, with the same keys. |
+
+An error in the file is logged, and the page reads as if there were none. `examples/plugins/meteo` has one.

@@ -50,6 +50,8 @@ pub(crate) enum Mark {
     /// It's worked on: the spinner.
     Busy,
     Good,
+    /// There's a newer one.
+    New,
     Bad,
 }
 
@@ -234,7 +236,7 @@ pub(crate) fn line(entry: &Value, job: Option<&Value>, now: u64) -> (Mark, Strin
     }
     if yes(&entry["installed"]) {
         return match entry["update"].as_str() {
-            Some(update) => (Mark::Good, format!("Installed, {update} is out")),
+            Some(update) => (Mark::New, format!("{} is out", capital(update))),
             None => (Mark::Good, "Installed".into()),
         };
     }
@@ -270,6 +272,68 @@ pub(crate) fn name_of(target: &str, catalog: &Value) -> String {
             },
             str::to_owned,
         )
+}
+
+/// Whether something installed is its newest release.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Release {
+    Newest,
+    /// This one is out.
+    Old(String),
+    /// It came from a link, so only its repository knows.
+    Ask,
+    /// Nothing to say: it follows its bento, it's a directory, or the
+    /// registry wasn't read.
+    Unknown,
+}
+
+pub(crate) fn release(entry: &Value) -> Release {
+    if let Some(update) = entry["update"].as_str() {
+        Release::Old(update.to_owned())
+    } else if yes(&entry["newest"]) {
+        Release::Newest
+    } else if yes(&entry["unchecked"]) {
+        Release::Ask
+    } else {
+        Release::Unknown
+    }
+}
+
+/// How long ago, for when the registry was read.
+fn ago(seconds: u64) -> String {
+    let some = |count: u64, unit: &str| format!("{count} {unit} ago");
+    match seconds {
+        0..60 => "just now".into(),
+        60..3600 => some(seconds / 60, "min"),
+        3600..86_400 => some(seconds / 3600, "h"),
+        86_400..172_800 => "yesterday".into(),
+        _ => some(seconds / 86_400, "days"),
+    }
+}
+
+/// When the registry was last read, if it was.
+pub(crate) fn checked(catalog: &Value, now: u64) -> Option<String> {
+    let at = catalog["checked"].as_u64()?;
+    Some(format!("checked {}", ago(now.saturating_sub(at))))
+}
+
+/// Installed's status line when nothing happened: how many there are,
+/// whether they're current, and as of when.
+pub(crate) fn installed_text(catalog: &Value, now: u64) -> String {
+    let installed = items(&catalog["installed"]);
+    let mut said = count_text(installed.len(), installed.len(), updates(catalog));
+    let newest = |entry: &Value| release(entry) == Release::Newest;
+    if !installed.is_empty() && installed.iter().all(newest) {
+        said.push_str(if installed.len() == 1 {
+            ", up to date"
+        } else {
+            ", all up to date"
+        });
+    }
+    if let Some(checked) = checked(catalog, now) {
+        said.push_str(&format!(", {checked}"));
+    }
+    said
 }
 
 /// Where something installed came from: the registry, with who looks
@@ -329,6 +393,7 @@ pub(crate) fn job_text(job: &Value, catalog: &Value, now: u64) -> (Mark, String)
             "add" => format!("{name} is installed and in use"),
             "remove" => format!("Removed {name}"),
             "update" if target.is_empty() => "Everything is at its newest release".into(),
+            "update" if done.is_none() => format!("{name} has nothing newer"),
             "update" => format!("{name} is updated"),
             _ => format!("Switched to {name}"),
         };
@@ -504,8 +569,8 @@ pub(crate) fn nothing(all: usize, kind: &str, query: &str) -> String {
             )
         }
         _ if query.trim().is_empty() => match kind {
-            "theme" => "No themes yet. The Share page makes one from your colors.".into(),
-            "bento" => "No bentos yet. The Share page makes one from your setup.".into(),
+            "theme" => "No themes yet. Share yours makes one from your colors.".into(),
+            "bento" => "No bentos yet. Share yours makes one from your setup.".into(),
             _ => "None yet.".into(),
         },
         _ if kind == "all" => {
@@ -646,10 +711,9 @@ mod tests {
         assert_eq!(offer(&installed, None, None, None, false).act, Act::Nothing);
         let old = with(installed, "update", json!("0.4.0"));
         assert_eq!(act(&old, None), ("Update", Act::Update));
-        assert_eq!(
-            line(&old, None, 0),
-            (Mark::Good, "Installed, 0.4.0 is out".into())
-        );
+        assert_eq!(line(&old, None, 0), (Mark::New, "0.4.0 is out".into()));
+        let same = with(old.clone(), "update", json!("a newer 0.4.0"));
+        assert_eq!(line(&same, None, 0).1, "A newer 0.4.0 is out");
         assert_eq!(
             act(&old, Some(&job("failed", "update"))),
             ("Try again", Act::Update)
@@ -717,6 +781,17 @@ mod tests {
             "Clock is installed and on"
         );
         assert_eq!(
+            say(
+                json!({ "action": "update", "target": "chrono", "state": "done",
+                "done": [{ "kind": "plugin", "id": "chrono", "name": "Clock" }] })
+            ),
+            "Clock is updated"
+        );
+        assert_eq!(
+            say(json!({ "action": "update", "target": "chrono", "state": "done", "done": [] })),
+            "Clock has nothing newer"
+        );
+        assert_eq!(
             say(json!({ "action": "use", "target": "mine", "state": "done" })),
             "Switched to your own setup"
         );
@@ -755,6 +830,38 @@ mod tests {
             say(json!({ "source": "git:github.com/a/b" })),
             "github.com/a/b"
         );
+    }
+
+    #[test]
+    fn what_is_installed_says_if_it_is_current() {
+        let newest = json!({ "newest": true, "update": null });
+        let old = json!({ "newest": false, "update": "0.3.0" });
+        let link = json!({ "newest": false, "update": null, "unchecked": true });
+        assert_eq!(release(&newest), Release::Newest);
+        assert_eq!(release(&old), Release::Old("0.3.0".into()));
+        assert_eq!(release(&link), Release::Ask);
+        assert_eq!(release(&json!({ "update": null })), Release::Unknown);
+
+        let say = |installed: Value, checked: Value| {
+            installed_text(&json!({ "installed": installed, "checked": checked }), 1000)
+        };
+        assert_eq!(
+            say(json!([newest, newest]), json!(970)),
+            "2 packages, all up to date, checked just now"
+        );
+        assert_eq!(
+            say(json!([newest]), json!(700)),
+            "1 package, up to date, checked 5 min ago"
+        );
+        assert_eq!(
+            say(json!([newest, old]), json!(970)),
+            "2 packages, 1 update, checked just now"
+        );
+        // One that nobody asked about isn't called current.
+        assert_eq!(say(json!([newest, link]), Value::Null), "2 packages");
+        assert_eq!(ago(2 * 3600), "2 h ago");
+        assert_eq!(ago(100_000), "yesterday");
+        assert_eq!(ago(300_000), "3 days ago");
     }
 
     #[test]

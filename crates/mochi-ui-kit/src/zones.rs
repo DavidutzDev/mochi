@@ -221,8 +221,9 @@ fn named(text: &str) -> bool {
 }
 
 /// What a picker lists. With a query: the matches, and with `custom`
-/// what's typed first, as itself, when it reads like a zone's name and none
-/// has it. Without: the `chosen` zones, then the `suggested` ones not
+/// what's typed last, as itself, when it reads like a zone's name and none
+/// has it. A plain word, like "paris", is a search as long as it finds
+/// something. Without: the `chosen` zones, then the `suggested` ones not
 /// chosen, then every other zone, each under its title. A chosen zone the
 /// list doesn't have, like one typed in the settings, comes as its name.
 pub fn rows(
@@ -237,15 +238,13 @@ pub fn rows(
     let by_name = |name: &str| zones.iter().find(|zone| zone.value == name);
     if !typed.is_empty() {
         let mut found: Vec<ZoneRow> = search(zones, typed).into_iter().map(ZoneRow::of).collect();
-        if custom && named(typed) && by_name(typed).is_none() {
-            found.insert(
-                0,
-                ZoneRow::Zone {
-                    value: typed.to_owned(),
-                    label: format!("Use \u{201c}{typed}\u{201d}"),
-                    detail: "Typed, not in the system's list".to_owned(),
-                },
-            );
+        let name = typed.contains('/') || found.is_empty();
+        if custom && name && named(typed) && by_name(typed).is_none() {
+            found.push(ZoneRow::Zone {
+                value: typed.to_owned(),
+                label: format!("Use \"{typed}\""),
+                detail: "Typed, not in the system's list".to_owned(),
+            });
         }
         return found;
     }
@@ -444,17 +443,23 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_name_comes_first_when_custom() {
+    fn a_typed_name_comes_last_when_custom() {
         let zones = zones();
         let rows = rows(&zones, "Etc/GMT+5", &[], &[], &Titles::default(), true);
         assert_eq!(
             rows,
             vec![ZoneRow::Zone {
                 value: "Etc/GMT+5".into(),
-                label: "Use \u{201c}Etc/GMT+5\u{201d}".into(),
+                label: "Use \"Etc/GMT+5\"".into(),
                 detail: "Typed, not in the system's list".into(),
             }]
         );
+        // Enter after a city's name takes the city.
+        let city = super::rows(&zones, "tokyo", &[], &[], &Titles::default(), true);
+        assert_eq!(city, vec![ZoneRow::of(&zones[6])]);
+        let part = super::rows(&zones, "Asia/Tok", &[], &[], &Titles::default(), true);
+        assert_eq!(part.first(), Some(&ZoneRow::of(&zones[6])));
+        assert_eq!(part.len(), 2);
         // A zone that exists, or a search with spaces, isn't offered as typed.
         let known = super::rows(&zones, "Asia/Tokyo", &[], &[], &Titles::default(), true);
         assert_eq!(known, vec![ZoneRow::of(&zones[6])]);

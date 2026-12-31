@@ -1,0 +1,19 @@
+title = "Emoji"
+summary = "Pick an emoji from the island, or type \":\" in the launcher."
+find = "smiley symbols"
+
+[[group]]
+title = "Emoji"
+
+[[group.option]]
+key = "recent"
+title = "Remember the last"
+empty = "None"
+unit = "emoji"
+
+[[group.option]]
+key = "max_results"
+title = "Show in the launcher at most"
+unit = "results"
+min = 1
+max = 50

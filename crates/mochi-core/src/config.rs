@@ -491,6 +491,16 @@ pub fn preset_look(table: &toml::Table) -> toml::Table {
         .unwrap_or_default()
 }
 
+/// Whether a theme table's `appearance` asks for light colors.
+/// `system_light` is what the system prefers.
+pub fn is_light(table: &toml::Table, system_light: bool) -> bool {
+    match table.get("appearance").and_then(toml::Value::as_str) {
+        Some("light") => true,
+        Some("auto") => system_light,
+        _ => false,
+    }
+}
+
 /// The palette a theme table's `preset` and `appearance` give. A
 /// wallpaper that can't be read gives the default palette and a warning,
 /// so a missing image doesn't stop Mochi.
@@ -503,11 +513,7 @@ pub fn palette_of(table: &toml::Table, system_light: bool) -> Result<toml::Table
             .to_owned()
     };
     let preset = text("preset", "obsidian");
-    let light = match text("appearance", "dark").as_str() {
-        "light" => true,
-        "auto" => system_light,
-        _ => false,
-    };
+    let light = is_light(table, system_light);
     match crate::palette::colors(&preset, light, &text("wallpaper", "auto")) {
         Ok(colors) => Ok(colors),
         Err(error) if preset == "wallpaper" => {

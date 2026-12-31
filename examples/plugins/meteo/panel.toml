@@ -1,0 +1,37 @@
+# How the plugin's settings page reads. settings.toml stays for people who
+# edit the files.
+summary = "The weather from Open-Meteo, in the control center."
+find = "forecast temperature rain city"
+
+[[group]]
+title = "Forecast"
+
+[[group.option]]
+key = "city"
+title = "City"
+help = "Like Lyon, or Lyon, France."
+empty = "Use the position below"
+
+[[group.option]]
+key = "units"
+title = "Units"
+choices = { metric = "°C and km/h", imperial = "°F and mph" }
+
+[[group.option]]
+key = "refresh_minutes"
+title = "Get it every"
+
+[[group]]
+title = "Exact position"
+help = "Used when no city is set."
+advanced = true
+
+[[group.option]]
+key = "latitude"
+title = "Latitude"
+unit = "°"
+
+[[group.option]]
+key = "longitude"
+title = "Longitude"
+unit = "°"

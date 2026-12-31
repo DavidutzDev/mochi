@@ -679,7 +679,7 @@ pub fn share_theme(config_file: &Path, dir: &Path, options: &Options) -> Result<
 }
 
 /// `mochi bento parts`: what this setup has to share, as JSON, for the
-/// settings' Share page to offer.
+/// settings' Share yours page to offer.
 pub fn parts(config_file: &Path) -> Result<(), String> {
     let (store, _) = Store::load(config_file, None).map_err(|error| error.to_string())?;
     let (config, theme) = store.exported();
