@@ -212,6 +212,12 @@ fn config(report: &mut Report, config_file: &Path) -> Option<mochi_core::Config>
     match Store::load(config_file, None) {
         Ok((store, loaded)) => {
             report.ok(format!("{} and theme.toml are fine", config_file.display()));
+            if let Some(why) = store.ignored() {
+                report.warn(
+                    format!("the settings panel's changes, in changes.toml, don't apply: {why}"),
+                    "Fix them in that file, or drop them all from Settings with Undo all changes.",
+                );
+            }
             if store.has_changes() {
                 report.warn(
                     "the settings panel has changes over them, in changes.toml",

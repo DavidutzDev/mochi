@@ -637,7 +637,7 @@ Views from any module on the desktop, under the windows, placed by dragging. Des
 
 ## Bento
 
-Sharing plugins, themes and whole configs, and a reviewed registry of them. Designed on 2026-10-09. Three kinds of package: plugins (`mochi-plugin.toml`, code), themes (`mochi-theme.toml`) and bentos (`mochi-bento.toml`, a whole config). Themes and bentos hold only TOML and images, so they install without review; a bento lists the plugins it needs and asks once. Every manifest declares the oldest Mochi it works with. The registry is index-only: entries pin reviewed commits, the code stays in the authors' repositories, and a person reviews every plugin and every plugin update.
+Sharing plugins, themes and whole configs, and a registry of them. Designed on 2026-10-09, made simpler on 2026-12-30. Three kinds of package: plugins (`mochi-plugin.toml`, code), themes (`mochi-theme.toml`) and bentos (`mochi-bento.toml`, a whole config). Themes and bentos are TOML and images and run nothing; a bento lists the plugins it needs and asks once. The registry is index-only: each package is a small file that pins a commit, the code stays in the authors' repositories, and a person approves every pull request by hand, without a promise to read the code.
 
 Phase 1, without a registry:
 
@@ -651,15 +651,16 @@ Phase 1, without a registry:
 
 Phase 2, the registry:
 
-- [x] The registry's format: one file per package, with releases pinning commits and the oldest Mochi each works with; a template repository in `examples/bento-registry`
-- [x] Its CI: `mochid bento registry check`, `index` and `diff`; manifests matching the package file, Nix builds of plugins, bentos' settings checked, a file allowlist on themes and bentos, theme contrast checks, `index.json` on GitHub Pages
-- [x] Plugins merge after a person reviews the diff between the pinned commits; themes and bentos merge once CI passes, when new or sent by their maintainers; moves, maintainer changes and removals wait for a review
+- [x] The registry's format: one file per package with its repository and a commit; `bento.py` there reads the rest from the repository
+- [x] One pull request per package, from a person or an AI agent following the registry's `AGENTS.md`; no checks on it, and a merge by hand
+- [x] One workflow, on each merge: it writes `index.json` and puts it on GitHub Pages, leaving out what can't be read
 - [x] `bento:<id>` sources, picking the newest release the running Mochi supports; `plugins.lock` records the commit
 - [x] `mochi bento search`, `info` and `update`
 - [x] Yanked and malicious releases: a warning, or refusing to install and to start the plugin
-- [x] Create the registry's repository, github.com/DavidutzDev/bento, from the template; Publish runs and Pages serves `index.json`
-- [ ] Run Check and Merge on a first real pull request, and list the first packages
-- [ ] A screenshot of each theme and bento from a headless sway in the registry's CI
+- [x] The registry's repository, github.com/DavidutzDev/bento; Pages serves `index.json`
+- [x] List the first packages
+- [ ] Port `wallpaper-selector` from QML to `.json` views, and list it again
+- [ ] A daily job in the registry that opens a pull request when a package raises its version
 - [ ] Prebuilt plugin releases in the registry, with their asset's hash, for machines without build tools or Nix
 
 Phase 3, the Bento category in the settings:
@@ -671,15 +672,15 @@ Phase 3, the Bento category in the settings:
 - [x] Bento off until the user turns it on, in a consent page or with `[bento] i_really_understand_that_bento_can_harm_and_contain_malicious_content`; and off again
 - [x] Switching between setups, your own and each bento, each keeping its changes and widgets; themes put on with Use
 - [x] Sharing parts of a setup, and the look as a theme package
-- [ ] A live preview of a theme on hover, before it's installed: the index would need its colors
+- [x] Install from a card with one click, a queue with the build's output and Stop, the log of what failed, and links in the search; plans only for bentos, links and plugins that need something
+- [x] The index's `details`: a plugin's icon, places and programs, a theme's colors, what a bento brings
+- [ ] A live preview of a theme on hover, before it's installed: the index has its colors
 - [ ] GitHub stars on the cards
 
 Phase 4, publishing:
 
 - [x] `mochi bento publish`: checks the package and opens the registry pull request with `gh`; `--print` for sending by hand
-- [x] Pull requests on each tagged release: `examples/bento-publish.yml`, run in the package's own repository
-- [x] CODEOWNERS for maintainers, in the registry template
-- [ ] Run `mochi bento publish` against the real registry, once it exists
+- [ ] Run `mochi bento publish` against the real registry
 
 Later:
 

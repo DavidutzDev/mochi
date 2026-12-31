@@ -50,7 +50,7 @@ use serde::Deserialize;
 
 use crate::MODULE;
 use crate::about::About;
-use crate::bento::Bento;
+use crate::bento::{Bento, Go};
 use crate::bubbles::Bubbles;
 use crate::color_popover::{ColorPopover, Picked};
 use crate::editor::{Editor, EditorEvent};
@@ -530,7 +530,10 @@ impl Panel {
                 });
             })
         });
-        let _ = window;
+        // What had the keyboard may go with the page: Escape still closes.
+        if self.focused && !self.search.focus_handle(cx).is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -747,7 +750,13 @@ impl Panel {
         match (&self.pages.bento, bento_page) {
             (Some(bento), true) => bento.update(cx, |bento, cx| bento.set_page(id, cx)),
             (None, true) => {
-                self.pages.bento = Some(cx.new(|cx| Bento::new(id, window, cx)));
+                let body = self.body.clone();
+                let bento = cx.new(|cx| Bento::new(id, body, window, cx));
+                cx.subscribe_in(&bento, window, |this, _, Go(section), window, cx| {
+                    this.go(section, "", window, cx);
+                })
+                .detach();
+                self.pages.bento = Some(bento);
             }
             (_, false) => self.pages.bento = None,
         }

@@ -22,7 +22,7 @@ source = "https://example.org/mochi-clock-1.0.tar.gz#sha256=9f86d081884c7d659a2f
 source = "path:~/code/my-plugin"
 ```
 
-`mochi bento add` installs plugins too, and lists them in `bento.toml` next to plugins.toml, which counts as if plugins.toml listed them: see [Bento](bento.md).
+Discover, in the settings, installs plugins from Bento's registry with one click. It and `mochi bento add` list them in `bento.toml` next to plugins.toml, which counts as if plugins.toml listed them: see [Bento](bento.md).
 
 The source says where the plugin comes from and how it's installed:
 
@@ -32,7 +32,7 @@ The source says where the plugin comes from and how it's installed:
 | `git-release:<host>/<user>/<repo>:<tag>` | Downloads the release asset the plugin's manifest names, already built: nothing to compile. Without `:<tag>`, the latest release. The host is GitHub, a Forgejo or Gitea like `codeberg.org`, or a GitLab, where `<user>` can be a group and its subgroups: `git-release:gitlab.com/Group/Sub/repo`. Mochi knows github.com, codeberg.org, gitea.com and gitlab.com, and asks another host's API which of them it runs. |
 | `https://<url>#sha256=<hash>` | Downloads a tar archive, compressed or not, checks its SHA-256, and installs what it holds like a `path:` directory: built with its manifest's command, or as it is when the backend is built already. The hash is required, and `sha256sum` prints it; an archive with another hash is refused. |
 | `path:<dir>` | Uses the directory where it is, building it in place. For writing a plugin: its views hot-reload. `~` is your home directory, and a relative path starts next to plugins.toml. |
-| `bento:<id>`, `bento:<id>:<version>` | Installs from [Bento's registry](bento.md#the-registry): the newest release this Mochi runs, or the version named, at the commit its reviewers read. `bento:<registry>/<id>` uses another registry. |
+| `bento:<id>`, `bento:<id>:<version>` | Installs from [Bento's registry](bento.md#the-registry): the newest release this Mochi runs, or the version named, at the commit it lists. `bento:<registry>/<id>` uses another registry. |
 
 ## Which source to pick
 

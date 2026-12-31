@@ -14,13 +14,14 @@ use mochi_core::changes::Changes;
 use mochi_core::themes::{self, ThemeFile};
 use mochi_core::toml::{Table, Value};
 use mochi_plugins::bento::{Entry, Installed};
-use mochi_plugins::install::{Curl, Installer, Mode, Outcome, Plan};
-use mochi_plugins::registry::Kind;
+use mochi_plugins::install::{Build, Curl, Installer, Mode, Outcome, Plan};
+use mochi_plugins::progress::Watch;
+use mochi_plugins::registry::{Details, Kind};
 use mochi_plugins::{Locations, Manifest, Source};
 
 use super::fetch::{self, Fetched};
 use super::manifest::{self, Bento};
-use super::{client, profiles, screens, share};
+use super::{client, profiles, progress, screens, share};
 use crate::settings::{Op, Store};
 
 /// What a source holds, found by the manifest at its root.
@@ -74,6 +75,20 @@ pub(super) struct Context {
     pub(super) config_file: PathBuf,
     pub(super) locations: Locations,
     yes: bool,
+    /// The settings panel follows it, instead of someone at a terminal.
+    followed: bool,
+}
+
+/// How `add` installs.
+#[derive(Debug, Default)]
+pub struct Adding<'a> {
+    /// The commit to install, the one `plan` showed.
+    pub at: Option<&'a str>,
+    /// Switches to a theme or a bento.
+    pub use_it: bool,
+    pub yes: bool,
+    /// Says how it goes on stdout, see [`progress`].
+    pub progress: bool,
 }
 
 impl Context {
@@ -85,7 +100,28 @@ impl Context {
             config_file: config_file.to_owned(),
             locations: Locations::beside(config_file),
             yes,
+            followed: false,
         })
+    }
+
+    /// Says how it goes on stdout from here on, when `follow`.
+    fn follow(mut self, follow: bool) -> Self {
+        self.followed = follow;
+        if follow {
+            progress::listen();
+        }
+        self
+    }
+
+    fn watch(&self) -> Option<Watch<'static>> {
+        self.followed.then(progress::watch)
+    }
+
+    /// Says what's installed now, when someone follows it.
+    fn done(&self, kind: &str, id: &str, name: &str) {
+        if self.followed {
+            progress::done(kind, id, name);
+        }
     }
 
     pub(super) fn installed(&self) -> Result<Installed, String> {
@@ -113,15 +149,21 @@ impl Context {
     /// sets aside: laying a bento over them would lose them.
     pub(super) fn store(&self) -> Result<Store, String> {
         let (store, _) = Store::load(&self.config_file, None).map_err(|error| error.to_string())?;
-        let path = Changes::path(&self.config_file);
-        let saved = Changes::load(&path).map_err(|error| error.to_string())?;
-        if !saved.is_empty() && !store.has_changes() {
+        if let Some(why) = store.ignored() {
             return Err(format!(
-                "{} has changes that don't apply any more; fix or drop them in the settings panel first",
-                path.display()
+                "{} has settings that don't apply any more. Fix them there, or drop them all with Undo all changes in the settings. What's wrong: {why}",
+                Changes::path(&self.config_file).display()
             ));
         }
         Ok(store)
+    }
+
+    /// Drops the settings of the plugins just removed: where their bubbles
+    /// go, and their options.
+    fn tidy(&self) {
+        if let Ok(mut store) = self.store() {
+            store.tidy();
+        }
     }
 }
 
@@ -153,22 +195,24 @@ fn get(
     Ok((source, fetched, package))
 }
 
-/// `mochi bento add`: installs, then switches to a theme or a bento unless
-/// `use_it` is off.
-pub fn add(
-    config_file: &Path,
-    text: &str,
-    at: Option<&str>,
-    use_it: bool,
-    yes: bool,
-) -> Result<(), String> {
-    let context = Context::new(config_file, yes)?;
-    let (source, fetched, package) = get(&context, text, at)?;
+/// `mochi bento add`: installs, then switches to a theme or a bento when
+/// asked to.
+pub fn add(config_file: &Path, text: &str, adding: &Adding<'_>) -> Result<(), String> {
+    let context = Context::new(config_file, adding.yes)?.follow(adding.progress);
+    let source = fetch::parse(text)?;
+    if let Some((id, name)) = listed_plugin(&context, &source)? {
+        return add_plugin(&context, &source, &id, &name, adding.at);
+    }
+    if adding.progress {
+        progress::fetching(text);
+    }
+    let (source, fetched, package) = get(&context, text, adding.at)?;
+    progress::going()?;
     match package {
         Package::Theme(theme) => {
             add_theme(&context, &source, &fetched, &theme, None)?;
             let id = &theme.theme.id;
-            if use_it {
+            if adding.use_it {
                 use_theme(&context, id)?;
                 eprintln!(
                     "Installed the theme {} ({id}), and it's in use.",
@@ -180,11 +224,34 @@ pub fn add(
                     theme.theme.name
                 );
             }
+            context.done("theme", id, &theme.theme.name);
             Ok(())
         }
-        Package::Plugin(manifest) => add_plugin(&context, &source, &manifest),
-        Package::Bento(bento) => add_bento(&context, &source, &fetched, &bento, use_it),
+        Package::Plugin(manifest) => {
+            let info = &manifest.plugin;
+            // The commit looked at just now, so what installs is what was
+            // read. A release and an archive say theirs in the source.
+            let at = match &source {
+                Source::Git { .. } | Source::Registry { .. } => fetched.revision.as_deref(),
+                _ => None,
+            };
+            add_plugin(&context, &source, &info.id, &info.name, at)
+        }
+        Package::Bento(bento) => add_bento(&context, &source, &fetched, &bento, adding.use_it),
     }
+}
+
+/// The id and the name of a plugin the registry lists, which says both, so
+/// installing one clones it once.
+fn listed_plugin(context: &Context, source: &Source) -> Result<Option<(String, String)>, String> {
+    let Source::Registry { registry, id, .. } = source else {
+        return Ok(None);
+    };
+    let registry = mochi_plugins::registry::registry(&context.locations, registry.as_deref())?;
+    let cache = mochi_plugins::registry::cache_dir();
+    let index = mochi_plugins::registry::load(&registry, &cache, false)?;
+    let package = index.get(id)?;
+    Ok((package.kind == Kind::Plugin).then(|| (id.clone(), package.name.clone())))
 }
 
 /// Puts a theme on: `preset` in the settings' changes, in the setup in use.
@@ -278,26 +345,16 @@ fn remove_theme(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Records a plugin and installs it, asking first. `Ok(false)` when the
-/// user said no, which takes the record out again.
+/// Installs a plugin, asking first, and records it once it's there: one
+/// that didn't install, or was stopped, leaves the record as it was.
+/// `Ok(false)` when the user said no.
 fn install_plugin(
     context: &Context,
     id: &str,
     source: &Source,
-    revision: Option<String>,
+    at: Option<&str>,
     by: Option<&str>,
 ) -> Result<bool, String> {
-    let mut installed = context.installed()?;
-    installed.plugins.insert(
-        id.to_owned(),
-        Entry {
-            source: source.to_string(),
-            revision,
-            version: None,
-            by: by.map(str::to_owned),
-        },
-    );
-    context.save(&installed)?;
     let yes = context.yes;
     let mut confirm = |plan: &Plan| {
         eprintln!();
@@ -315,31 +372,32 @@ fn install_plugin(
         locations: &context.locations,
         confirm: &mut confirm,
         fetch: &Curl,
+        watch: context.watch(),
+        at,
     };
-    let outcome = installer.run(id, source, Mode::Install);
-    let fine = matches!(
-        outcome,
-        Ok(Outcome::Installed { .. } | Outcome::UpToDate { .. })
-    );
+    match installer.run(id, source, Mode::Install) {
+        Ok(Outcome::Declined) => return Ok(false),
+        Ok(_) => {}
+        Err(error) if context.followed => return Err(error.0),
+        Err(error) => return Err(format!("{id}: {error}")),
+    }
+    // The version the lock recorded, for `mochi bento list`.
+    let lock = mochi_plugins::Lock::load(&context.locations.lock).unwrap_or_default();
     let mut installed = context.installed()?;
-    if fine {
-        // The version the lock recorded, for `mochi bento list`.
-        let lock = mochi_plugins::Lock::load(&context.locations.lock).unwrap_or_default();
-        if let Some(entry) = installed.plugins.get_mut(id) {
-            entry.version = lock
+    installed.plugins.insert(
+        id.to_owned(),
+        Entry {
+            source: source.to_string(),
+            revision: None,
+            version: lock
                 .plugins
                 .get(id)
-                .and_then(|locked| locked.version.clone());
-        }
-    } else {
-        installed.plugins.remove(id);
-    }
+                .and_then(|locked| locked.version.clone()),
+            by: by.map(str::to_owned),
+        },
+    );
     context.save(&installed)?;
-    match outcome {
-        Ok(Outcome::Declined) => Ok(false),
-        Ok(_) => Ok(true),
-        Err(error) => Err(format!("{id}: {error}")),
-    }
+    Ok(true)
 }
 
 fn uninstall_plugin(context: &Context, id: &str) -> Result<(), String> {
@@ -348,6 +406,8 @@ fn uninstall_plugin(context: &Context, id: &str) -> Result<(), String> {
         locations: &context.locations,
         confirm: &mut confirm,
         fetch: &Curl,
+        watch: None,
+        at: None,
     };
     installer.remove(id).map_err(|error| error.0)?;
     Ok(())
@@ -380,24 +440,33 @@ fn modules_change(modules: Vec<String>) -> Changes {
     }
 }
 
-fn add_plugin(context: &Context, source: &Source, manifest: &Manifest) -> Result<(), String> {
-    let id = manifest.plugin.id.clone();
-    // A release installs from its own source; a clone of it only told the id.
-    let revision = None;
-    if !install_plugin(context, &id, source, revision, None)? {
+/// Installs a plugin and turns it on.
+fn add_plugin(
+    context: &Context,
+    source: &Source,
+    id: &str,
+    name: &str,
+    at: Option<&str>,
+) -> Result<(), String> {
+    // Turning it on needs the store, so say what's wrong with it before the
+    // build.
+    context.store()?;
+    if !install_plugin(context, id, source, at, None)? {
         eprintln!("Skipped {id}");
         return Ok(());
     }
     let mut store = context.store()?;
     let mut modules = modules_now(&store);
-    if !modules.contains(&id) {
-        modules.push(id.clone());
+    if !modules.iter().any(|module| module == id) {
+        modules.push(id.to_owned());
         store.change(&Op::Merge(modules_change(modules)))?;
     }
-    eprintln!("Installed and turned on {} ({id})", manifest.plugin.name);
+    eprintln!("Installed and turned on {name} ({id})");
     client::reload();
+    context.done("plugin", id, name);
     Ok(())
 }
+
 fn add_bento(
     context: &Context,
     source: &Source,
@@ -447,6 +516,11 @@ fn add_bento(
     let installed = context.installed()?;
     let again = installed.bentos.contains_key(&id);
     let active = installed.active.as_deref() == Some(id.as_str());
+    if active || use_it {
+        // Its settings go over the store's, so say what's wrong with it
+        // before anything is installed.
+        context.store()?;
+    }
     if again {
         eprintln!("  It's installed already: this updates it.");
     }
@@ -481,6 +555,7 @@ fn add_bento(
             record_theme(context, source, fetched, &theme, Some(&id))?;
         }
         for (plugin, plugin_source) in &sources {
+            progress::going()?;
             if !install_plugin(context, plugin, plugin_source, None, Some(&id))? {
                 return Err(format!("{id} needs {plugin}"));
             }
@@ -507,7 +582,11 @@ fn add_bento(
         if !again {
             let _ = std::fs::remove_dir_all(profiles::folder(Some(&id))?);
         }
-        return Err(format!("{error}; nothing changed"));
+        return Err(if context.followed {
+            error
+        } else {
+            format!("{error}; nothing changed")
+        });
     }
 
     let mut installed = context.installed()?;
@@ -544,6 +623,7 @@ fn add_bento(
             bento.bento.name
         );
     }
+    context.done("bento", &id, &bento.bento.name);
     Ok(())
 }
 
@@ -646,7 +726,7 @@ pub(super) fn set_wallpaper(path: &Path) {
 
 /// `mochi bento try`: a theme, or a bento's settings and theme, applied
 /// without keeping them, until Keep or Drop in the settings.
-pub fn try_it(config_file: &Path, text: &str) -> Result<(), String> {
+pub fn try_it(config_file: &Path, text: &str, page: &str) -> Result<(), String> {
     let context = Context::new(config_file, true)?;
     let (source, fetched, package) = get(&context, text, None)?;
     let tried = match package {
@@ -724,8 +804,9 @@ pub fn try_it(config_file: &Path, text: &str) -> Result<(), String> {
             error
         }
     })?;
-    // The bar with Keep and Drop is in the settings panel.
-    let _ = client::command("settings", "open", vec!["themes".into()]);
+    // The bar with Keep and Drop is in the settings panel, which closes
+    // when a bento changes the modules.
+    let _ = client::command("settings", "open", vec![page.to_owned()]);
     eprintln!(
         "Trying it now: Keep or Drop it at the bottom of the settings panel, or run\n  mochi ipc settings keep    or    mochi ipc settings drop"
     );
@@ -771,6 +852,7 @@ pub fn remove(config_file: &Path, id: &str, yes: bool) -> Result<(), String> {
         installed = context.installed()?;
         installed.plugins.remove(id);
         context.save(&installed)?;
+        context.tidy();
         eprintln!("Removed the plugin {id}");
         client::reload();
         return Ok(());
@@ -831,6 +913,7 @@ fn remove_bento(context: &Context, id: &str) -> Result<(), String> {
         .retain(|plugin, _| !plugins.contains(plugin));
     installed.bentos.remove(id);
     context.save(&installed)?;
+    context.tidy();
     let _ = std::fs::remove_dir_all(profiles::folder(Some(id))?);
     eprintln!("Removed {id}");
     client::reload();
@@ -867,9 +950,11 @@ pub fn list(config_file: &Path) -> Result<(), String> {
         }
         println!("{kind}");
         for (id, entry) in entries {
-            let version = entry
-                .version
-                .as_ref()
+            let locked = lock.plugins.get(id).filter(|_| kind == "plugins");
+            // A plugin's is the lock's: updates move that one.
+            let version = locked
+                .and_then(|locked| locked.version.as_ref())
+                .or(entry.version.as_ref())
                 .map(|version| format!(" {version}"))
                 .unwrap_or_default();
             let with = entry
@@ -885,10 +970,7 @@ pub fn list(config_file: &Path) -> Result<(), String> {
             println!("  {id}{version}  {}{with}{using}", entry.source);
             // What the registry withdrew, by the index last downloaded.
             let commit = match kind {
-                "plugins" => lock
-                    .plugins
-                    .get(id)
-                    .and_then(|locked| locked.commit.clone()),
+                "plugins" => locked.and_then(|locked| locked.commit.clone()),
                 _ => entry.revision.clone(),
             };
             if let (Ok(source), Some(commit)) = (entry.source.parse::<Source>(), commit) {
@@ -907,7 +989,12 @@ pub fn list(config_file: &Path) -> Result<(), String> {
 pub fn check_dir(dir: &Path) -> Result<(), String> {
     match detect(dir)? {
         Package::Theme(theme) => println!("the theme {} is fine", theme.theme.id),
-        Package::Plugin(manifest) => println!("the plugin {} is fine", manifest.plugin.id),
+        Package::Plugin(manifest) => {
+            if let Some(why) = manifest.needs_migration(dir) {
+                return Err(why);
+            }
+            println!("the plugin {} is fine", manifest.plugin.id);
+        }
         Package::Bento(bento) => {
             let brought = bento_themes(dir)?;
             check(dir, &bento, &brought)?;
@@ -918,54 +1005,6 @@ pub fn check_dir(dir: &Path) -> Result<(), String> {
             }
             println!("the bento {} is fine", bento.bento.id);
             println!("{}", share::summary(&bento, brought.len()));
-        }
-    }
-    Ok(())
-}
-
-/// Files a theme or a bento may hold: data and pictures, nothing that
-/// runs.
-const DATA: [&str; 10] = [
-    "toml", "md", "txt", "png", "jpg", "jpeg", "webp", "gif", "svg", "avif",
-];
-
-/// Checks that a theme's or a bento's directory holds only [`DATA`],
-/// besides git's own files and a licence.
-fn data_only(dir: &Path) -> Result<(), String> {
-    let mut queue = vec![dir.to_owned()];
-    while let Some(current) = queue.pop() {
-        let entries = std::fs::read_dir(&current).map_err(|error| error.to_string())?;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if [".git", ".github", ".gitignore", ".gitattributes"].contains(&name.as_str()) {
-                continue;
-            }
-            let kind = entry.file_type().map_err(|error| error.to_string())?;
-            if kind.is_dir() {
-                queue.push(path);
-                continue;
-            }
-            let extension = path
-                .extension()
-                .map(|extension| extension.to_string_lossy().to_lowercase());
-            let licence = ["LICENSE", "LICENCE", "COPYING"]
-                .iter()
-                .any(|stem| name.starts_with(stem));
-            let fits = kind.is_file()
-                && (licence
-                    || extension.is_some_and(|extension| DATA.contains(&extension.as_str())));
-            if !fits {
-                let shown = path
-                    .strip_prefix(dir)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string();
-                return Err(format!(
-                    "{shown} isn't data: themes and bentos hold only {} files and a licence",
-                    DATA.join(", ")
-                ));
-            }
         }
     }
     Ok(())
@@ -991,70 +1030,13 @@ pub(super) fn readable(theme: &ThemeFile) -> Result<(), String> {
     Ok(())
 }
 
-/// For the registry's CI: checks that the files of a release say what its
-/// package file does, and that they're what `add` takes.
-pub fn verify_release(
-    dir: &Path,
-    id: &str,
-    kind: Kind,
-    version: &str,
-    mochi: &str,
-) -> Result<String, String> {
-    let same = |what: &str, found: &str, listed: &str| {
-        if mochi_core::version::parse(found) == mochi_core::version::parse(listed) {
-            Ok(())
-        } else {
-            Err(format!(
-                "its manifest says {what} {found}, the registry {listed}"
-            ))
-        }
-    };
-    let found = detect(dir)?;
-    match (kind, found) {
-        (Kind::Plugin, Package::Plugin(manifest)) => {
-            if manifest.plugin.id != id {
-                return Err(format!("its manifest's id is {:?}", manifest.plugin.id));
-            }
-            same("version", &manifest.plugin.version, version)?;
-            Ok(": build it with Nix and read the code".into())
-        }
-        (Kind::Theme, Package::Theme(theme)) => {
-            if theme.theme.id != id {
-                return Err(format!("its id is {:?}", theme.theme.id));
-            }
-            same("version", &theme.theme.version, version)?;
-            same("mochi", &theme.theme.mochi, mochi)?;
-            data_only(dir)?;
-            readable(&theme)?;
-            Ok(String::new())
-        }
-        (Kind::Bento, Package::Bento(bento)) => {
-            if bento.bento.id != id {
-                return Err(format!("its id is {:?}", bento.bento.id));
-            }
-            same("version", &bento.bento.version, version)?;
-            same("mochi", &bento.bento.mochi, mochi)?;
-            data_only(dir)?;
-            let brought = bento_themes(dir)?;
-            for (_, theme_dir) in &brought {
-                readable(&theme_in(theme_dir)?)?;
-            }
-            check_dir(dir).map(|()| String::new())
-        }
-        (kind, _) => Err(format!(
-            "the registry lists a {}, but its files hold something else",
-            kind.as_str()
-        )),
-    }
-}
-
 /// `mochi bento update`: plugins to their newest release, and themes and
 /// bentos whose source moved on. Without ids, everything Bento installed
 /// from a repository or the registry; a directory only when named. A
 /// bento asks before laying its settings over yours again, and a theme or
 /// a plugin a bento brought follows its bento.
-pub fn update(config_file: &Path, ids: &[String], yes: bool) -> Result<(), String> {
-    let context = Context::new(config_file, yes)?;
+pub fn update(config_file: &Path, ids: &[String], yes: bool, progress: bool) -> Result<(), String> {
+    let context = Context::new(config_file, yes)?.follow(progress);
     let installed = context.installed()?;
     let wanted = |id: &str, entry: &Entry| {
         if ids.is_empty() {
@@ -1063,7 +1045,7 @@ pub fn update(config_file: &Path, ids: &[String], yes: bool) -> Result<(), Strin
             ids.iter().any(|wanted| wanted == id)
         }
     };
-    let mut failed = Vec::new();
+    let mut failed: Vec<(String, String)> = Vec::new();
     let mut changed = false;
 
     let yes = context.yes;
@@ -1083,6 +1065,8 @@ pub fn update(config_file: &Path, ids: &[String], yes: bool) -> Result<(), Strin
         locations: &context.locations,
         confirm: &mut confirm,
         fetch: &Curl,
+        watch: context.watch(),
+        at: None,
     };
     for (id, entry) in &installed.plugins {
         if !wanted(id, entry) {
@@ -1095,13 +1079,22 @@ pub fn update(config_file: &Path, ids: &[String], yes: bool) -> Result<(), Strin
         match installer.run(id, &source, Mode::Update) {
             Ok(Outcome::Installed { revision }) => {
                 changed = true;
-                eprintln!("updated {id} to {}", revision.unwrap_or_default());
+                context.done("plugin", id, id);
+                let version = mochi_plugins::Lock::load(&context.locations.lock)
+                    .unwrap_or_default()
+                    .plugins
+                    .remove(id)
+                    .and_then(|locked| locked.version);
+                eprintln!(
+                    "updated {id} to {}",
+                    version.or(revision).unwrap_or_default()
+                );
             }
             Ok(Outcome::UpToDate { .. }) => eprintln!("{id} is up to date"),
             Ok(Outcome::Declined) => eprintln!("skipped {id}"),
             Err(error) => {
                 eprintln!("mochi: {id}: {error}");
-                failed.push(id.clone());
+                failed.push((id.clone(), error.0));
             }
         }
     }
@@ -1148,17 +1141,21 @@ pub fn update(config_file: &Path, ids: &[String], yes: bool) -> Result<(), Strin
             Ok(false) => {}
             Err(error) => {
                 eprintln!("mochi: {id}: {error}");
-                failed.push(id.clone());
+                failed.push((id.clone(), error));
             }
         }
     }
     if changed {
         client::reload();
     }
-    match failed.len() {
-        0 => Ok(()),
-        1 => Err(format!("{} didn't update", failed[0])),
-        _ => Err(format!("{} didn't update", failed.join(", "))),
+    match failed.as_slice() {
+        [] => Ok(()),
+        // Its reason, where the lines above aren't seen.
+        [(_, error)] if context.followed => Err(error.clone()),
+        failed => {
+            let ids: Vec<&str> = failed.iter().map(|(id, _)| id.as_str()).collect();
+            Err(format!("{} didn't update", ids.join(", ")))
+        }
     }
 }
 
@@ -1171,6 +1168,7 @@ pub fn plan(config_file: &Path, text: &str) -> Result<(), String> {
     let mut out = serde_json::json!({
         "source": source.to_string(),
         "at": fetched.revision,
+        "listed": fetched.listed.is_some(),
     });
     let about =
         |kind: &str, id: &str, name: &str, version: &str, description: &str, authors: &[String]| {
@@ -1195,6 +1193,7 @@ pub fn plan(config_file: &Path, text: &str) -> Result<(), String> {
                 &info.authors,
             );
             details["plugin"] = plugin_json(&manifest, &fetched.dir, &source);
+            details["plugin"]["undrawn"] = manifest.needs_migration(&fetched.dir).is_some().into();
             details
         }
         Package::Theme(theme) => {
@@ -1276,92 +1275,48 @@ pub fn plan(config_file: &Path, text: &str) -> Result<(), String> {
 
 /// What a plugin will run and read, as the terminal's question shows it.
 fn plugin_json(manifest: &Manifest, dir: &Path, source: &Source) -> serde_json::Value {
-    let backend = manifest.backend.as_ref();
+    let details = Details::of_plugin(manifest, dir);
     // An archive with its backend built installs as it is, like a release.
-    let built = match source {
+    let downloads = match source {
         Source::GitRelease { .. } => true,
-        Source::Archive { .. } => backend.is_some_and(|backend| dir.join(&backend.exec).is_file()),
+        Source::Archive { .. } => details.built,
         _ => false,
     };
-    let runs = if built {
-        None
-    } else {
-        mochi_plugins::install::how_to_build(manifest, dir).map(|build| build.to_string())
-    };
-    serde_json::json!({
-        "runs": runs,
-        "downloads": built,
-        "starts": backend.map(|backend| backend.exec.clone()),
-        "needs": backend.map(|backend| backend.needs.clone()).unwrap_or_default(),
-        "missing": manifest.missing_needs(),
-        "reads": manifest.uses.state,
-        "replaces": manifest.views.overrides,
-        "actions": manifest.actions.iter().map(|action| action.name.clone()).collect::<Vec<_>>(),
-    })
+    plugin_here(&details, downloads)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const THEME: &str = r##"
-[theme]
-id = "dusk"
-name = "Dusk"
-version = "0.2.0"
-mochi = "0.0.1"
-
-[dark]
-accent = "#c792ea"
-surface = "#1b1726"
-"##;
-
-    fn dir(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mochi-verify-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        for (path, text) in files {
-            let path = dir.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
-        dir
-    }
-
-    #[test]
-    fn a_release_must_match_the_registry_and_hold_only_data() {
-        let fine = dir("fine", &[(themes::MANIFEST, THEME), ("README.md", "Dusk")]);
-        let verify =
-            |dir: &Path, version: &str| verify_release(dir, "dusk", Kind::Theme, version, "0.0.1");
-        assert_eq!(verify(&fine, "0.2.0"), Ok(String::new()));
-        assert!(
-            verify(&fine, "0.3.0")
-                .unwrap_err()
-                .contains("version 0.2.0")
-        );
-        assert!(
-            verify_release(&fine, "dusk", Kind::Plugin, "0.2.0", "0.0.1")
-                .unwrap_err()
-                .contains("something else")
-        );
-
-        let script = dir(
-            "script",
-            &[(themes::MANIFEST, THEME), ("install.sh", "rm -rf ~")],
-        );
-        assert!(
-            verify(&script, "0.2.0")
-                .unwrap_err()
-                .contains("install.sh isn't data")
-        );
-
-        let dim = dir(
-            "dim",
-            &[(themes::MANIFEST, &THEME.replace("#1b1726", "#ffffff"))],
-        );
-        assert!(verify(&dim, "0.2.0").unwrap_err().contains("contrast"));
-
-        for dir in [fine, script, dim] {
-            std::fs::remove_dir_all(dir).unwrap();
-        }
-    }
+/// What a plugin's files say, and what that takes on this machine: how it
+/// builds, which programs it runs aren't here, and what its build lacks.
+/// `downloads` when it comes built.
+pub(super) fn plugin_here(details: &Details, downloads: bool) -> serde_json::Value {
+    let build = if downloads {
+        None
+    } else {
+        mochi_plugins::install::build_for(details)
+    };
+    // Nix brings both the build's tools and the programs it runs.
+    let nix = matches!(build, Some(Build::Nix | Build::Flake));
+    let missing: Vec<&String> = details
+        .needs
+        .iter()
+        .filter(|need| !mochi_plugins::on_path(need))
+        .collect();
+    let lacks = match &build {
+        Some(Build::Command(command)) => mochi_plugins::install::missing_tools(command),
+        _ => Vec::new(),
+    };
+    serde_json::json!({
+        "runs": build.as_ref().map(Build::to_string),
+        "nix": nix,
+        "downloads": downloads,
+        "starts": details.starts,
+        "needs": details.needs,
+        "missing": missing,
+        "lacks": lacks,
+        "reads": details.reads,
+        "replaces": details.replaces,
+        "actions": details.actions,
+        "adds": details.adds,
+        "icon": details.icon,
+    })
 }

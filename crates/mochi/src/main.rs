@@ -327,6 +327,8 @@ fn plugins(config: Option<PathBuf>, action: PluginsAction, json: bool) -> Result
                 locations: &locations,
                 confirm: &mut confirm,
                 fetch: &Curl,
+                watch: None,
+                at: None,
             };
             if installer.remove(&id).map_err(|error| error.to_string())? {
                 println!("removed {id}");
@@ -509,6 +511,8 @@ fn plugins_install(
         locations,
         confirm: &mut confirm,
         fetch: &Curl,
+        watch: None,
+        at: None,
     };
     let mut changed = false;
     let mut failed = 0;

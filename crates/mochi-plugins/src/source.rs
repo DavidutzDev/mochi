@@ -13,8 +13,8 @@
 //!   directory.
 //! - `path:~/code/my-plugin` uses a directory where it is.
 //! - `bento:pomodoro` installs the newest release in Bento's registry that
-//!   this Mochi runs, at the commit a reviewer read. `bento:pomodoro:0.3.0`
-//!   picks a release, and `bento:friends/pomodoro` another registry.
+//!   this Mochi runs, at the commit it lists. `bento:pomodoro:0.3.0` picks a
+//!   release, and `bento:friends/pomodoro` another registry.
 
 use std::fmt;
 use std::path::{Path, PathBuf};

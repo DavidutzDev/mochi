@@ -46,7 +46,7 @@ Mochi can build a plugin with Nix, so people on NixOS, or without the plugin's b
 | `python` | `pyproject.toml` or `requirements.txt` | Runs the backend with a Python that has its dependencies, from nixpkgs' Python packages. |
 | `files` | `exec` already there | Uses the plugin as it is: a script, or a release archive with a built binary, which gets patched to find NixOS's libraries. |
 
-In every case the backend ends up at `exec`, with the `needs` on its PATH and `#!/usr/bin/env` lines pointing at them. For compiled languages without a lock file Nix can read, like Java, publish releases: a release archive works as `src` too.
+In every case the backend ends up at `exec`, with the `needs` on its PATH and `#!/usr/bin/env` lines pointing at them. A program in `needs` that nixpkgs has no package for stops home-manager's build, which can take it from `runtimeInputs`. `mochi plugins install` and Bento go on with a warning, and the backend looks for it on the machine's PATH. For compiled languages without a lock file Nix can read, like Java, publish releases: a release archive works as `src` too.
 
 ## `[release]`
 

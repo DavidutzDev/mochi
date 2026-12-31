@@ -52,6 +52,8 @@ pub struct Store {
     modules: Option<Vec<String>>,
     base: Tables,
     changes: Changes,
+    /// Why the changes in the file don't apply, when they don't.
+    ignored: Option<String>,
     /// The system prefers light colors, for `appearance = "auto"`.
     system_light: bool,
     /// Changes being tried, over `changes`: the settings panel's preview,
@@ -74,7 +76,9 @@ pub struct Loaded {
 impl Store {
     /// Reads the files and the changes. A file with an error is an error;
     /// changes that no longer fit, say after an update renamed an option,
-    /// are set aside with a warning so Mochi still starts.
+    /// are set aside with a warning so Mochi still starts. Changes for a
+    /// module that isn't there, like a plugin that was removed, are skipped
+    /// on their own.
     pub fn load(
         config_file: &Path,
         modules: Option<Vec<String>>,
@@ -89,6 +93,7 @@ impl Store {
             modules,
             base: Tables::default(),
             changes: Changes::default(),
+            ignored: None,
             system_light: false,
             preview: Changes::default(),
             defaults: complete(defaults(&catalog), &sections),
@@ -105,27 +110,50 @@ impl Store {
         }
         // Without changes first: their errors are only warnings.
         let plain = store.resolve(&Changes::default(), &catalog)?;
-        let changes = match Changes::load(&store.changes_file) {
-            Ok(mut changes) => {
-                mochi_core::config::migrate(&mut changes.config);
-                changes
-            }
+        let mut changes = match Changes::load(&store.changes_file) {
+            Ok(changes) => changes,
             Err(error) => {
                 tracing::warn!(%error, "ignoring the settings panel's changes");
+                store.ignored = Some(error.to_string());
                 return Ok((store, plain));
             }
         };
+        mochi_core::config::migrate(&mut changes.config);
+        let gone = skip_gone(&mut changes.config, &catalog.ids());
         let changes = store.pruned(changes);
         match store.resolve(&changes, &catalog) {
-            Ok(loaded) => {
+            Ok(loaded) if gone.is_empty() => {
                 store.keep(changes);
+                Ok((store, loaded))
+            }
+            // The file keeps them until the next change: the module may
+            // only be missing from this version of Mochi.
+            Ok(loaded) => {
+                tracing::info!(modules = gone.join(", "), file = %store.changes_file.display(), "ignoring the settings panel's changes for modules that aren't there");
+                store.changes = changes;
                 Ok((store, loaded))
             }
             Err(error) => {
                 tracing::warn!(%error, file = %store.changes_file.display(), "ignoring the settings panel's changes");
+                store.ignored = Some(match error {
+                    // Its path is config.toml's.
+                    ConfigError::Invalid { message, .. } => message,
+                    other => other.to_string(),
+                });
                 Ok((store, plain))
             }
         }
+    }
+
+    /// Why the panel's changes don't apply, when the file has some that
+    /// no longer fit.
+    pub fn ignored(&self) -> Option<&str> {
+        self.ignored.as_deref()
+    }
+
+    /// Takes the changes for modules that aren't there out of the file.
+    pub fn tidy(&mut self) {
+        self.keep(self.changes.clone());
     }
 
     /// The settings panel has changes over the files.
@@ -172,13 +200,14 @@ impl Store {
 
     /// Makes `changes` the current ones, and saves them when they differ.
     fn keep(&mut self, changes: Changes) {
-        let saved = Changes::load(&self.changes_file).unwrap_or_default();
-        if saved != changes
+        let saved = Changes::load(&self.changes_file).ok();
+        if saved.as_ref() != Some(&changes)
             && let Err(error) = changes.save(&self.changes_file)
         {
             tracing::warn!(%error, file = %self.changes_file.display(), "cannot save the settings panel's changes");
         }
         self.changes = changes;
+        self.ignored = None;
     }
 
     /// Runs an op that changes something: checks the result, keeps it and
@@ -548,7 +577,8 @@ impl Store {
             "modules": modules,
             "placements": placements,
             "enabled": enabled,
-            "changes": !self.changes.is_empty(),
+            // Ones that don't apply can still be undone.
+            "changes": !self.changes.is_empty() || self.ignored.is_some(),
             "previewing": !self.preview.is_empty(),
             "fixed_modules": self.modules.is_some(),
             "actions": self.actions,
@@ -667,6 +697,37 @@ fn leaf_paths(table: &Table, prefix: &mut Vec<String>, out: &mut Vec<Vec<String>
         }
         prefix.pop();
     }
+}
+
+/// Takes what `config` says about modules that aren't among `known` out of
+/// it, and names them.
+fn skip_gone(config: &mut Table, known: &[&str]) -> Vec<String> {
+    let mut gone = std::collections::BTreeSet::new();
+    if let Some(Value::Array(ids)) = config.get_mut("modules") {
+        ids.retain(|id| match id.as_str() {
+            Some(id) if !known.contains(&id) => {
+                gone.insert(id.to_owned());
+                false
+            }
+            _ => true,
+        });
+    }
+    for map in ["module", "bubbles"] {
+        let Some(Value::Table(entries)) = config.get_mut(map) else {
+            continue;
+        };
+        // Bubbles have options of their own beside the modules' tables.
+        let ids: Vec<String> = entries
+            .iter()
+            .filter(|(id, value)| value.is_table() && !known.contains(&id.as_str()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            changes::remove(config, &[map, &id]);
+            gone.insert(id);
+        }
+    }
+    gone.into_iter().collect()
 }
 
 /// `preview` laid over `changes`, as one set of changes.
@@ -994,11 +1055,8 @@ fn sections(catalog: &Catalog) -> Vec<Section> {
         let comments = Comments::parse(&example);
         let table = format!("module.{id}");
         let (title, description) = comments.heading(&table).unwrap_or_default();
-        let title = if title.is_empty() {
-            options::title(id)
-        } else {
-            title
-        };
+        let (name, icon) = called(catalog, id);
+        let title = if title.is_empty() { name } else { title };
         let schema = module.settings_schema().unwrap_or_else(|| json!({}));
         out.push(Section {
             id: id.to_owned(),
@@ -1010,7 +1068,7 @@ fn sections(catalog: &Catalog) -> Vec<Section> {
             } else {
                 Group::Modules
             },
-            icon: icon(id).to_owned(),
+            icon,
             module: Some(id.to_owned()),
             fields: options::fields(&schema, "config", &table, &comments, &config_defaults),
         });
@@ -1082,21 +1140,36 @@ fn available(catalog: &Catalog) -> Vec<Available> {
         .iter()
         .map(|module| {
             let id = module.id();
+            let (name, icon) = called(catalog, id);
             let comments = Comments::parse(&example(catalog, module.as_ref()));
             let title = comments
                 .heading(&format!("module.{id}"))
                 .map(|(title, _)| title)
                 .filter(|title| !title.is_empty())
-                .unwrap_or_else(|| options::title(id));
+                .unwrap_or(name);
             Available {
                 id: id.to_owned(),
                 title,
-                icon: icon(id).to_owned(),
+                icon,
                 plugin: catalog.plugins.contains_key(id),
                 bubbles: module.bubbles(),
             }
         })
         .collect()
+}
+
+/// What the sidebar calls a module, and its icon: a plugin's are the ones
+/// Discover shows, from its manifest.
+fn called(catalog: &Catalog, id: &str) -> (String, String) {
+    let Some(plugin) = catalog.plugins.get(id) else {
+        return (options::title(id), icon(id).to_owned());
+    };
+    let manifest = plugin.manifest();
+    let own = mochi_plugins::registry::Details::of_plugin(manifest, plugin.dir()).icon;
+    (
+        manifest.plugin.name.clone(),
+        own.unwrap_or_else(|| icon(id).to_owned()),
+    )
 }
 
 /// A builtin module's icon in the sidebar.
@@ -1313,6 +1386,49 @@ mod tests {
                 .iter()
                 .any(|field| field.path == "theme.colors.accent")
         );
+    }
+
+    #[test]
+    fn a_plugins_section_goes_by_its_manifest() {
+        let config = temp("plugin-name");
+        let home = config.parent().unwrap();
+        for (id, heading) in [("chrono", ""), ("meteo", "# Forecast: The next days.\n")] {
+            let dir = home.join(id);
+            std::fs::create_dir_all(dir.join("views")).unwrap();
+            std::fs::write(
+                dir.join("mochi-plugin.toml"),
+                format!(
+                    "[plugin]\nid = \"{id}\"\nname = \"The {id}\"\nversion = \"0.1.0\"\napi = 1\n\
+                     [[contributions]]\ntarget = \"control-center\"\nkind = \"card\"\n\
+                     id = \"card\"\ntitle = \"{id}\"\nicon = \"alarm\"\nview = \"Card\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join("settings.toml"),
+                format!("{heading}[module.{id}]\n# How many.\n# count = 1\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            home.join("plugins.toml"),
+            format!(
+                "[plugins.chrono]\nsource = \"path:{0}/chrono\"\n\
+                 [plugins.meteo]\nsource = \"path:{0}/meteo\"\n",
+                home.display()
+            ),
+        )
+        .unwrap();
+        let catalog = modules::catalog(&config).unwrap();
+        let sections = sections(&catalog);
+        let of = |id: &str| {
+            let section = sections.iter().find(|section| section.id == id).unwrap();
+            (section.title.as_str(), section.icon.as_str())
+        };
+        assert_eq!(of("chrono"), ("The chrono", "alarm"));
+        // Its settings.toml names it.
+        assert_eq!(of("meteo"), ("Forecast", "alarm"));
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -1873,9 +1989,52 @@ mod tests {
             "[config.module.osd]\nrenamed_option = 1\n",
         )
         .unwrap();
-        let (store, loaded) = Store::load(&config, None).unwrap();
+        let (mut store, loaded) = Store::load(&config, None).unwrap();
         assert_eq!(loaded.config, Config::default());
         assert!(store.changes.is_empty());
+        assert!(store.ignored().unwrap().contains("renamed_option"));
+        // The panel offers to undo them, and that drops them.
+        assert_eq!(store.snapshot()["changes"], true);
+        store.change(&Op::Discard).unwrap();
+        assert_eq!(store.ignored(), None);
+        assert_eq!(store.snapshot()["changes"], false);
+        assert!(!Changes::path(&config).exists());
+
+        std::fs::write(Changes::path(&config), "not toml").unwrap();
+        let (mut store, _) = Store::load(&config, None).unwrap();
+        assert!(store.ignored().is_some());
+        store.change(&Op::Discard).unwrap();
+        assert!(!Changes::path(&config).exists());
+        std::fs::remove_dir_all(config.parent().unwrap()).unwrap();
+    }
+
+    /// A plugin's bubble was moved in the panel, then the plugin removed:
+    /// the other changes still apply.
+    #[test]
+    fn changes_for_a_module_that_is_gone_are_skipped_alone() {
+        let config = temp("gone");
+        let file = Changes::path(&config);
+        let text = "[config]\nmodules = [\"osd\", \"was-here\"]\n\
+                    [config.bubbles]\nnews_ms = 100\n\
+                    [config.bubbles.was-here]\narea = \"center-left\"\norder = 1\n\
+                    [config.bubbles.media]\norder = 7\n\
+                    [config.module.was-here]\nsize = 3\n";
+        std::fs::write(&file, text).unwrap();
+        let (mut store, loaded) = Store::load(&config, None).unwrap();
+        assert_eq!(store.ignored(), None);
+        assert_eq!(loaded.config.modules, ["osd"]);
+        assert_eq!(loaded.config.bubbles.news_ms, 100);
+        assert_eq!(loaded.config.bubbles.modules["media"].order, Some(7));
+        // Reading them leaves the file alone; Bento's remove tidies it.
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        store.tidy();
+        assert_eq!(
+            Changes::load(&file).unwrap().config,
+            toml::from_str::<Table>(
+                "modules = [\"osd\"]\nbubbles.news_ms = 100\nbubbles.media.order = 7"
+            )
+            .unwrap()
+        );
         std::fs::remove_dir_all(config.parent().unwrap()).unwrap();
     }
 }

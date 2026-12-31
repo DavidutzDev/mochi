@@ -19,7 +19,7 @@ mochi bento update                       # move to newer releases
 
 ## Turning it on
 
-Bento is off until you turn it on. What it installs comes from other people. Themes and bentos are settings, so the most they can do is change how your desktop looks and behaves, and you can switch back to your own setup. Plugins are programs: once installed, a plugin runs with the same rights as you, so it could read your files or send them somewhere, and a bento can bring plugins with it. Someone reads each plugin's code before the registry lists it, and the themes and bentos there are checked automatically, which stops a lot but not everything; nothing installed from a link or a repository is checked at all.
+Bento is off until you turn it on. What it installs comes from other people. Themes and bentos are settings, so the most they can do is change how your desktop looks and behaves, and you can switch back to your own setup. Plugins are programs: once installed, a plugin runs with the same rights as you, so it could read your files or send them somewhere, and a bento can bring plugins with it. Someone approves each package before the registry lists it, but that isn't a code review: nobody has checked what a plugin's code does, and nobody has looked at what you install from a link. Once Bento is on, **Install** on a plugin in Discover installs it at once. Its page says what it runs and links to its code.
 
 The settings' Bento page explains this and has a button to turn it on, or set this in `config.toml`:
 
@@ -38,10 +38,18 @@ The [settings panel](modules/settings.md) has a Bento group at the bottom of its
 
 While Bento is off, Discover says what Bento installs and what can go wrong, with a button to turn it on: see [Turning it on](#turning-it-on).
 
-- **Discover** lists the registry: a card per package, with its first screenshot, a search, and filters for plugins, widgets (plugins tagged `widget`), themes and bentos. A card opens the package's page: its screenshots, who looks after it, its license and repository, then **Install** and, for themes and bentos, **Try**. Under the cards, a field takes anything else `add` takes, like a repository or a gist.
-- **Install** first shows what it will do, the same as the terminal's question: what a plugin builds, starts, runs and reads; a theme's colors; a bento's settings, themes, widgets and wallpaper, and the plugins it needs with what each runs. Nothing happens until you press Install again. A bento whose settings don't check, or that needs a plugin that can't be installed, can't be installed.
-- **Installed** lists your own setup and each bento, with **Use** to switch to one, then the themes, with **Use** to put one on, and the plugins. It has **Update** where the registry has a newer release, **Update all**, and **Remove**, which asks once more. What a bento brought follows its bento. A release the registry withdrew says so in red.
+- **Discover** lists the registry: a card per package, with filters for plugins, widgets, themes and bentos. **Install** on a card installs a plugin or a theme with one click, and becomes **Settings** or **Use** once it's there, or **Update** when the registry has a newer release. The card itself opens the package's page: its screenshots, license and repository, what a plugin adds to Mochi, and what it builds, starts, runs and reads.
+- The field at the top searches names, descriptions, tags and people. It takes links too: a person's page, like `https://github.com/someone`, lists what they have in the registry, and a repository's shows its package. **Look at it** reads a repository or a gist the registry doesn't have, and shows what installing it does.
+- **Installed** lists your own setup and each bento, with **Use** to switch to one, then the themes, with **Use** to put one on, and the plugins, with **Settings**. It has **Update** where the registry has a newer release, **Update all**, and **Remove**, which asks once more. What a bento brought follows its bento. A release the registry withdrew has a red mark and says why.
 - **Share** makes a bento of this setup, with the parts you pick, or your look as a theme, in a directory you name, and lists what it wrote and what it left out.
+
+Three things show what they will do first, the same as the terminal's question, and wait for a second Install:
+
+- What comes from a link, since nobody approved it.
+- A bento, since its settings go over yours: the settings, themes, widgets and wallpaper it brings, and what each plugin it needs runs. One whose settings don't check, or that needs a plugin that can't be installed, can't be installed.
+- A plugin that needs a program this computer doesn't have, or whose release the registry's index says nothing about.
+
+Installs and updates run one after the other, and you can queue more while one builds. A line above the list says what's happening and what the build prints, with **Stop**, which leaves nothing behind. When one fails, **See why** shows the end of its log, to copy or to take to the plugin's repository. You can close the panel in the meantime: a notification says how it ended.
 
 The panel runs `mochid bento` for each of these, so it does exactly what the terminal does, and stays usable while a plugin builds.
 
@@ -140,11 +148,11 @@ The plugins a bento needs run while it's in use, since its list of modules is th
 
 ## Trying
 
-`mochi bento try` applies a theme, or a bento's settings and theme, without keeping them, through the settings panel's preview. It opens the panel, whose bar at the bottom has **Keep**, which makes them changes like any other, and **Drop**, which goes back; `mochi ipc settings keep` and `drop` do the same, and a reload drops them too. It needs the settings module running. A bento's widgets, wallpaper and plugins only come with `add`; `try` leaves out the modules whose plugins aren't installed, and says which. The themes it needs stay installed after a Drop, and `mochi bento remove <theme>` takes one out.
+`mochi bento try` applies a theme, or a bento's settings and theme, without keeping them, through the settings panel's preview. It opens the panel's Themes page, or stays on Discover when you press **Try** there. The bar at the bottom has **Keep**, which makes them changes like any other, and **Drop**, which goes back; `mochi ipc settings keep` and `drop` do the same, and a reload drops them too. It needs the settings module running. A bento's widgets, wallpaper and plugins only come with `add`; `try` leaves out the modules whose plugins aren't installed, and says which. The themes it needs stay installed after a Drop, and `mochi bento remove <theme>` takes one out.
 
 ## The registry
 
-Bento's registry lists plugins, themes and bentos whose releases someone checked. Each release is pinned to a commit: installing clones the package's own repository at that commit, the code a reviewer read, never a branch that moved since. A person reads the code of every plugin release before it's listed; themes and bentos, which run nothing, are listed once checks pass.
+Bento's registry lists plugins, themes and bentos that a person approved. Each release is pinned to a commit: installing clones the package's own repository at that commit, never a branch that moved since, so what people get only changes when the registry approves the change. Nobody reads all the code, so install a plugin when you trust who made it.
 
 ```
 $ mochi bento search purple
@@ -152,7 +160,7 @@ dusk                 theme   0.2.0      Purple evening
 $ mochi bento info dusk
 Dusk (dusk), a theme
   Purple evening
-  by someone, MIT
+  by someone, MIT license
   repository https://github.com/someone/mochi-dusk
   0.3.0      1c522779b3 needs Mochi 0.0.9
   0.2.0      6c2755f1dc what `add` installs
@@ -178,24 +186,40 @@ The registry can withdraw a release. A yanked one is no longer installed, and `m
 friends = "https://friends.example/index.json"
 ```
 
-`mochi bento add bento:friends/pomodoro` installs from it. A `bento` entry points the default registry elsewhere. Anyone can run one: the registry's repository is a template in Mochi's source, in `examples/bento-registry`, with its checks.
+`mochi bento add bento:friends/pomodoro` installs from it. A `bento` entry points the default registry elsewhere. To run one, fork [DavidutzDev/bento](https://github.com/DavidutzDev/bento), empty its `packages/`, and set its Pages to build with GitHub Actions. Its index is then at `https://<owner>.github.io/<repository>/index.json`.
 
 ### Publishing
 
-The registry is a git repository with a file per package, `packages/<id>.toml`, naming its repository, its maintainers, its license and each release's version, commit and oldest Mochi. A pull request adds one, or a release to one. Its README says what's checked and who merges.
+The registry is a git repository, [DavidutzDev/bento](https://github.com/DavidutzDev/bento), with a small file per package, `packages/<id>.toml`. It names the package's repository and the commit of it people get:
 
-`mochi bento publish` sends one for you. Run it in your package's repository, with the release committed, tagged and pushed:
-
-```sh
-git tag v1.0.0 && git push --tags
-mochi bento publish --tag dark --tag purple
+```toml
+repository = "https://github.com/someone/mochi-dusk"
+commit = "6c2755f1dc0b4f0e7f3b8d6a4c1e9f2a5b7d8c90"
+tags = ["dark", "purple"]
 ```
 
-It checks the release as the registry's CI will, from your manifest and LICENSE file, writes the package's file or adds the release to the one there, shows it, and with your yes opens the pull request from a fork of the registry, with [gh](https://cli.github.com). A plugin's manifest doesn't say which Mochi it needs, so give it with `--mochi 0.0.8`; it's the running Mochi otherwise. `--print` only prints the file, to send by hand, and `--registry owner/name` sends it to another registry.
+A pull request adds that file, or moves its `commit` for a new version, and a maintainer of the registry approves it by hand. A few minutes after the merge, the package is in Discover.
 
-To send each release as you tag it, copy `examples/bento-publish.yml` from Mochi's source into your repository's `.github/workflows/`, with a `BENTO_TOKEN` secret that can open pull requests.
+`mochi bento publish` sends the pull request for you. Run it in your package's repository, with your work committed and pushed. For an update, raise `version` in the manifest first.
 
-`mochid bento registry check`, `index` and `diff` are the tools the registry's CI runs, and `mochi bento check` runs the same checks on your package before you send it.
+```sh
+mochi bento publish --tags dark,purple
+```
+
+It checks the package, shows the file, and with your yes opens the pull request from a fork of the registry, with [gh](https://cli.github.com). `--print` only prints the file, to send by hand, and `--registry owner/name` sends it to another registry. A plugin's manifest doesn't say which Mochi it needs, so name it with `--mochi 0.6.0` when it uses something Mochi 0.5.0 doesn't have.
+
+An AI agent can do the same from your repository's address, without Mochi: the registry's [AGENTS.md](https://github.com/DavidutzDev/bento/blob/main/AGENTS.md) has the steps.
+
+The rest of what Discover shows comes from your repository at that commit:
+
+- The name, the version and the description come from the manifest, and the license from the LICENSE file.
+- Screenshots are the `.png`, `.jpg` and `.webp` files with `screenshot` in their name, or the ones a bento's manifest lists.
+- A plugin's icon is its control center card's `icon`, or the first icon in its [`[[contributions]]`](plugin-manifest.md#contributions). Without one it's a puzzle piece.
+- Where it shows, like a card, a bubble or a launcher search, also comes from its contributions and `[bubbles]`. A plugin that adds a widget is under Widgets, tagged or not.
+- What it runs comes from `[backend]`: `build`, `exec` and `needs`, with the modules it reads and its actions.
+- A theme's card shows its colors, and a bento's page the plugins and themes it brings.
+
+`mochi bento check` reads the package in a directory the way installing it does, and says what's wrong with it.
 
 ## bento.toml
 

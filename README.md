@@ -89,7 +89,7 @@ The [documentation](https://davidutzdev.github.io/mochi/) covers everything:
 Everything runs from the dev shell, `nix develop`:
 
 ```sh
-cargo run -p mochid        # the shell, with views that reload as you edit them
+cargo run -p mochid        # the shell and its interface, with views that reload as you edit them
 cargo test --workspace     # the tests
 ```
 

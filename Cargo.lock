@@ -3878,6 +3878,7 @@ name = "mochi-plugins"
 version = "0.5.0"
 dependencies = [
  "blake3",
+ "libc",
  "mochi-protocol",
  "serde",
  "serde_json",

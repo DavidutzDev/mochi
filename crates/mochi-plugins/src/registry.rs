@@ -1,28 +1,20 @@
-//! Bento's registry: an index of plugins, themes and bentos whose releases
-//! someone reviewed, each pinned to a commit.
+//! Bento's registry: an index of plugins, themes and bentos, each pinned to
+//! a commit.
 //!
-//! The registry is a git repository with a file per package,
-//! `packages/<id>.toml`:
+//! The registry is a git repository, <https://github.com/DavidutzDev/bento>,
+//! with a file per package, `packages/<id>.toml`:
 //!
 //! ```toml
-//! kind = "plugin"
-//! name = "Pomodoro"
-//! description = "A focus timer"
 //! repository = "https://github.com/User/mochi-pomodoro"
-//! maintainers = ["User"]
-//! license = "MIT"
-//! tags = ["productivity", "widget"]
-//!
-//! [[release]]
-//! version = "0.3.0"
 //! commit = "4f1c2a9d0e7b5a3c1d2e3f4a5b6c7d8e9f0a1b2c"
-//! mochi = "0.0.8"
+//! tags = ["productivity", "widget"]
 //! ```
 //!
-//! Its CI checks every file and publishes them together as `index.json`,
-//! which Mochi downloads and keeps in `$XDG_CACHE_HOME/mochi/bento/`. The
-//! code stays in each package's own repository; installing clones it at
-//! the release's commit, the one a reviewer read.
+//! A person approves each of these files. Its `bento.py` reads the rest from
+//! the package's repository at that commit and publishes every package
+//! together as `index.json`, which is what this reads: Mochi downloads it
+//! and keeps it in `$XDG_CACHE_HOME/mochi/bento/`. The code stays in each
+//! package's own repository, and installing clones it at the commit listed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -60,7 +52,7 @@ impl Kind {
     }
 }
 
-/// `packages/<id>.toml`, and a package in `index.json`.
+/// A package in `index.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
@@ -78,8 +70,7 @@ pub struct Package {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
-    /// Pictures of it: paths in its repository in `packages/`, URLs in
-    /// the index.
+    /// Pictures of it, as URLs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screenshots: Vec<String>,
     #[serde(rename = "release")]
@@ -91,9 +82,9 @@ pub struct Package {
 pub struct Release {
     /// The version its manifest says.
     pub version: String,
-    /// The full commit a reviewer read.
+    /// The full commit that gets installed.
     pub commit: String,
-    /// The oldest Mochi it works with, as its manifest says.
+    /// The oldest Mochi it works with.
     pub mochi: String,
     /// Why it shouldn't be installed any more. Installed ones keep
     /// working, with a warning.
@@ -105,51 +96,6 @@ pub struct Release {
 }
 
 impl Package {
-    /// Checks what a reviewer can't see at a glance.
-    pub fn check(&self, id: &str) -> Result<(), String> {
-        crate::manifest::check_id(id)?;
-        if self.name.trim().is_empty() {
-            return Err("`name` is empty".into());
-        }
-        if !self.repository.starts_with("https://") {
-            return Err(format!(
-                "`repository` must be an https:// URL, not {:?}",
-                self.repository
-            ));
-        }
-        if self.maintainers.is_empty() {
-            return Err("`maintainers` names nobody".into());
-        }
-        if self.license.trim().is_empty() {
-            return Err("`license` is empty".into());
-        }
-        if self.releases.is_empty() {
-            return Err("it has no [[release]]".into());
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for release in &self.releases {
-            let at = format!("[[release]] {}", release.version);
-            version::parse(&release.version)
-                .ok_or_else(|| format!("{at}: `version` isn't a version like \"1.0.0\""))?;
-            version::parse(&release.mochi)
-                .ok_or_else(|| format!("{at}: `mochi` isn't a version like \"0.0.8\""))?;
-            let full = release.commit.len() == 40
-                && release
-                    .commit
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-            if !full {
-                return Err(format!(
-                    "{at}: `commit` must be a full commit, 40 lowercase hex digits"
-                ));
-            }
-            if !seen.insert(version::parse(&release.version)) {
-                return Err(format!("{at}: two releases have this version"));
-            }
-        }
-        Ok(())
-    }
-
     /// The release to install: `wanted`, or the newest this Mochi runs.
     /// Yanked and malicious ones are never picked.
     pub fn pick(&self, wanted: Option<&str>) -> Result<&Release, String> {
@@ -193,13 +139,6 @@ impl Package {
             .iter()
             .find(|release| release.commit == commit)
     }
-
-    /// `owner/repo` for a GitHub repository.
-    pub fn github(&self) -> Option<&str> {
-        self.repository
-            .strip_prefix("https://github.com/")
-            .map(|rest| rest.trim_end_matches('/').trim_end_matches(".git"))
-    }
 }
 
 /// `index.json`.
@@ -207,6 +146,105 @@ impl Package {
 pub struct Index {
     pub format: u32,
     pub packages: BTreeMap<String, Package>,
+    /// What each package's own files say, by id. Beside the packages and
+    /// not in them: a Mochi from before these refuses a package with fields
+    /// it doesn't know, and skips this.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub details: BTreeMap<String, Details>,
+}
+
+/// What a package's files say about it, read from its newest release when
+/// the index is made: Discover shows it with nothing downloaded. Fields only
+/// get added here, and a reader skips the ones it doesn't know.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Details {
+    /// The release these were read from.
+    pub version: String,
+    /// A plugin's icon: its card's in the control center, or the first it
+    /// gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Where a plugin shows, as `<module>/<kind>`, like
+    /// `control-center/card`, and `bubble` when it has some.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub adds: Vec<String>,
+    /// The program a plugin runs, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starts: Option<String>,
+    /// The command that builds that program.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    /// It has a `flake.nix`, which Nix builds it with.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub flake: bool,
+    /// The program is in the repository already, like a script.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub built: bool,
+    /// The programs a plugin runs, the modules whose state it reads, the
+    /// views it replaces and its actions, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replaces: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<String>,
+    /// The colors a theme sets, by role, in the versions it has.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dark: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub light: BTreeMap<String, String>,
+    /// The plugins a bento needs, and the themes it brings.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
+}
+
+impl Details {
+    /// What a plugin's manifest and the files next to it say.
+    pub fn of_plugin(manifest: &crate::Manifest, dir: &Path) -> Self {
+        let offers = &manifest.contributions;
+        let icon = offers
+            .iter()
+            .filter(|offer| offer.target == "control-center" && offer.kind == "card")
+            .chain(offers)
+            .find_map(|offer| offer.icon.clone());
+        let mut adds: Vec<String> = Vec::new();
+        let bubble = manifest.bubbles.is_some().then(|| "bubble".to_owned());
+        for place in offers
+            .iter()
+            .map(|offer| format!("{}/{}", offer.target, offer.kind))
+            .chain(bubble)
+        {
+            if !adds.contains(&place) {
+                adds.push(place);
+            }
+        }
+        let backend = manifest.backend.as_ref();
+        Self {
+            version: manifest.plugin.version.clone(),
+            icon,
+            adds,
+            starts: backend.map(|backend| backend.exec.clone()),
+            build: backend.and_then(|backend| backend.build.clone()),
+            flake: dir.join("flake.nix").is_file(),
+            built: backend.is_some_and(|backend| dir.join(&backend.exec).is_file()),
+            needs: backend
+                .map(|backend| backend.needs.clone())
+                .unwrap_or_default(),
+            reads: manifest.uses.state.clone(),
+            replaces: manifest.views.overrides.clone(),
+            actions: manifest
+                .actions
+                .iter()
+                .map(|action| action.name.clone())
+                .collect(),
+            ..Self::default()
+        }
+    }
 }
 
 impl Index {
@@ -450,19 +488,48 @@ mod tests {
     }
 
     #[test]
-    fn package_files_are_checked() {
-        let fine = package(&[("1.0.0", "0.0.1")]);
-        assert_eq!(fine.check("clock"), Ok(()));
-        let mut short = fine.clone();
-        short.releases[0].commit = "4f1c2a9".into();
-        assert!(short.check("clock").unwrap_err().contains("full commit"));
-        let mut http = fine.clone();
-        http.repository = "http://example.com/clock".into();
-        assert!(http.check("clock").unwrap_err().contains("https://"));
-        let twice = package(&[("1.0.0", "0.0.1"), ("1.0", "0.0.1")]);
-        assert!(twice.check("clock").unwrap_err().contains("two releases"));
-        assert!(fine.check("Clock").is_err());
-        assert_eq!(fine.github(), Some("User/clock"));
+    fn a_plugin_says_where_it_shows_and_what_it_runs() {
+        let manifest = crate::Manifest::parse(
+            r#"
+            [plugin]
+            id = "headset"
+            name = "Headset"
+            version = "0.3.0"
+            api = 1
+            [backend]
+            exec = "target/release/headset"
+            build = "cargo build --release"
+            needs = ["headsetcontrol"]
+            [bubbles]
+            area = "right"
+            [[contributions]]
+            target = "control-center"
+            kind = "page"
+            id = "page"
+            title = "Headset"
+            icon = "headphones"
+            [[contributions]]
+            target = "control-center"
+            kind = "card"
+            id = "card"
+            title = "Headset"
+            icon = "headset_mic"
+            [[contributions]]
+            target = "control-center"
+            kind = "card"
+            id = "other"
+            title = "Chat mix"
+            "#,
+        )
+        .unwrap();
+        let details = Details::of_plugin(&manifest, Path::new("/nonexistent"));
+        assert_eq!(details.icon.as_deref(), Some("headset_mic"));
+        assert_eq!(
+            details.adds,
+            ["control-center/page", "control-center/card", "bubble"]
+        );
+        assert_eq!(details.needs, ["headsetcontrol"]);
+        assert!(!details.built && !details.flake);
     }
 
     #[test]
@@ -470,8 +537,18 @@ mod tests {
         let index = Index {
             format: FORMAT,
             packages: BTreeMap::from([("clock".into(), package(&[("1.0.0", "0.0.1")]))]),
+            details: BTreeMap::new(),
         };
         let text = serde_json::to_string(&index).unwrap();
+        // An index made before there were details, or by a Mochi newer than
+        // this one, reads too.
+        assert!(!text.contains("details"));
+        let newer = text.replace(
+            "\"format\":1",
+            "\"format\":1,\"details\":{\"clock\":{\"icon\":\"schedule\",\"stars\":4}}",
+        );
+        let newer = Index::parse(&newer).unwrap();
+        assert_eq!(newer.details["clock"].icon.as_deref(), Some("schedule"));
         let read = Index::parse(&text).unwrap();
         assert_eq!(read, index);
         assert_eq!(read.search("TIME", None).count(), 1);

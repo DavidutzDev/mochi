@@ -136,16 +136,27 @@ impl ThemeFile {
             (None, Some(palette)) => (palette, true),
             (None, None) => unreachable!("parse needs [dark] or [light]"),
         };
-        let mut colors = if self.theme.id == "obsidian" {
-            Table::new()
+        if self.theme.id == "obsidian" {
+            table(palette)
         } else {
-            bundled("obsidian").colors(light)
-        };
-        for (role, color) in palette {
-            colors.insert(role.clone(), Value::String(color.clone()));
+            filled(palette, light)
         }
-        colors
     }
+}
+
+/// A theme's colors for its dark or light version, with Obsidian's for the
+/// roles it leaves out.
+pub fn filled(palette: &BTreeMap<String, String>, light: bool) -> Table {
+    let mut colors = bundled("obsidian").colors(light);
+    colors.extend(table(palette));
+    colors
+}
+
+fn table(palette: &BTreeMap<String, String>) -> Table {
+    palette
+        .iter()
+        .map(|(role, color)| (role.clone(), Value::String(color.clone())))
+        .collect()
 }
 
 /// Checks a section of a theme as `theme.toml` would read it, naming it.

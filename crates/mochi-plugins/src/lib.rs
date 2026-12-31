@@ -16,6 +16,7 @@ pub mod bento;
 pub mod forge;
 pub mod install;
 pub mod manifest;
+pub mod progress;
 pub mod registry;
 pub mod source;
 pub mod ui_host;

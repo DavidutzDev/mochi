@@ -271,6 +271,34 @@ fn config_command(action: &ConfigAction, config: Option<PathBuf>) -> anyhow::Res
     Ok(())
 }
 
+/// Builds the `mochi-ui` of this source next to this mochid. `cargo run -p
+/// mochid` builds mochid alone, which would then run an older one, or the
+/// installed one on the PATH. Does nothing outside `cargo run`.
+fn build_ui() -> anyhow::Result<()> {
+    let Some(cargo) = std::env::var_os("CARGO") else {
+        return Ok(());
+    };
+    let exe = std::env::current_exe()?;
+    // <target>/debug/mochid.
+    let Some(target) = exe
+        .parent()
+        .filter(|profile| profile.ends_with("debug"))
+        .and_then(std::path::Path::parent)
+    else {
+        return Ok(());
+    };
+    tracing::info!("building mochi-ui too, which takes a few minutes the first time");
+    let status = std::process::Command::new(cargo)
+        .args(["build", "--package", "mochi-ui", "--manifest-path"])
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"))
+        .arg("--target-dir")
+        .arg(target)
+        .status()
+        .context("cannot run cargo to build mochi-ui")?;
+    anyhow::ensure!(status.success(), "mochi-ui didn't build");
+    Ok(())
+}
+
 async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
     // A build from source runs as dev unless told not to; a release build,
     // with no source tree to link, never does.
@@ -301,6 +329,10 @@ async fn run(args: Args) -> anyhow::Result<daemon::Outcome> {
     }
     let config_file = args.config.unwrap_or_else(|| paths.config_file());
     let (store, loaded) = Store::load(&config_file, args.modules)?;
+
+    if dev && args.ui.is_none() {
+        build_ui()?;
+    }
 
     // Claim the session and the socket before touching anything a running
     // daemon uses. --dev takes over from a running daemon until it stops.

@@ -1,39 +1,50 @@
 //! `Bento.qml`: Bento's pages in the settings. Discover, the registry's
 //! packages with a page each; Installed, what Bento installed, with newer
 //! releases and what the registry withdrew; Share, making a bento of this
-//! setup. Installing first shows what it will do, as the terminal does,
-//! and runs only on Install. The daemon does the work with `mochid bento`,
-//! and its state says how it goes.
+//! setup. A package of the registry installs from its card. A link, which
+//! nobody approved, and a bento, which takes the place of the setup, first
+//! show what they will do. The daemon does the work with `mochid bento`,
+//! one thing after the other, and its state says how it goes: `store` turns
+//! that into what the pages say.
 //!
 //! A helper component of the settings panel, not a view the daemon names.
 //! The panel (U15) builds it when a Bento page shows, as QML's `Loader`:
 //!
 //! ```ignore
-//! let bento = cx.new(|cx| Bento::new(&page_id, window, cx));
+//! let bento = cx.new(|cx| Bento::new(&page_id, scroll, window, cx));
 //! // When the page changes: QML's `page` property.
 //! bento.update(cx, |bento, cx| bento.set_page(&page_id, cx));
 //! ```
 //!
-//! It reads `Daemon.state("settings")` itself, so it needs nothing else.
+//! It reads `Daemon.state("settings")` itself, and asks the panel to go to
+//! another section with [`Go`].
+mod store;
+
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
-    Window, div, img, px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Div, ElementId, Entity, EventEmitter,
+    FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit,
+    ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
+    canvas, div, img, point, px,
 };
-use mochi_ui_kit::button::{Tone, button, icon_button};
+use mochi_ui_kit::button::{Button, Tone, action_button};
 use mochi_ui_kit::daemon::EventKind;
 use mochi_ui_kit::list_row::list_row;
 use mochi_ui_kit::scroll::scroll_area;
 use mochi_ui_kit::segmented::{SegmentOption, segmented};
+use mochi_ui_kit::small::{look, section_label};
 use mochi_ui_kit::switch::switch_row;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::text_field::{TextEvent, TextField};
 use mochi_ui_kit::theme::parse_color;
+use mochi_ui_kit::ticker::now_ms;
 use mochi_ui_kit::{ActiveTheme as _, Daemon, DaemonExt as _, Registry, Theme, Ticker, Value};
 
 use crate::MODULE;
@@ -119,6 +130,7 @@ pub(crate) mod js {
 }
 
 use js::{items, set, strings, text, truthy, yes};
+use store::{Act, Mark, Offer, Typed};
 
 /// The option that turns Bento on, once the user says they understand
 /// what it installs.
@@ -130,6 +142,13 @@ const KINDS: [(&str, &str); 5] = [
     ("all", "All"),
     ("plugin", "Plugins"),
     ("widget", "Widgets"),
+    ("theme", "Themes"),
+    ("bento", "Bentos"),
+];
+
+/// The kinds' headings, when more than one shows.
+const GROUPS: [(&str, &str); 3] = [
+    ("plugin", "Plugins"),
     ("theme", "Themes"),
     ("bento", "Bentos"),
 ];
@@ -150,9 +169,24 @@ const SHARE_KIND_WIDTH: f32 = 280.;
 const FIELD_WIDTH: f32 = 280.;
 const SHOTS_HEIGHT: f32 = 220.;
 const SHOT_FALLBACK_WIDTH: f32 = 360.;
-const CARD_HEIGHT: f32 = 196.;
 const PICTURE_HEIGHT: f32 = 112.;
-const CARD_ICON: f32 = 40.;
+const PICTURE_ICON: f32 = 40.;
+const COLUMNS: usize = 2;
+const CARD_ICON: f32 = 36.;
+const PAGE_ICON: f32 = 52.;
+/// The symbol on a package's tile, to the tile.
+const TILE_ICON: f32 = 0.55;
+/// Room for a focus ring, 3 outside its button and 2 wide, at the edge of
+/// the panel's scroll area, which would cut it.
+const RING: f32 = 5.;
+const STATUS_HEIGHT: f32 = 38.;
+const LOG_HEIGHT: f32 = 180.;
+/// About how many characters of a failure the status line has room for.
+const LINE_FITS: usize = 60;
+/// How many of a plugin's actions its page names.
+const ACTIONS: usize = 4;
+/// What the keyboard reaches shows with this much around it.
+const REVEAL_MARGIN: f32 = 20.;
 const SWATCH: f32 = 18.;
 const SWATCH_OVERLAP: f32 = -4.;
 const ROW_LEADING: f32 = 26.;
@@ -191,55 +225,6 @@ pub(crate) fn consent_given(settings: &Value) -> bool {
         .is_some_and(|field| yes(&field["value"]))
 }
 
-/// `shown`: whether a registry entry fits Discover's kind and every word
-/// of the search.
-pub(crate) fn shown(entry: &Value, kind: &str, query: &str) -> bool {
-    let tags = strings(&entry["tags"]);
-    let fits = kind == "all"
-        || if kind == "widget" {
-            tags.contains(&"widget")
-        } else {
-            entry["kind"].as_str() == Some(kind)
-        };
-    let haystack = format!(
-        "{} {} {} {}",
-        js::show(entry.get("id")),
-        js::show(entry.get("name")),
-        js::show(entry.get("description")),
-        tags.join(" ")
-    )
-    .to_lowercase();
-    let query = query.trim().to_lowercase();
-    fits && query.split_whitespace().all(|word| haystack.contains(word))
-}
-
-/// What the job line says: how the last install, removal, update or
-/// switch goes or went.
-pub(crate) fn job_text(job: &Value) -> String {
-    let target = text(&job["target"]);
-    let what = if target == "mine" {
-        "your own setup"
-    } else if target.is_empty() {
-        "everything"
-    } else {
-        target
-    };
-    let (doing, done) = match text(&job["action"]) {
-        "add" => ("Installing", "Installed"),
-        "remove" => ("Removing", "Removed"),
-        "update" => ("Updating", "Updated"),
-        "use" => ("Switching to", "Switched to"),
-        _ => ("Working on", "Done with"),
-    };
-    if truthy(&job["running"]) {
-        format!("{doing} {what}\u{2026}")
-    } else if truthy(&job["error"]) {
-        format!("{what}: {}", js::show(job.get("error")))
-    } else {
-        format!("{done} {what}.")
-    }
-}
-
 /// One fact about what installing does: an icon, a line, and whether
 /// it warns.
 #[derive(Clone, Debug, PartialEq)]
@@ -264,26 +249,50 @@ impl Fact {
     }
 }
 
-/// `PluginFacts`: what a plugin will run and read, from its plan.
+/// What a plugin adds to Mochi.
+fn plugin_adds(facts: &Value) -> Vec<Fact> {
+    store::adds(&strings(&facts["adds"]))
+        .into_iter()
+        .map(|(icon, said)| Fact::new(icon, said))
+        .collect()
+}
+
+/// `PluginFacts`: what a plugin will run and read, from its plan or the
+/// registry.
 pub(crate) fn plugin_facts(facts: &Value) -> Vec<Fact> {
     let mut out = Vec::new();
-    if set(&facts["runs"]) {
-        out.push(Fact::new(
-            "build",
-            format!("Builds with {}", js::show(facts.get("runs"))),
-        ));
-    }
+    let nix = yes(&facts["nix"]);
     if yes(&facts["downloads"]) {
         out.push(Fact::new(
             "download",
             "Downloads its release, built already",
         ));
+    } else if nix {
+        out.push(Fact::new("build", "Nix builds it here, from its code"));
+    } else if set(&facts["runs"]) {
+        out.push(Fact::new(
+            "build",
+            format!("Builds here with {}", js::show(facts.get("runs"))),
+        ));
+    }
+    let lacks = strings(&facts["lacks"]);
+    if !lacks.is_empty() {
+        out.push(
+            Fact::new(
+                "error",
+                format!(
+                    "Can't build here without {}: install that, or Nix, which brings what a build takes",
+                    lacks.join(" and ")
+                ),
+            )
+            .warn(true),
+        );
     }
     out.push(Fact::new(
         "play_arrow",
         if set(&facts["starts"]) {
             format!(
-                "Starts {} with mochid, as you",
+                "Runs {} while Mochi runs, with the same rights as you",
                 js::show(facts.get("starts"))
             )
         } else {
@@ -293,11 +302,21 @@ pub(crate) fn plugin_facts(facts: &Value) -> Vec<Fact> {
     let needs = strings(&facts["needs"]);
     let missing = strings(&facts["missing"]);
     if !needs.is_empty() {
-        let mut line = format!("Runs {}", needs.join(", "));
+        let mut line = format!("Uses {}", needs.join(", "));
         if !missing.is_empty() {
-            line.push_str(&format!(", and {} isn't installed", missing.join(", ")));
+            let (is, brings) = if missing.len() == 1 {
+                ("isn't", "it")
+            } else {
+                ("aren't", "them")
+            };
+            line.push_str(&format!(". {} {is} installed", missing.join(", ")));
+            line.push_str(&if nix {
+                format!(": Nix brings {brings} when nixpkgs has {brings}")
+            } else {
+                format!(": install {brings} for all of it to work")
+            });
         }
-        out.push(Fact::new("terminal", line).warn(!missing.is_empty()));
+        out.push(Fact::new("terminal", line).warn(!missing.is_empty() && !nix));
     }
     let reads = strings(&facts["reads"]);
     if !reads.is_empty() {
@@ -315,9 +334,56 @@ pub(crate) fn plugin_facts(facts: &Value) -> Vec<Fact> {
     }
     let actions = strings(&facts["actions"]);
     if !actions.is_empty() {
-        out.push(Fact::new("bolt", format!("Actions {}", actions.join(", "))));
+        let some = actions
+            .iter()
+            .take(ACTIONS)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push(Fact::new(
+            "keyboard",
+            if actions.len() > ACTIONS {
+                format!(
+                    "Has {} actions for shortcuts and scripts: {some} and others",
+                    actions.len()
+                )
+            } else {
+                format!("Has actions for shortcuts and scripts: {some}")
+            },
+        ));
     }
     out
+}
+
+/// What comes with a bento of the registry; its plan says the rest.
+fn brings(bento: &Value, catalog: &Value) -> Vec<Fact> {
+    [
+        ("extension", "plugin", "plugins"),
+        ("palette", "theme", "themes"),
+    ]
+    .into_iter()
+    .filter_map(|(icon, one, many)| {
+        let names: Vec<String> = strings(&bento[many])
+            .into_iter()
+            .map(|id| store::name_of(id, catalog))
+            .collect();
+        let what = if names.len() == 1 { one } else { many };
+        (!names.is_empty()).then(|| Fact::new(icon, format!("The {what} {}", names.join(", "))))
+    })
+    .collect()
+}
+
+/// What to know about something from a link.
+fn unlisted(kind: &str) -> Fact {
+    if kind == "plugin" {
+        Fact::new(
+            "warning",
+            "It isn't in the registry. It runs with the same rights as you, so install it only if you trust who made it",
+        )
+        .warn(true)
+    } else {
+        Fact::new("info", "It isn't in the registry")
+    }
 }
 
 /// The facts of a bento's plan, before the plugins it needs.
@@ -400,12 +466,35 @@ pub(crate) fn needed_plugin(plugin: &Value) -> Fact {
     }
 }
 
-/// The line under a plan's name: its kind, id and authors.
+/// The line under a plan's name: its kind, version and authors.
 pub(crate) fn plan_byline(plan: &Value) -> String {
-    let mut line = format!("{} {}", kind_name(text(&plan["kind"])), text(&plan["id"]));
+    let mut line = kind_name(text(&plan["kind"])).to_owned();
+    let version = text(&plan["version"]);
+    if !version.is_empty() {
+        line.push_str(&format!(" {version}"));
+    }
     let authors = strings(&plan["authors"]);
     if !authors.is_empty() {
         line.push_str(&format!(", by {}", authors.join(", ")));
+    }
+    line
+}
+
+/// The line under a package's name on its page: its version, who looks
+/// after it and its license.
+fn package_byline(entry: &Value) -> String {
+    let mut line = kind_name(text(&entry["kind"])).to_owned();
+    let version = text(&entry["version"]);
+    if !version.is_empty() {
+        line.push_str(&format!(" {version}"));
+    }
+    let makers = strings(&entry["maintainers"]);
+    if !makers.is_empty() {
+        line.push_str(&format!(", by {}", makers.join(", ")));
+    }
+    let license = text(&entry["license"]);
+    if !license.is_empty() {
+        line.push_str(&format!(", {license} license"));
     }
     line
 }
@@ -607,6 +696,11 @@ impl Render for Field {
     }
 }
 
+/// The panel goes to this section: a plugin's options, or another of
+/// Bento's pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Go(pub(crate) String);
+
 pub(crate) struct Bento {
     /// The page shown: `bento` (Discover), `bento-installed` or
     /// `bento-share`.
@@ -616,39 +710,135 @@ pub(crate) struct Bento {
     kind: String,
     selected: String,
     search: Entity<Field>,
-    link: Entity<Field>,
     folder: Entity<Field>,
     title: Entity<Field>,
     /// Share's kind: `bento` or `theme`.
     share_kind: String,
     /// The parts left out, by the names `share --only` takes.
     off: BTreeSet<String>,
-    /// Installed rows whose Remove asks again.
+    /// What's installed whose Remove asks again.
     confirming: HashSet<String>,
+    /// The failed job whose whole message shows.
+    why: Option<u64>,
+    /// The last line a build printed, and its job.
+    building: Option<(u64, SharedString)>,
     /// Whether Bento was on at the last frame, to load the registry when
     /// it turns on.
     was_on: Option<bool>,
     ticker: Ticker,
+    /// Counts the seconds of the job that runs.
+    clock: Option<Task<()>>,
+    log: ScrollHandle,
+    /// The page's scroll area, the panel's, to bring what the keyboard
+    /// reaches into view.
+    body: ScrollHandle,
+    /// The keyboard's place when nothing in the page has it.
+    focus: FocusHandle,
+    /// What Discover showed at the last frame: "" for the list, a
+    /// package's page, or a plan.
+    was: Option<String>,
+    /// How far the list was scrolled when a page took its place.
+    left: Point<Pixels>,
     _subscriptions: Vec<Subscription>,
 }
 
+/// What [`Bento::was`] says of a plan: no package's id has a space.
+const PLAN: &str = "a plan";
+
+impl EventEmitter<Go> for Bento {}
+
+/// What a frame draws from: the settings' state, read once.
+struct Now {
+    t: Theme,
+    settings: Value,
+    /// Whether Bento is on.
+    on: bool,
+    /// The spinners' angle.
+    degrees: f32,
+    /// Seconds since the epoch.
+    seconds: u64,
+}
+
+impl Now {
+    fn bento(&self) -> &Value {
+        &self.settings["bento"]
+    }
+
+    fn catalog(&self) -> &Value {
+        &self.bento()["catalog"]
+    }
+
+    fn jobs(&self) -> &Value {
+        &self.bento()["jobs"]
+    }
+
+    /// The button of a package, from the registry or a plan's source.
+    fn offer(&self, entry: &Value, opened: bool) -> Offer {
+        let key = text(&entry["id"]);
+        let in_use = items(&self.catalog()["installed"])
+            .iter()
+            .find(|installed| installed["id"] == key)
+            .and_then(|installed| installed["in_use"].as_bool());
+        store::offer(
+            entry,
+            store::job_for(self.jobs(), key),
+            store::section_of(&self.settings, key),
+            in_use,
+            opened,
+        )
+    }
+
+    fn mark(&self, mark: Mark, size: f32) -> Option<AnyElement> {
+        let t = &self.t;
+        match mark {
+            Mark::None => None,
+            Mark::Waiting => Some(
+                symbol("schedule")
+                    .size(size)
+                    .color(t.muted)
+                    .into_any_element(),
+            ),
+            Mark::Busy => Some(spinner(size, self.degrees, t.accent).into_any_element()),
+            Mark::Good => Some(
+                symbol("check_circle")
+                    .size(size)
+                    .color(t.success)
+                    .into_any_element(),
+            ),
+            Mark::Bad => Some(
+                symbol("error")
+                    .size(size)
+                    .color(t.danger)
+                    .into_any_element(),
+            ),
+        }
+    }
+}
+
 impl Bento {
-    pub(crate) fn new(page: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        page: &str,
+        body: ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Daemon::watch_state(MODULE, cx);
-        let search = cx.new(|cx| Field::new("Search the registry", "", window, cx));
-        let link = cx.new(|cx| Field::new("github.com/someone/cozy", "", window, cx));
+        Daemon::on_live(MODULE, cx, |this: &mut Self, value, cx| {
+            if let (Some(job), Some(line)) = (value["job"].as_u64(), value["line"].as_str()) {
+                this.building = Some((job, line.to_owned().into()));
+                cx.notify();
+            }
+        });
+        let search = cx.new(|cx| Field::new("Search, or paste a link", "", window, cx));
         let folder = cx.new(|cx| Field::new("~/my-bento", "~/my-bento", window, cx));
         let title = cx.new(|cx| Field::new("Cozy desk", "", window, cx));
         let subscriptions = vec![
             cx.subscribe(&search, |this: &mut Self, field, event, cx| {
-                if *event == FieldEvent::Changed {
-                    this.query = field.read(cx).text(cx);
-                    cx.notify();
+                match event {
+                    FieldEvent::Changed => this.query = field.read(cx).text(cx),
+                    FieldEvent::Accepted => this.accept(cx),
                 }
-            }),
-            cx.subscribe(&link, |this: &mut Self, _, event, cx| match event {
-                FieldEvent::Accepted => this.look(cx),
-                FieldEvent::Changed => cx.notify(),
+                cx.notify();
             }),
             cx.subscribe(&folder, |_, _, _, cx| cx.notify()),
             cx.subscribe(&title, |_, _, _, cx| cx.notify()),
@@ -659,14 +849,21 @@ impl Bento {
             kind: "all".into(),
             selected: String::new(),
             search,
-            link,
             folder,
             title,
             share_kind: "bento".into(),
             off: BTreeSet::from(["wallpaper".to_owned()]),
             confirming: HashSet::new(),
+            why: None,
+            building: None,
             was_on: None,
             ticker: Ticker::new(),
+            clock: None,
+            log: ScrollHandle::new(),
+            body,
+            focus: cx.focus_handle(),
+            was: None,
+            left: Point::default(),
             _subscriptions: subscriptions,
         };
         bento.arrive(cx);
@@ -691,6 +888,8 @@ impl Bento {
     /// The registry is read when a page shows, not when the panel opens.
     fn arrive(&mut self, cx: &mut Context<Self>) {
         self.selected.clear();
+        self.confirming.clear();
+        self.was = None;
         let settings = cx.daemon().state(MODULE).cloned().unwrap_or(Value::Null);
         let bento = &settings["bento"];
         let catalog = &bento["catalog"];
@@ -707,11 +906,69 @@ impl Bento {
         }
     }
 
-    fn look(&mut self, cx: &mut Context<Self>) {
-        let source = self.link.read(cx).text(cx).trim().to_owned();
-        if !source.is_empty() {
-            cx.daemon().command(MODULE, "bento-plan", [source]);
+    /// Enter in Discover's field: a link says what it would install, and
+    /// words open the first package they find.
+    fn accept(&mut self, cx: &mut Context<Self>) {
+        let first = {
+            let settings = cx.daemon().state(MODULE);
+            settings
+                .map(|settings| items(&settings["bento"]["catalog"]["packages"]))
+                .and_then(|packages| {
+                    let listed = store::listed(packages, &self.kind, &self.query);
+                    listed.first().copied()
+                })
+                .map(|entry| text(&entry["id"]).to_owned())
+        };
+        match (first, store::typed(&self.query)) {
+            (Some(first), _) if !self.query.trim().is_empty() => self.open(first, cx),
+            (None, Typed::Link(link)) => {
+                cx.daemon().command(MODULE, "bento-plan", [link]);
+            }
+            _ => {}
         }
+    }
+
+    /// Opens a package's page, or goes back to the list with "".
+    fn open(&mut self, key: String, cx: &mut Context<Self>) {
+        self.selected = key;
+        self.confirming.clear();
+        cx.notify();
+    }
+
+    /// Closes a package's page or a plan.
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        cx.daemon()
+            .command(MODULE, "bento-forget", Vec::<String>::new());
+        self.open(String::new(), cx);
+    }
+
+    /// When a page opens or closes: a page starts at its top, and the list
+    /// comes back where it was. The keyboard goes to the way back, and to
+    /// the package's card again, since what had it is gone.
+    fn land(&mut self, shows: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let was = self.was.replace(shows.to_owned());
+        if let Some(was) = was.as_deref().filter(|was| *was != shows) {
+            if was.is_empty() {
+                self.left = self.body.offset();
+            }
+            self.body.set_offset(if shows.is_empty() {
+                self.left
+            } else {
+                Point::default()
+            });
+        }
+        let on = match was.as_deref() {
+            None => return,
+            Some(was) if was == shows => return,
+            Some(was) if shows.is_empty() && was != PLAN => id("card", was),
+            Some(_) if shows.is_empty() => {
+                window.focus(&self.focus, cx);
+                return;
+            }
+            Some(_) => "bento-back".into(),
+        };
+        let focus = focus_of(&on, window, cx);
+        window.focus(&focus, cx);
     }
 
     fn command(
@@ -719,6 +976,23 @@ impl Bento {
         args: Vec<String>,
     ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) {
         move |_, _, cx| cx.daemon().command(MODULE, action, args.clone())
+    }
+
+    /// Does what a package's button offers.
+    fn act(&mut self, key: &str, act: &Act, cx: &mut Context<Self>) {
+        let send = |action: &str, word: &str| {
+            cx.daemon().command(MODULE, action, [word.to_owned()]);
+        };
+        match act {
+            Act::Add => send("bento-add", key),
+            Act::Update => send("bento-update", key),
+            Act::Use => send("bento-use", key),
+            Act::Look => send("bento-plan", key),
+            Act::Cancel(job) => send("bento-cancel", &job.to_string()),
+            Act::Open => self.open(key.to_owned(), cx),
+            Act::Settings(section) => cx.emit(Go(section.clone())),
+            Act::Nothing => {}
+        }
     }
 }
 
@@ -739,7 +1013,17 @@ fn body_note(content: impl Into<SharedString>, t: &Theme) -> Div {
         .text_color(t.foreground)
 }
 
-/// Bento.qml's `Fact`: an icon and a line.
+/// The color of a small line after a mark. The mark has the red of what
+/// went wrong: letters this small in it are hard to read on a light theme.
+fn ink(mark: Mark, t: &Theme) -> Hsla {
+    if mark == Mark::Bad {
+        t.foreground
+    } else {
+        t.muted
+    }
+}
+
+/// Bento.qml's `Fact`: an icon and a line, the icon in red for a warning.
 fn fact(item: &Fact, t: &Theme) -> Div {
     let color = if item.warn { t.danger } else { t.muted };
     div()
@@ -755,7 +1039,7 @@ fn fact(item: &Fact, t: &Theme) -> Div {
                 .min_w_0()
                 .whitespace_normal()
                 .text_size(t.text_caption)
-                .text_color(if item.warn { t.danger } else { t.foreground }),
+                .text_color(t.foreground),
         )
 }
 
@@ -767,6 +1051,19 @@ fn facts(list: &[Fact], t: &Theme) -> Div {
         .flex_col()
         .gap(t.space_tiny)
         .children(list.iter().map(|item| fact(item, t)))
+}
+
+/// Facts under a label that names them, or nothing without any.
+fn group(label: &'static str, list: &[Fact], t: &Theme, cx: &App) -> Option<Div> {
+    (!list.is_empty()).then(|| {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(t.space_small)
+            .child(div().px(t.space_medium).child(section_label(label, cx)))
+            .child(facts(list, t))
+    })
 }
 
 /// A theme's colors, overlapping a little.
@@ -788,6 +1085,65 @@ fn swatches(colors: &Value, t: &Theme) -> Div {
         }))
 }
 
+/// A theme's card without a screenshot: its colors side by side, the dark
+/// ones over the light ones, for those it has. The corners are round by
+/// `top` and `bottom`, since a box doesn't clip what's in it to its own.
+fn bands(theme: &Value, top: Pixels, bottom: Pixels) -> Option<Div> {
+    let rows: Vec<Vec<Hsla>> = [&theme["dark"], &theme["light"]]
+        .into_iter()
+        .map(|colors| {
+            SWATCHES
+                .iter()
+                .filter_map(|key| parse_color(text(&colors[*key])))
+                .map(Into::into)
+                .collect::<Vec<_>>()
+        })
+        .filter(|bands| !bands.is_empty())
+        .collect();
+    let last = rows.len().checked_sub(1)?;
+    Some(
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(rows.into_iter().enumerate().map(|(row, colors)| {
+                let end = colors.len() - 1;
+                let bands = colors.into_iter().enumerate().map(|(index, color)| {
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .bg(color)
+                        .when(row == 0 && index == 0, |d| d.rounded_tl(top))
+                        .when(row == 0 && index == end, |d| d.rounded_tr(top))
+                        .when(row == last && index == 0, |d| d.rounded_bl(bottom))
+                        .when(row == last && index == end, |d| d.rounded_br(bottom))
+                });
+                div().w_full().flex_1().flex().children(bands)
+            })),
+    )
+}
+
+/// A package's icon on a tile.
+fn tile(entry: &Value, size: f32, t: &Theme) -> Div {
+    let icon = match text(&entry["icon"]) {
+        "" => kind_icon(text(&entry["kind"])),
+        icon => icon,
+    };
+    div()
+        .flex_none()
+        .size(px(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(t.radius_control)
+        .bg(t.raised)
+        .child(
+            symbol(SharedString::from(icon.to_owned()))
+                .size(size * TILE_ICON)
+                .color(t.foreground),
+        )
+}
+
 /// A row of buttons, `space_small` apart, a little in.
 fn buttons(children: Vec<AnyElement>, t: &Theme) -> Div {
     div()
@@ -795,7 +1151,6 @@ fn buttons(children: Vec<AnyElement>, t: &Theme) -> Div {
         .items_center()
         .gap(t.space_small)
         .px(t.space_medium)
-        .pt(t.space_small)
         .children(children)
 }
 
@@ -803,42 +1158,325 @@ fn id(prefix: &str, key: &str) -> ElementId {
     ElementId::Name(SharedString::from(format!("bento-{prefix}-{key}")))
 }
 
+/// Scrolls `body` so the element this lies over shows whole, once, when
+/// the keyboard reaches it: Tab goes past the edge of the page.
+fn reveal(
+    key: &ElementId,
+    reached: bool,
+    body: &ScrollHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let shown = window
+        .use_keyed_state(look::child_id(key, "shown"), cx, |_, _| {
+            Rc::new(Cell::new(false))
+        })
+        .read(cx)
+        .clone();
+    if !reached {
+        shown.set(false);
+        return None;
+    }
+    if shown.get() {
+        return None;
+    }
+    let body = body.clone();
+    Some(
+        canvas(
+            move |bounds, window, _| {
+                shown.set(true);
+                let view = body.bounds();
+                let over = (view.top() + px(REVEAL_MARGIN) - bounds.top()).max(px(0.));
+                let under = (bounds.bottom() + px(REVEAL_MARGIN) - view.bottom()).max(px(0.));
+                let by = if over > px(0.) { over } else { -under };
+                if by != px(0.) {
+                    let offset = body.offset();
+                    let y = (offset.y + by).clamp(-body.max_offset().y, px(0.));
+                    body.set_offset(point(offset.x, y));
+                    window.request_animation_frame();
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full()
+        .into_any_element(),
+    )
+}
+
+/// The handle that takes the keyboard for `key`, kept across frames.
+fn focus_of(key: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
+    window
+        .use_keyed_state(look::child_id(key, "focus"), cx, |_, cx| cx.focus_handle())
+        .read(cx)
+        .clone()
+}
+
 impl Bento {
-    /// How the last install, removal, update or switch went.
-    fn job(&mut self, job: &Value, busy: bool, cx: &mut Context<Self>) -> Div {
-        let t = cx.theme().clone();
-        let failed = set(&job["error"]);
-        let degrees = spinner_degrees(&mut self.ticker, busy, cx);
-        let mark: AnyElement = if busy {
-            spinner(f32::from(t.text_title), degrees, t.accent).into_any_element()
-        } else {
-            symbol(if failed { "error" } else { "check_circle" })
-                .size(f32::from(t.text_title))
-                .color(if failed { t.danger } else { t.accent })
-                .into_any_element()
-        };
-        div()
+    /// A package's button.
+    fn button(
+        &self,
+        place: &str,
+        entry: &Value,
+        offer: Offer,
+        tone: Tone,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let key = text(&entry["id"]).to_owned();
+        let act = offer.act;
+        action_button(id(place, &key), window, cx)
+            .text(offer.label)
+            .icon(offer.icon)
+            .tone(tone)
+            .disabled(act == Act::Nothing)
+            .on_click(cx.listener(move |this, _, _, cx| this.act(&key, &act, cx)))
+    }
+
+    /// The line on top of Discover and Installed: what's there, or how the
+    /// last install, removal, update or switch goes. It keeps its height,
+    /// so nothing under it moves when one starts.
+    fn status(&mut self, now: &Now, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = &now.t;
+        let mut row = div()
             .w_full()
+            .h(px(STATUS_HEIGHT))
             .flex()
+            .flex_none()
             .items_center()
             .gap(t.space_small)
             .pl(t.space_medium)
-            .pr(t.space_tiny)
-            .py(t.space_small)
+            .pr(t.space_tiny);
+        let Some(job) = store::job_now(now.jobs()) else {
+            return self.idle(row, now, window, cx);
+        };
+        let number = store::job_id(job);
+        let (mark, said) = store::job_text(job, now.catalog(), now.seconds);
+        let busy = mark == Mark::Busy;
+        let failed = mark == Mark::Bad;
+        let line = self
+            .building
+            .clone()
+            .filter(|(of, _)| busy && *of == number)
+            .map(|(_, line)| line);
+        let waiting = store::waiting(now.jobs());
+        row = row
             .rounded(t.radius_field)
             .bg(t.surface)
-            .child(mark)
-            .child(t.text(job_text(job)).flex_1().min_w_0().whitespace_normal())
-            .when(!busy, |d| {
+            .children(now.mark(mark, f32::from(t.text_title)))
+            .child(
+                t.text(said)
+                    .when(line.is_none(), |d| d.flex_1())
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis(),
+            );
+        if let Some(line) = line {
+            // What the build prints, so a long one doesn't look stuck.
+            row = row.child(
+                t.text(line)
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .font_family(t.mono_family.clone())
+                    .text_size(t.text_caption)
+                    .text_color(t.muted),
+            );
+        }
+        if waiting > 0 {
+            row = row.child(
+                t.text(format!("{waiting} waiting"))
+                    .flex_none()
+                    .text_size(t.text_caption)
+                    .text_color(t.muted),
+            );
+        }
+        if busy {
+            let stops = matches!(text(&job["action"]), "add" | "update");
+            return row.when(stops, |d| {
                 d.child(
-                    icon_button("bento-job-close", "close")
-                        .on_click(Self::command("bento-forget", Vec::new())),
+                    action_button("bento-stop", window, cx)
+                        .text("Stop")
+                        .icon("close")
+                        .disabled(yes(&job["stopping"]))
+                        .on_click(Self::command("bento-cancel", vec![number.to_string()])),
+                )
+            });
+        }
+        let mut column = div().w_full().flex().flex_col().gap(t.space_small);
+        let mut why = None;
+        if failed {
+            let open = self.why == Some(number);
+            why = open.then(|| self.failure(job, now, window, cx));
+            row = row.child(
+                action_button("bento-why", window, cx)
+                    .text(if open { "Hide" } else { "See why" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.why = (this.why != Some(number)).then_some(number);
+                        this.log.scroll_to_bottom();
+                        cx.notify();
+                    })),
+            );
+        } else if let Some(section) = items(&job["done"])
+            .last()
+            .filter(|_| job["action"] == "add")
+            .and_then(|done| store::section_of(&now.settings, text(&done["id"])))
+        {
+            let section = section.to_owned();
+            row = row.child(
+                action_button("bento-done-settings", window, cx)
+                    .text("Settings")
+                    .icon("tune")
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Go(section.clone())))),
+            );
+        }
+        row = row.child(
+            action_button("bento-dismiss", window, cx)
+                .icon("close")
+                .tone(Tone::Ghost)
+                .on_click(Self::command("bento-dismiss", vec![number.to_string()])),
+        );
+        column = column.child(row);
+        column.children(why)
+    }
+
+    /// The status line when nothing happened.
+    fn idle(&self, row: Div, now: &Now, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = &now.t;
+        let catalog = now.catalog();
+        let loading = yes(&now.bento()["loading"]);
+        let packages = items(&catalog["packages"]);
+        let updates = store::updates(catalog);
+        let discover = self.page == "bento";
+        let mut why = None;
+        let (mark, said) = if loading {
+            let what = if discover {
+                "Reading the registry"
+            } else {
+                "Reading what Bento installed"
+            };
+            (Mark::Busy, what.to_owned())
+        } else if set(&catalog["error"]) && now.on {
+            why = Some(store::unread(text(&catalog["error"])));
+            (Mark::Bad, "Can't read the registry".to_owned())
+        } else if discover {
+            let found = store::listed(packages, &self.kind, &self.query).len();
+            (
+                Mark::None,
+                store::count_text(found, packages.len(), updates),
+            )
+        } else {
+            let count = items(&catalog["installed"]).len();
+            (Mark::None, store::count_text(count, count, updates))
+        };
+        let row = row
+            .children(now.mark(mark, f32::from(t.text_title)))
+            .child(
+                t.text(said)
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(t.text_caption)
+                    .text_color(ink(mark, t)),
+            )
+            .when(now.on && updates > 0, |d| {
+                d.child(
+                    action_button("bento-update-all", window, cx)
+                        .text(if updates == 1 {
+                            "Update it"
+                        } else {
+                            "Update all"
+                        })
+                        .icon("update")
+                        .tone(Tone::Accent)
+                        .on_click(Self::command("bento-update", Vec::new())),
                 )
             })
+            .when(now.on, |d| {
+                d.child(
+                    action_button("bento-reload", window, cx)
+                        .icon("refresh")
+                        .tone(Tone::Ghost)
+                        .disabled(loading)
+                        .on_click(|_, _, cx| Self::load(true, cx)),
+                )
+            });
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(row)
+            .children(why.map(|why| note(why, t)))
+    }
+
+    /// All a failed job said: its message, and the end of the build's log.
+    fn failure(&self, job: &Value, now: &Now, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = &now.t;
+        let error = text(&job["error"]).to_owned();
+        let log = text(&job["log"]).to_owned();
+        let target = text(&job["target"]).to_owned();
+        let listed = items(&now.catalog()["packages"])
+            .iter()
+            .any(|entry| entry["id"] == target.as_str());
+        // The line above has the first line, as much as fits.
+        let more = error.contains('\n') || error.len() > LINE_FITS || log.is_empty();
+        let whole = if log.is_empty() {
+            error.clone()
+        } else {
+            format!("{error}\n\n{log}")
+        };
+        let mut row = vec![
+            action_button("bento-copy-log", window, cx)
+                .text("Copy it all")
+                .icon("content_copy")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
+                })
+                .into_any_element(),
+        ];
+        if listed {
+            // Where a failure of the plugin itself is told.
+            row.push(
+                action_button("bento-tell", window, cx)
+                    .text("Open its repository")
+                    .icon("open_in_new")
+                    .on_click(Self::command("bento-repository", vec![target]))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(t.space_small)
+            .when(more, |d| d.child(note(error, t).text_color(t.foreground)))
+            .when(!log.is_empty(), |d| {
+                d.child(
+                    scroll_area("bento-log")
+                        .track(&self.log)
+                        .fade_color(t.surface)
+                        .w_full()
+                        .h(px(LOG_HEIGHT))
+                        .rounded(t.radius_field)
+                        .bg(t.surface)
+                        .overflow_hidden()
+                        .child(
+                            t.text(log)
+                                .w_full()
+                                .p(t.space_medium)
+                                .whitespace_normal()
+                                .font_family(t.mono_family.clone())
+                                .text_size(t.text_caption),
+                        ),
+                )
+            })
+            .child(buttons(row, t))
     }
 
     /// Off until the user turns it on, knowing what it installs.
-    fn consent(&self, t: &Theme) -> Div {
+    fn consent(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let key = CONSENT.rsplit('.').next().unwrap_or(CONSENT);
         div()
             .w_full()
@@ -853,11 +1491,11 @@ impl Bento {
             )
             .child(body_note("Bento lets you install what other people made for Mochi. Themes change how it looks. Plugins add features, like a new widget or a way to search from the launcher. A bento is someone's whole setup, ready to try.", t))
             .child(body_note("Themes and bentos are settings, so the most they can do is change how your desktop looks and behaves, and you can always switch back to your own setup. Plugins are programs. Once installed, a plugin runs with the same rights as you, so it could read your files or send them somewhere. A bento can bring plugins with it, and Bento shows you each one before it installs.", t))
-            .child(body_note("Someone reads each plugin's code before the registry lists it, and the themes and bentos there are checked automatically. That stops a lot, but no review catches everything, and nothing you install from a link or a repository is checked at all. Install a plugin when you'd trust its author with any other program on your computer.", t))
+            .child(body_note("Someone approves each package before the registry lists it. That isn't a code review, so nobody has checked what a plugin's code does, and nobody has looked at what you install from a link. Install on a plugin from the registry installs it at once, and its page says what it runs and links to its code. Install one when you'd trust its author with any other program on your computer.", t))
             .child(note(format!("The switch at the top of this page turns Bento off again. That stops new installs and updates, and what you already installed stays until you remove it. In config.toml, the same switch is [bento] {key} = true."), t))
             .child(
                 div().flex().px(t.space_medium).child(
-                    button("bento-consent")
+                    action_button("bento-consent", window, cx)
                         .text("I understand, turn on Bento")
                         .icon("check")
                         .tone(Tone::Accent)
@@ -869,63 +1507,167 @@ impl Bento {
             )
     }
 
-    /// What installing something will do, before it does.
-    fn planned(&self, bento: &Value, busy: bool, t: &Theme) -> Div {
+    /// The way back to the list, with the page's focus.
+    fn back(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        div().flex().pt(px(RING)).pl(px(RING)).child(
+            action_button("bento-back", window, cx)
+                .text("All packages")
+                .icon("arrow_back")
+                .tone(Tone::Ghost)
+                .on_click(cx.listener(|this, _, _, cx| this.leave(cx))),
+        )
+    }
+
+    /// The top of a package's page: its icon, name and who made it, with
+    /// its buttons on the right.
+    fn heading(entry: &Value, under: String, buttons: Vec<AnyElement>, t: &Theme) -> Div {
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(t.space_medium)
+            .px(t.space_medium)
+            .child(tile(entry, PAGE_ICON, t))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(CARD_LINE_GAP))
+                    .child(
+                        t.text(text(&entry["name"]).to_owned())
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(t.text_headline)
+                            .font_weight(t.weight_title),
+                    )
+                    .child(
+                        t.text(under)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(t.text_caption)
+                            .text_color(t.muted),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(t.space_small)
+                    .children(buttons),
+            )
+    }
+
+    /// What installing something will do, before it does: for a link, and
+    /// for a bento.
+    fn planned(&self, now: &Now, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = &now.t;
+        let bento = now.bento();
         let plan = &bento["plan"];
-        let mut column = div().w_full().flex().flex_col().gap(t.space_small);
+        let column = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(t.space_medium)
+            .child(self.back(window, cx));
         if plan.is_null() {
-            return column.child(note(
-                format!("Looking at {}\u{2026}", text(&bento["planning"])),
+            let source = store::name_of(text(&bento["planning"]), now.catalog());
+            return column.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space_small)
+                    .px(t.space_medium)
+                    .children(now.mark(Mark::Busy, f32::from(t.text_title)))
+                    .child(
+                        t.text(format!("Reading {source}"))
+                            .text_color(t.muted)
+                            .overflow_hidden()
+                            .text_ellipsis(),
+                    ),
+            );
+        }
+        if let Some(problem) = plan.get("problem") {
+            return column.child(fact(
+                &Fact::new("error", store::capital(&js::show(Some(problem)))).warn(true),
                 t,
             ));
         }
-        if let Some(problem) = plan.get("problem") {
-            return column.child(note(js::show(Some(problem)), t).text_color(t.danger));
-        }
         let details = &plan["bento"];
+        let kind = text(&plan["kind"]);
+        let undrawn = yes(&plan["plugin"]["undrawn"]);
+        let lacks = strings(&plan["plugin"]["lacks"]);
         let blocked = set(&details["problem"])
+            || !lacks.is_empty()
+            || undrawn
             || items(&details["plugins"])
                 .iter()
                 .any(|plugin| plugin.get("problem").is_some());
-        let kind = text(&plan["kind"]);
-        column = column.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(t.space_small)
-                .px(t.space_medium)
-                .child(
-                    symbol(kind_icon(kind))
-                        .size(f32::from(t.text_headline))
-                        .color(t.accent),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            t.text(format!(
-                                "{} {}",
-                                text(&plan["name"]),
-                                text(&plan["version"])
-                            ))
-                            .text_size(t.text_title)
-                            .font_weight(t.weight_title),
-                        )
-                        .child(
-                            t.text(plan_byline(plan))
-                                .text_size(t.text_caption)
-                                .text_color(t.muted),
-                        ),
-                ),
-        );
+        let source = text(&plan["source"]);
+        // Its own job, by the source it was asked for.
+        let job = store::job_for(now.jobs(), source).filter(|job| job["state"] != "failed");
+        let mut row = Vec::new();
+        if kind != "plugin" {
+            row.push(
+                action_button("bento-try", window, cx)
+                    .text("Try")
+                    .icon("visibility")
+                    .disabled(job.is_some())
+                    .on_click(Self::command("bento-try", vec![source.to_owned()]))
+                    .into_any_element(),
+            );
+        }
+        row.push(match job {
+            Some(job) => action_button("bento-install", window, cx)
+                .text("Stop")
+                .icon("close")
+                .disabled(yes(&job["stopping"]))
+                .on_click(Self::command(
+                    "bento-cancel",
+                    vec![store::job_id(job).to_string()],
+                ))
+                .into_any_element(),
+            None => action_button("bento-install", window, cx)
+                .text("Install")
+                .icon("download")
+                .tone(Tone::Accent)
+                .disabled(blocked)
+                .on_click(Self::command("bento-add", add_args(plan)))
+                .into_any_element(),
+        });
+        let entry = serde_json::json!({
+            "name": plan["name"], "kind": kind, "icon": plan["plugin"]["icon"],
+        });
+        let mut column = column.child(Self::heading(&entry, plan_byline(plan), row, t));
         let description = text(&plan["description"]);
         if !description.is_empty() {
-            column = column.child(note(description.to_owned(), t).text_color(t.foreground));
+            column = column.child(body_note(description.to_owned(), t));
         }
-        column = column.child(fact(&Fact::new("link", plan_source(plan)), t));
+        let mut from = vec![Fact::new("link", plan_source(plan))];
+        if plan["listed"] == false {
+            from.push(unlisted(kind));
+        }
+        if undrawn {
+            from.push(
+                Fact::new(
+                    "error",
+                    "Its views are for Mochi 0.4 and older, and this Mochi can't draw them until its author ports them",
+                )
+                .warn(true),
+            );
+        }
+        column = column.child(facts(&from, t));
         if kind == "plugin" {
-            column = column.child(facts(&plugin_facts(&plan["plugin"]), t));
+            column = column
+                .children(group("What it adds", &plugin_adds(&plan["plugin"]), t, cx))
+                .children(group(
+                    "What it does on this computer",
+                    &plugin_facts(&plan["plugin"]),
+                    t,
+                    cx,
+                ));
         }
         if kind == "theme" {
             column = column.child(
@@ -962,57 +1704,60 @@ impl Bento {
             });
             column = column.child(facts(&bento_facts(details), t).children(plugins));
         }
-        let mut row = vec![
-            button("bento-install")
-                .text("Install")
-                .icon("download")
-                .tone(Tone::Accent)
-                .disabled(busy || blocked)
-                .on_click(Self::command("bento-add", add_args(plan)))
-                .into_any_element(),
-        ];
-        if kind != "plugin" {
-            row.push(
-                button("bento-try")
-                    .text("Try")
-                    .icon("visibility")
-                    .disabled(busy)
-                    .on_click(Self::command(
-                        "bento-try",
-                        vec![text(&plan["source"]).to_owned()],
-                    ))
-                    .into_any_element(),
-            );
-        }
-        row.push(
-            button("bento-cancel")
-                .text("Cancel")
-                .tone(Tone::Ghost)
-                .on_click(Self::command("bento-forget", Vec::new()))
-                .into_any_element(),
-        );
-        column.child(buttons(row, t))
+        column
     }
 
     /// Discover: a package's page.
-    fn package(&self, chosen: &Value, busy: bool, cx: &mut Context<Self>) -> Div {
-        let t = cx.theme();
-        let shots = strings(&chosen["screenshots"]);
-        let kind = text(&chosen["kind"]);
-        let problem = set(&chosen["problem"]);
-        let id_text = text(&chosen["id"]).to_owned();
-        let mut column = div().w_full().flex().flex_col().gap(t.space_small).child(
-            div().flex().child(
-                button("bento-back")
-                    .text("All packages")
-                    .icon("arrow_back")
-                    .tone(Tone::Ghost)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.selected.clear();
-                        cx.notify();
-                    })),
-            ),
+    fn package(
+        &self,
+        entry: &Value,
+        now: &Now,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let t = &now.t;
+        let key = text(&entry["id"]).to_owned();
+        let kind = text(&entry["kind"]);
+        let plugin = &entry["plugin"];
+        let installed = yes(&entry["installed"]);
+        let offer = now.offer(entry, true);
+        let idle = !matches!(offer.act, Act::Cancel(_));
+        let mut row = Vec::new();
+        if installed && idle {
+            row.push(self.remove("package-remove", &key, window, cx));
+        }
+        if kind != "plugin" && !set(&entry["problem"]) && !installed {
+            row.push(
+                action_button("bento-package-try", window, cx)
+                    .text("Try")
+                    .icon("visibility")
+                    .on_click(Self::command("bento-try", vec![key.clone()]))
+                    .into_any_element(),
+            );
+        }
+        let tone = match offer.act {
+            Act::Cancel(_) | Act::Settings(_) | Act::Nothing if installed || !idle => Tone::Neutral,
+            _ => Tone::Accent,
+        };
+        row.push(
+            self.button("package-act", entry, offer, tone, window, cx)
+                .into_any_element(),
         );
+        let shots = strings(&entry["screenshots"]);
+        let mut column = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(t.space_large)
+            .child(self.back(window, cx))
+            .child(Self::heading(entry, package_byline(entry), row, t))
+            .child(body_note(text(&entry["description"]).to_owned(), t));
+        if set(&entry["problem"]) {
+            column = column.child(fact(
+                &Fact::new("error", js::show(entry.get("problem"))).warn(true),
+                t,
+            ));
+        }
         if !shots.is_empty() {
             column = column.child(
                 scroll_area("bento-shots")
@@ -1038,159 +1783,201 @@ impl Bento {
                     ),
             );
         }
-        let mut lines = vec![
-            Fact::new(
-                kind_icon(kind),
-                format!(
-                    "{}, {}, looked after by {}",
-                    kind_name(kind),
-                    text(&chosen["license"]),
-                    strings(&chosen["maintainers"]).join(", ")
-                ),
-            ),
-            Fact::new("code", text(&chosen["repository"])),
-        ];
-        let tags = strings(&chosen["tags"]);
-        if !tags.is_empty() {
-            lines.push(Fact::new("sell", tags.join(", ")));
+        if set(plugin) {
+            column = column
+                .children(group("What it adds", &plugin_adds(plugin), t, cx))
+                .children(group(
+                    "What it does on this computer",
+                    &plugin_facts(plugin),
+                    t,
+                    cx,
+                ));
         }
-        if problem {
-            lines.push(Fact::new("error", js::show(chosen.get("problem"))).warn(true));
+        if let Some(bands) = bands(&entry["theme"], t.radius_field, t.radius_field) {
+            column = column.child(div().px(t.space_medium).child(bands.h(px(PICTURE_HEIGHT))));
         }
-        let mut row = vec![
-            button("bento-package-install")
-                .text(if truthy(&chosen["installed"]) {
-                    "Install again"
-                } else {
-                    "Install"
-                })
-                .icon("download")
-                .tone(Tone::Accent)
-                .disabled(problem)
-                .on_click(Self::command("bento-plan", vec![id_text.clone()]))
-                .into_any_element(),
-        ];
-        if kind != "plugin" {
-            row.push(
-                button("bento-package-try")
-                    .text("Try")
-                    .icon("visibility")
-                    .disabled(busy || problem)
-                    .on_click(Self::command("bento-try", vec![id_text]))
+        column = column.children(group(
+            "What it brings",
+            &brings(&entry["bento"], now.catalog()),
+            t,
+            cx,
+        ));
+        column.child(buttons(
+            vec![
+                action_button("bento-repository", window, cx)
+                    .text("Open its repository")
+                    .icon("open_in_new")
+                    .tone(Tone::Ghost)
+                    .on_click(Self::command("bento-repository", vec![key]))
                     .into_any_element(),
-            );
-        }
-        column = column
-            .child(
-                t.text(format!(
-                    "{} {}",
-                    text(&chosen["name"]),
-                    text(&chosen["version"])
-                ))
-                .px(t.space_medium)
-                .text_size(t.text_headline)
-                .font_weight(t.weight_title),
-            )
-            .child(note(text(&chosen["description"]).to_owned(), t).text_color(t.foreground))
-            .children(lines.iter().map(|line| fact(line, t)))
-            .child(buttons(row, t));
-        column
+            ],
+            t,
+        ))
     }
 
-    /// A registry entry's card in Discover's grid.
-    fn card(&self, entry: &Value, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
+    /// Remove, which asks once more.
+    fn remove(
+        &self,
+        place: &str,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let confirming = self.confirming.contains(key);
+        let remove = key.to_owned();
+        action_button(id(place, key), window, cx)
+            .text(if confirming { "Remove it?" } else { "Remove" })
+            .tone(if confirming {
+                Tone::Danger
+            } else {
+                Tone::Ghost
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.confirming.remove(&remove) {
+                    cx.daemon()
+                        .command(MODULE, "bento-remove", [remove.clone()]);
+                } else {
+                    this.confirming.insert(remove.clone());
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// A registry entry's card in Discover's grid: its button installs it,
+    /// the rest of it opens its page. A theme and a bento show how they
+    /// look above it.
+    fn card(
+        &self,
+        entry: &Value,
+        now: &Now,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = &now.t;
         let key = text(&entry["id"]).to_owned();
-        let shot = strings(&entry["screenshots"])
-            .first()
-            .map(|shot| (*shot).to_owned());
-        let installed = truthy(&entry["installed"]);
         let kind = text(&entry["kind"]);
         let description = text(&entry["description"]);
-        let picture_area = div()
-            .w_full()
-            .h(px(PICTURE_HEIGHT))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_t(t.radius_field)
-            .bg(t.raised)
-            .overflow_hidden()
-            .map(|d| match &shot {
-                Some(shot) => d.child(
-                    picture(shot)
-                        .size_full()
-                        .rounded_t(t.radius_field)
-                        .object_fit(ObjectFit::Cover),
-                ),
-                None => d.child(symbol(kind_icon(kind)).size(CARD_ICON).color(t.muted)),
-            });
+        let look = match strings(&entry["screenshots"]).first() {
+            _ if kind == "plugin" => None,
+            Some(shot) => Some(
+                picture(shot)
+                    .size_full()
+                    .rounded_t(t.radius_field)
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+            ),
+            None => Some(match bands(&entry["theme"], t.radius_field, px(0.)) {
+                Some(bands) => bands.into_any_element(),
+                // As tall as the ones beside it that have something to show.
+                None => div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_t(t.radius_field)
+                    .bg(t.raised)
+                    .child(symbol(kind_icon(kind)).size(PICTURE_ICON).color(t.muted))
+                    .into_any_element(),
+            }),
+        };
+        let (mark, line) = store::line(entry, store::job_for(now.jobs(), &key), now.seconds);
+        let offer = now.offer(entry, false);
+        let tone = if offer.act == Act::Update {
+            Tone::Accent
+        } else {
+            Tone::Neutral
+        };
+        let pictured = look.is_some();
+        let button = self.button("act", entry, offer, tone, window, cx);
+        let card = id("card", &key);
+        let focus = focus_of(&card, window, cx);
+        let ringed = look::keyboard_focused(&card, &focus, window, cx);
+        let reached = focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let open = key.clone();
         div()
-            .id(id("card", &key))
+            .id(card.clone())
+            .track_focus(&focus.tab_stop(true))
+            .relative()
             .flex_1()
             .min_w_0()
-            .h(px(CARD_HEIGHT))
             .flex()
             .flex_col()
             .rounded(t.radius_field)
+            .border_1()
+            .border_color(if ringed {
+                t.accent
+            } else {
+                gpui::transparent_black()
+            })
             .bg(t.surface)
-            .hover(|style| style.bg(t.raised))
+            .when(!ringed, |d| {
+                d.hover(|style| style.border_color(t.highlight))
+            })
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.selected = open.clone();
-                cx.notify();
+                this.open(open.clone(), cx);
             }))
-            .child(picture_area)
+            .children(reveal(&card, reached, &self.body, window, cx))
+            .children(look.map(|look| div().w_full().h(px(PICTURE_HEIGHT)).flex_none().child(look)))
             .child(
                 div()
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(CARD_LINE_GAP))
-                    .pt(t.space_small)
-                    .px(t.space_medium)
+                    .gap(t.space_small)
+                    .p(t.space_medium)
                     .child(
                         div()
                             .w_full()
                             .flex()
-                            .gap(t.space_small)
+                            .items_center()
+                            .gap(t.space_medium)
+                            .when(!pictured, |d| d.child(tile(entry, CARD_ICON, t)))
                             .child(
-                                t.text(format!(
-                                    "{} {}",
-                                    js::show(entry.get("name")),
-                                    text(&entry["version"])
-                                ))
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .font_weight(t.weight_title),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(CARD_LINE_GAP))
+                                    .child(
+                                        t.text(js::show(entry.get("name")))
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .font_weight(t.weight_title),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .items_center()
+                                            .gap(t.space_tiny)
+                                            .children(now.mark(mark, f32::from(t.text_caption)))
+                                            .child(
+                                                t.text(line)
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .text_size(t.text_caption)
+                                                    .text_color(ink(mark, t)),
+                                            ),
+                                    ),
                             )
-                            .child(
-                                t.text(if installed {
-                                    "Installed"
-                                } else {
-                                    kind_name(kind)
-                                })
-                                .flex_none()
-                                .text_size(t.text_caption)
-                                .text_color(if installed {
-                                    t.accent
-                                } else {
-                                    t.muted
-                                }),
-                            ),
+                            .child(button),
                     )
                     .child(
                         t.text(if description.is_empty() {
-                            key.clone()
+                            key
                         } else {
                             description.to_owned()
                         })
                         .w_full()
+                        // Two lines, whether it takes them or not: the cards
+                        // of a row are as tall.
+                        .h(t.text_caption * (mochi_ui_kit::theme::LINE_HEIGHT * 2.))
                         .whitespace_normal()
                         .line_clamp(2)
                         .text_ellipsis()
@@ -1202,18 +1989,100 @@ impl Bento {
     }
 
     /// Discover: the registry.
-    fn registry(&self, bento: &Value, cx: &mut Context<Self>) -> Div {
-        let t = cx.theme().clone();
-        let catalog = &bento["catalog"];
-        let loading = yes(&bento["loading"]);
+    fn registry(&self, now: &Now, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = &now.t;
+        let catalog = now.catalog();
         let packages = items(&catalog["packages"]);
-        let listed: Vec<&Value> = packages
+        let listed = store::listed(packages, &self.kind, &self.query);
+        let mut column = div().w_full().flex().flex_col().gap(t.space_medium);
+        if let (true, Typed::Link(link)) = (listed.is_empty(), store::typed(&self.query)) {
+            return column.child(self.link(link, t, window, cx));
+        }
+        if listed.is_empty() {
+            let read = catalog.get("packages").is_some() && !set(&catalog["error"]);
+            return column.when(read && !yes(&now.bento()["loading"]), |d| {
+                d.child(note(
+                    store::nothing(packages.len(), &self.kind, &self.query),
+                    t,
+                ))
+            });
+        }
+        let groups: Vec<(&str, Vec<&Value>)> = GROUPS
             .iter()
-            .filter(|entry| shown(entry, &self.kind, &self.query))
+            .map(|(kind, label)| {
+                let of = listed.iter().filter(|entry| entry["kind"] == *kind);
+                (*label, of.copied().collect::<Vec<_>>())
+            })
+            .filter(|(_, of)| !of.is_empty())
             .collect();
-        let error = set(&catalog["error"]);
-        let filter = div()
+        let named = groups.len() > 1;
+        for (label, of) in groups {
+            let mut rows = div().w_full().flex().flex_col().gap(t.space_small);
+            if named {
+                rows = rows.child(div().px(t.space_medium).child(section_label(label, cx)));
+            }
+            for pair in of.chunks(COLUMNS) {
+                let mut row = div().w_full().flex().gap(t.space_small);
+                for entry in pair {
+                    row = row.child(self.card(entry, now, window, cx));
+                }
+                for _ in pair.len()..COLUMNS {
+                    row = row.child(div().flex_1().min_w_0());
+                }
+                rows = rows.child(row);
+            }
+            column = column.child(rows);
+        }
+        column
+    }
+
+    /// What a pasted link that isn't in the registry gets.
+    fn link(&self, link: String, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        div()
             .w_full()
+            .flex()
+            .items_center()
+            .gap(t.space_medium)
+            .p(t.space_medium)
+            .rounded(t.radius_field)
+            .bg(t.surface)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(CARD_LINE_GAP))
+                    .child(
+                        t.text(store::name_of(&link, &Value::Null))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .font_weight(t.weight_title),
+                    )
+                    .child(
+                        t.text(
+                            "It isn't in the registry. Look at what it would do here, then choose.",
+                        )
+                        .whitespace_normal()
+                        .text_size(t.text_caption)
+                        .text_color(t.muted),
+                    ),
+            )
+            .child(
+                action_button("bento-look", window, cx)
+                    .text("Look at it")
+                    .icon("search")
+                    .tone(Tone::Accent)
+                    .on_click(Self::command("bento-plan", vec![link])),
+            )
+    }
+
+    /// Discover's field and kinds.
+    fn filter(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        div()
+            .w_full()
+            .pt(px(RING))
+            .pr(px(RING))
             .flex()
             .items_center()
             .gap(t.space_small)
@@ -1230,6 +2099,7 @@ impl Bento {
                 .w(px(KINDS_WIDTH))
                 .h(t.control_height)
                 .flex_none()
+                .keyboard(true)
                 .on_pick({
                     let this = cx.entity();
                     move |value, _, cx| {
@@ -1241,135 +2111,38 @@ impl Bento {
                     }
                 }),
             )
-            .child(
-                icon_button("bento-reload", "refresh")
-                    .disabled(loading)
-                    .on_click(|_, _, cx| Self::load(true, cx)),
-            );
-        let mut column = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(t.space_medium)
-            .child(filter);
-        if loading && packages.is_empty() {
-            column = column.child(note("Reading the registry\u{2026}", &t));
-        }
-        if error {
-            column = column.child(
-                note(
-                    format!(
-                        "The registry can't be read: {}",
-                        js::show(catalog.get("error"))
-                    ),
-                    &t,
-                )
-                .text_color(t.danger),
-            );
-        }
-        if !loading && catalog.get("packages").is_some() && listed.is_empty() && !error {
-            column = column.child(note(
-                if packages.is_empty() {
-                    "The registry lists nothing yet."
-                } else {
-                    "Nothing in the registry matches."
-                },
-                &t,
-            ));
-        }
-        if !listed.is_empty() {
-            let rows: Vec<Div> = listed
-                .chunks(2)
-                .map(|pair| {
-                    let mut row = div().w_full().flex().gap(t.space_small);
-                    for entry in pair {
-                        row = row.child(self.card(entry, cx));
-                    }
-                    if pair.len() == 1 {
-                        row = row.child(div().flex_1().min_w_0());
-                    }
-                    row
-                })
-                .collect();
-            column = column.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(t.space_small)
-                    .children(rows),
-            );
-        }
-        let typed = !self.link.read(cx).text(cx).trim().is_empty();
-        column.child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(t.space_small)
-                .child(note(
-                    "Or install from a directory, a git repository or a gist's link:",
-                    &t,
-                ))
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(t.space_small)
-                        .child(div().flex_1().min_w_0().child(self.link.clone()))
-                        .child(
-                            button("bento-look")
-                                .text("Look")
-                                .disabled(!typed)
-                                .on_click(cx.listener(|this, _, _, cx| this.look(cx))),
-                        ),
-                ),
-        )
     }
 
     /// Installed: the setups to switch between, your own first, then the
     /// themes and plugins.
-    fn installed(&self, bento: &Value, on: bool, busy: bool, cx: &mut Context<Self>) -> Div {
-        let t = cx.theme().clone();
-        let catalog = &bento["catalog"];
+    fn installed(&self, now: &Now, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = &now.t;
+        let catalog = now.catalog();
         let installed = items(&catalog["installed"]);
-        let loading = yes(&bento["loading"]);
-        let error = set(&catalog["error"]);
+        let loading = yes(&now.bento()["loading"]);
         let mut column = div().w_full().flex().flex_col().gap(px(2.)); // design: Bento.qml's Installed column spacing
-        if !on {
+        if !now.on {
             column = column.child(
-                note("Bento is off: you can switch back to your own setup, change themes and remove what's installed, but not install, update or switch to a bento.", &t)
+                note("Bento is off: you can switch back to your own setup, change themes and remove what's installed, but not install, update or switch to a bento.", t)
                     .pb(t.space_small),
             );
         }
-        if on && installed.iter().any(|entry| truthy(&entry["update"])) {
-            column = column.child(
-                div().flex().px(t.space_medium).pb(t.space_small).child(
-                    button("bento-update-all")
-                        .text("Update all")
-                        .icon("update")
-                        .tone(Tone::Accent)
-                        .disabled(busy)
-                        .on_click(Self::command("bento-update", Vec::new())),
-                ),
-            );
-        }
-        if installed.is_empty() && error && !loading {
-            column = column.child(note(js::show(catalog.get("error")), &t).text_color(t.danger));
-        }
-        if installed.is_empty() && (!error || loading) {
-            column = column.child(note(
-                if loading {
-                    "Reading what Bento installed\u{2026}"
-                } else {
-                    "Bento installed nothing yet. Discover has what the registry lists."
-                },
-                &t,
-            ));
+        if installed.is_empty() && !loading {
+            column = column
+                .child(note("Bento installed nothing yet.", t).pb(t.space_small))
+                .child(buttons(
+                    vec![
+                        action_button("bento-to-discover", window, cx)
+                            .text("See what there is")
+                            .icon("storefront")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Go("bento".into()))))
+                            .into_any_element(),
+                    ],
+                    t,
+                ));
         }
         for entry in installed_rows(catalog) {
-            column = column.child(self.installed_row(&entry, on, busy, cx));
+            column = column.child(self.installed_row(&entry, now, window, cx));
         }
         column
     }
@@ -1377,19 +2150,24 @@ impl Bento {
     fn installed_row(
         &self,
         entry: &Value,
-        on: bool,
-        busy: bool,
+        now: &Now,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme().clone();
+        let t = &now.t;
+        let on = now.on;
         let key = text(&entry["id"]).to_owned();
         let kind = text(&entry["kind"]);
         let mine = kind == "mine";
         let in_use = entry["in_use"] == true;
         let switchable = mine || kind == "theme" || (kind == "bento" && on);
-        let confirming = self.confirming.contains(&key);
         let withdrawn = truthy(&entry["withdrawn"]);
-        let source = js::show(entry.get("source"));
+        let source = if mine {
+            text(&entry["source"]).to_owned()
+        } else {
+            store::origin(entry, now.catalog())
+        };
+        let job = store::job_for(now.jobs(), &key);
         let title = if mine {
             text(&entry["name"]).to_owned()
         } else {
@@ -1400,56 +2178,57 @@ impl Bento {
             )
         };
         let mut trailing: Vec<AnyElement> = Vec::new();
-        if in_use {
+        // What it's at takes the place of what it could do.
+        let busy = job.filter(|job| job["state"] != "failed");
+        if let Some(job) = busy {
+            let installed = serde_json::json!({ "id": key, "kind": kind, "installed": true });
+            let offer = store::offer(&installed, Some(job), None, None, false);
             trailing.push(
-                t.text("In use")
-                    .text_size(t.text_caption)
-                    .text_color(t.accent)
-                    .font_weight(t.weight_title)
+                self.button("row-act", entry, offer, Tone::Neutral, window, cx)
                     .into_any_element(),
             );
-        }
-        if entry["in_use"] == false && switchable {
-            trailing.push(
-                button(id("use", &key))
-                    .text("Use")
-                    .disabled(busy)
-                    .on_click(Self::command("bento-use", vec![key.clone()]))
-                    .into_any_element(),
-            );
-        }
-        if on && set(&entry["update"]) {
-            trailing.push(
-                button(id("update", &key))
-                    .text(format!("Update to {}", js::show(entry.get("update"))))
-                    .disabled(busy)
-                    .on_click(Self::command("bento-update", vec![key.clone()]))
-                    .into_any_element(),
-            );
-        }
-        if !truthy(&entry["by"]) && !mine {
-            let remove = key.clone();
-            trailing.push(
-                button(id("remove", &key))
-                    .text(if confirming { "Remove it?" } else { "Remove" })
-                    .tone(if confirming {
-                        Tone::Danger
-                    } else {
-                        Tone::Ghost
-                    })
-                    .disabled(busy)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.confirming.contains(&remove) {
-                            cx.daemon()
-                                .command(MODULE, "bento-remove", [remove.clone()]);
-                            this.confirming.remove(&remove);
-                        } else {
-                            this.confirming.insert(remove.clone());
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+        } else {
+            if in_use && kind != "plugin" {
+                trailing.push(
+                    t.text("In use")
+                        .text_size(t.text_caption)
+                        .text_color(t.accent)
+                        .font_weight(t.weight_title)
+                        .into_any_element(),
+                );
+            }
+            if entry["in_use"] == false && switchable {
+                trailing.push(
+                    action_button(id("use", &key), window, cx)
+                        .text("Use")
+                        .on_click(Self::command("bento-use", vec![key.clone()]))
+                        .into_any_element(),
+                );
+            }
+            if on && set(&entry["update"]) {
+                trailing.push(
+                    action_button(id("row-act", &key), window, cx)
+                        .text(format!("Update to {}", js::show(entry.get("update"))))
+                        .on_click(Self::command("bento-update", vec![key.clone()]))
+                        .into_any_element(),
+                );
+            }
+            if let Some(section) = store::section_of(&now.settings, &key)
+                .filter(|_| kind == "plugin")
+                .map(str::to_owned)
+            {
+                trailing.push(
+                    action_button(id("row-settings", &key), window, cx)
+                        .text("Settings")
+                        .icon("tune")
+                        .tone(Tone::Ghost)
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Go(section.clone()))))
+                        .into_any_element(),
+                );
+            }
+            if !truthy(&entry["by"]) && !mine {
+                trailing.push(self.remove("remove", &key, window, cx));
+            }
         }
         let calm = key.clone();
         let mut row = list_row(id("row", &key))
@@ -1461,18 +2240,35 @@ impl Bento {
                     px(0.)
                 })
             .flat(true)
-            .selected(in_use && kind != "theme")
+            .selected(in_use && kind != "theme" && kind != "plugin")
             .leading_size(ROW_LEADING)
-            .icon(if mine { "person" } else { kind_icon(kind) })
+            .icon(match text(&entry["icon"]) {
+                _ if mine => "person".to_owned(),
+                "" => kind_icon(kind).to_owned(),
+                icon => icon.to_owned(),
+            })
             .title(title)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.confirming.remove(&calm) {
                     cx.notify();
                 }
             }));
-        row = if withdrawn {
-            // The QML subtitle is StyledText: the note in the danger color,
-            // a line break, then the source.
+        row = if let Some(job) = job {
+            let (mark, line) = store::line(entry, Some(job), now.seconds);
+            row.subtitle_element(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space_tiny)
+                    .children(now.mark(mark, f32::from(t.text_caption)))
+                    .child(
+                        t.text(line)
+                            .text_size(t.text_caption)
+                            .text_color(ink(mark, t)),
+                    ),
+            )
+        } else if withdrawn {
+            // The note after a red mark, then the source.
             row.subtitle_element(
                 div()
                     .flex()
@@ -1480,11 +2276,18 @@ impl Bento {
                     .text_size(t.text_caption)
                     .child(
                         div()
-                            .text_color(t.danger)
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(js::show(entry.get("withdrawn"))),
+                            .flex()
+                            .items_center()
+                            .gap(t.space_tiny)
+                            .children(now.mark(Mark::Bad, f32::from(t.text_caption)))
+                            .child(
+                                div()
+                                    .text_color(t.foreground)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(store::capital(text(&entry["withdrawn"]))),
+                            ),
                     )
                     .child(
                         div()
@@ -1495,19 +2298,33 @@ impl Bento {
                             .child(source),
                     ),
             )
-        } else if truthy(&entry["by"]) {
-            row.subtitle(format!("{source}, with {}", js::show(entry.get("by"))))
         } else {
             row.subtitle(source)
         };
         for element in trailing {
             row = row.trailing(element);
         }
-        row.into_any_element()
+        let whole = id("row-keys", &key);
+        let focus = focus_of(&whole, window, cx);
+        let reached = focus.contains_focused(window, cx) && window.last_input_was_keyboard();
+        div()
+            .id(whole.clone())
+            .track_focus(&focus.tab_stop(false))
+            .relative()
+            .w_full()
+            .children(reveal(&whole, reached, &self.body, window, cx))
+            .child(row)
+            .into_any_element()
     }
 
     /// Share: a bento with the parts picked, or the look as a theme.
-    fn share(&self, bento: &Value, settings: &Value, cx: &mut Context<Self>) -> Div {
+    fn share(
+        &self,
+        bento: &Value,
+        settings: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let t = cx.theme().clone();
         let parts = &bento["parts"];
         let theme = self.share_kind == "theme";
@@ -1559,7 +2376,10 @@ impl Bento {
                 &t,
             ));
         if set(&parts["error"]) {
-            column = column.child(note(js::show(parts.get("error")), &t).text_color(t.danger));
+            column = column.child(fact(
+                &Fact::new("error", js::show(parts.get("error"))).warn(true),
+                &t,
+            ));
         }
         if !theme {
             let mut list = div().w_full().flex().flex_col().gap(px(2.)); // design: Bento.qml's parts spacing
@@ -1686,7 +2506,7 @@ impl Bento {
             )
             .child(
                 div().flex().px(t.space_medium).child(
-                    button("bento-make")
+                    action_button("bento-make", window, cx)
                         .text(if sharing {
                             "Writing\u{2026}"
                         } else if theme {
@@ -1705,7 +2525,10 @@ impl Bento {
             );
         let shared = &bento["shared"];
         if set(&shared["error"]) {
-            column = column.child(note(js::show(shared.get("error")), &t).text_color(t.danger));
+            column = column.child(fact(
+                &Fact::new("error", js::show(shared.get("error"))).warn(true),
+                &t,
+            ));
         }
         if set(&shared["dir"]) {
             let mut lines = vec![Fact::new(
@@ -1738,51 +2561,95 @@ impl Bento {
 }
 
 impl Render for Bento {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme().clone();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = cx.daemon().state(MODULE).cloned().unwrap_or(Value::Null);
-        let bento = &settings["bento"];
-        let job = &bento["job"];
-        let busy = yes(&job["running"]);
-        let planning = set(&bento["planning"]);
         let on = consent_given(&settings);
         // QML's onOnChanged: turning Bento on reads the registry.
         if self.was_on.is_some_and(|was| was != on) && on && self.page == "bento" {
             Self::load(false, cx);
         }
         self.was_on = Some(on);
-        let chosen = items(&bento["catalog"]["packages"])
-            .iter()
-            .find(|entry| !self.selected.is_empty() && entry["id"] == self.selected.as_str())
-            .cloned();
 
-        let mut root = div().w_full().flex().flex_col().gap(t.space_medium);
-        let spinning = set(job) && text(&job["action"]) != "try" && self.page != "bento-share";
-        if spinning {
-            root = root.child(self.job(job, busy, cx));
-        } else {
-            self.ticker.set_running(false, cx);
+        let bento = &settings["bento"];
+        let running = items(&bento["jobs"])
+            .iter()
+            .any(|job| job["state"] == "running");
+        let share = self.page == "bento-share";
+        let reading =
+            yes(&bento["loading"]) || (set(&bento["planning"]) && bento["plan"].is_null());
+        let degrees = spinner_degrees(&mut self.ticker, !share && (running || reading), cx);
+        if running && self.clock.is_none() {
+            // The spinner's ticker stops under reduced motion; the seconds
+            // still count.
+            self.clock = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }));
+        } else if !running {
+            self.clock = None;
+            self.building = None;
         }
-        let discover = self.page == "bento";
-        if discover && !on {
-            root = root.child(self.consent(&t));
-        }
-        if discover && on && planning {
-            root = root.child(self.planned(bento, busy, &t));
-        }
-        if discover && on && !planning {
-            root = match &chosen {
-                Some(chosen) => root.child(self.package(chosen, busy, cx)),
-                None => root.child(self.registry(bento, cx)),
-            };
+        let now = Now {
+            t: cx.theme().clone(),
+            on,
+            degrees,
+            seconds: (now_ms() / 1000.) as u64,
+            settings,
+        };
+        let root = div()
+            .id("bento")
+            .track_focus(&self.focus)
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(now.t.space_medium);
+        if share {
+            return root.child(self.share(now.bento(), &now.settings, window, cx));
         }
         if self.page == "bento-installed" {
-            root = root.child(self.installed(bento, on, busy, cx));
+            let status = self.status(&now, window, cx);
+            return root.child(status).child(self.installed(&now, window, cx));
         }
-        if self.page == "bento-share" {
-            root = root.child(self.share(bento, &settings, cx));
+        if !on {
+            return root.child(self.consent(&now.t, window, cx));
         }
-        root
+        let planning = set(&now.bento()["planning"]);
+        let chosen = items(&now.catalog()["packages"])
+            .iter()
+            .find(|entry| !self.selected.is_empty() && entry["id"] == self.selected.as_str());
+        let shows = match chosen {
+            _ if planning => PLAN,
+            Some(chosen) => text(&chosen["id"]),
+            None => "",
+        };
+        self.land(shows, window, cx);
+        if shows.is_empty() {
+            let filter = self.filter(&now.t, cx);
+            let status = self.status(&now, window, cx);
+            return root
+                .child(filter)
+                .child(status)
+                .child(self.registry(&now, window, cx));
+        }
+        let working = store::job_now(now.jobs())
+            .is_some()
+            .then(|| self.status(&now, window, cx));
+        let page = match chosen {
+            Some(chosen) if !planning => self.package(chosen, &now, window, cx),
+            _ => self.planned(&now, window, cx),
+        };
+        root.on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                this.leave(cx);
+            }
+        }))
+        .children(working)
+        .child(page)
     }
 }
 
@@ -1810,73 +2677,63 @@ mod tests {
     }
 
     #[test]
-    fn discover_filters_by_kind_and_every_word() {
-        let cozy = json!({ "id": "cozy", "kind": "bento", "name": "Cozy desk",
-            "description": "Warm colors", "tags": ["widget", "dark"] });
-        let meteo = json!({ "id": "meteo", "kind": "plugin", "name": "Meteo",
-            "description": "Weather", "tags": [] });
-        assert!(shown(&cozy, "all", ""));
-        assert!(shown(&cozy, "widget", ""));
-        assert!(!shown(&meteo, "widget", ""));
-        assert!(shown(&meteo, "plugin", "  WEATHER "));
-        assert!(shown(&cozy, "bento", "warm dark"));
-        assert!(!shown(&cozy, "bento", "warm light"));
-        assert!(!shown(&cozy, "theme", ""));
-        // A missing description reads as "undefined" in QML's template.
-        assert!(shown(
-            &json!({ "id": "x", "kind": "theme" }),
-            "theme",
-            "undefined"
-        ));
-    }
-
-    #[test]
-    fn the_job_line_follows_the_action() {
-        assert_eq!(
-            job_text(&json!({ "action": "add", "target": "cozy", "running": true })),
-            "Installing cozy\u{2026}"
-        );
-        assert_eq!(
-            job_text(
-                &json!({ "action": "use", "target": "mine", "running": false, "error": null })
-            ),
-            "Switched to your own setup."
-        );
-        assert_eq!(
-            job_text(
-                &json!({ "action": "update", "target": "", "running": false, "error": "no network" })
-            ),
-            "everything: no network"
-        );
-        assert_eq!(
-            job_text(&json!({ "action": "other", "target": "x", "running": false })),
-            "Done with x."
-        );
-    }
-
-    #[test]
     fn a_plugin_says_what_it_runs_and_reads() {
-        let facts = plugin_facts(&json!({
-            "runs": "cargo", "downloads": true, "starts": "meteo-backend",
-            "needs": ["curl", "jq"], "missing": ["jq"], "reads": ["weather"],
-            "replaces": [], "actions": ["refresh"],
-        }));
-        let lines: Vec<&str> = facts.iter().map(|fact| fact.text.as_str()).collect();
+        let lines = |facts: &Value| {
+            let facts = plugin_facts(facts);
+            facts.into_iter().map(|fact| fact.text).collect::<Vec<_>>()
+        };
+        let mut meteo = json!({
+            "runs": "cargo build", "nix": false, "downloads": false, "starts": "meteo-backend",
+            "needs": ["curl", "jq"], "missing": ["jq"], "lacks": ["cargo"],
+            "reads": ["weather"], "replaces": [], "actions": ["refresh"],
+        });
         assert_eq!(
-            lines,
+            lines(&meteo),
             [
-                "Builds with cargo",
-                "Downloads its release, built already",
-                "Starts meteo-backend with mochid, as you",
-                "Runs curl, jq, and jq isn't installed",
+                "Builds here with cargo build",
+                "Can't build here without cargo: install that, or Nix, which brings what a build takes",
+                "Runs meteo-backend while Mochi runs, with the same rights as you",
+                "Uses curl, jq. jq isn't installed: install it for all of it to work",
                 "Reads the state of weather",
-                "Actions refresh",
+                "Has actions for shortcuts and scripts: refresh",
             ]
         );
-        assert!(facts[3].warn);
-        let none = plugin_facts(&json!({ "runs": null, "starts": null }));
-        assert_eq!(none.len(), 1);
-        assert_eq!(none[0].text, "Views only, no program of its own");
+        assert!(plugin_facts(&meteo)[3].warn);
+        meteo["nix"] = true.into();
+        meteo["lacks"] = json!([]);
+        meteo["actions"] = json!(["a", "b", "c", "d", "e"]);
+        let nix = plugin_facts(&meteo);
+        assert_eq!(nix[0].text, "Nix builds it here, from its code");
+        assert_eq!(
+            nix[2].text,
+            "Uses curl, jq. jq isn't installed: Nix brings it when nixpkgs has it"
+        );
+        assert!(!nix[2].warn);
+        assert_eq!(
+            nix[4].text,
+            "Has 5 actions for shortcuts and scripts: a, b, c, d and others"
+        );
+        assert_eq!(
+            lines(&json!({ "runs": null, "starts": null })),
+            ["Views only, no program of its own"]
+        );
+        assert_eq!(
+            lines(&json!({ "runs": null, "downloads": true, "starts": null }))[0],
+            "Downloads its release, built already"
+        );
+    }
+
+    #[test]
+    fn a_bento_says_what_comes_with_it() {
+        let catalog = json!({ "packages": [{ "id": "chrono", "name": "Clock" }] });
+        let facts = brings(
+            &json!({ "plugins": ["meteo", "chrono"], "themes": ["cozy"] }),
+            &catalog,
+        );
+        let lines: Vec<&str> = facts.iter().map(|fact| fact.text.as_str()).collect();
+        assert_eq!(lines, ["The plugins meteo, Clock", "The theme cozy"]);
+        assert!(brings(&Value::Null, &catalog).is_empty());
+        assert!(unlisted("plugin").warn && !unlisted("theme").warn);
     }
 
     #[test]
@@ -1910,15 +2767,16 @@ mod tests {
     #[test]
     fn a_plan_names_its_source_and_authors() {
         let plan = json!({ "kind": "theme", "id": "cozy", "authors": ["Ana", "Bo"],
+            "version": "1.2",
             "source": "github.com/ana/cozy", "at": "2026-05-01T10:00:00Z" });
-        assert_eq!(plan_byline(&plan), "Theme cozy, by Ana, Bo");
+        assert_eq!(plan_byline(&plan), "Theme 1.2, by Ana, Bo");
         assert_eq!(plan_source(&plan), "From github.com/ana/cozy at 2026-05-01");
         assert_eq!(
             add_args(&plan),
             ["github.com/ana/cozy", "2026-05-01T10:00:00Z"]
         );
         let bare = json!({ "kind": "plugin", "source": "/home/me/meteo" });
-        assert_eq!(plan_byline(&bare), "Plugin ");
+        assert_eq!(plan_byline(&bare), "Plugin");
         assert_eq!(plan_source(&bare), "From /home/me/meteo");
         assert_eq!(add_args(&bare), ["/home/me/meteo"]);
         assert_eq!(

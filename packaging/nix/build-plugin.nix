@@ -25,6 +25,10 @@
   nativeBuildInputs ? [ ],
   # Programs the backend runs, besides the manifest's `needs`.
   runtimeInputs ? [ ],
+  # Whether a program in `needs` that nixpkgs doesn't have stops the build.
+  # `mochi plugins install` and Bento turn it off: they install on the
+  # machine the plugin runs on, whose PATH may have it.
+  strictNeeds ? true,
   ...
 }@args:
 
@@ -64,8 +68,12 @@ let
         use a release archive as `src`.'';
 
   # Commands to the packages that have them, where the names differ. A
-  # Python plugin's `python3` is the one with its dependencies.
+  # Python plugin's `python3` is the one with its dependencies. `mochi` is
+  # this shell, which runs the plugin; nixpkgs has another program by that
+  # name.
   commands = with pkgs; {
+    mochi = null;
+    mochid = null;
     python3 = if kind == "python" then python else python3;
     python = if kind == "python" then python else python3;
     node = nodejs;
@@ -80,12 +88,40 @@ let
     magick = imagemagick;
     convert = imagemagick;
     dig = dnsutils;
+    systemctl = systemd;
+    journalctl = systemd;
+    loginctl = systemd;
+    busctl = systemd;
+    systemd-run = systemd;
+    setsid = util-linux;
+    lsblk = util-linux;
+    nmcli = networkmanager;
+    bluetoothctl = bluez;
+    ip = iproute2;
+    ps = procps;
+    pgrep = procps;
+    pkill = procps;
+    lspci = pciutils;
+    lsusb = usbutils;
+    fc-list = fontconfig;
+    pw-dump = pipewire;
+    pw-play = pipewire;
+    wpctl = wireplumber;
   };
+  # Whether nixpkgs has a package by a command's name that can be used: not
+  # one that's unfree or broken, when that's refused.
+  known =
+    command:
+    builtins.hasAttr command pkgs
+    && (builtins.tryEval (lib.isDerivation pkgs.${command} && pkgs.${command}.drvPath != "")).value
+      == true;
   needed =
     command:
     commands.${command} or (
-      if builtins.hasAttr command pkgs && lib.isDerivation pkgs.${command} then
+      if known command then
         pkgs.${command}
+      else if !strictNeeds then
+        lib.warn "buildPlugin: ${id} needs `${command}`, which no package by that name has: it has to be on the PATH" null
       else
         throw "buildPlugin: ${id} needs `${command}`, which no package by that name has; give its package in programs.mochi.plugins.${id}.runtimeInputs"
     );
@@ -127,7 +163,7 @@ let
   runtime = lib.unique (
     lib.optional (kind == "python") python
     ++ lib.optional (kind == "node") pkgs.nodejs
-    ++ map needed (backend.needs or [ ])
+    ++ builtins.filter (package: package != null) (map needed (backend.needs or [ ]))
     ++ runtimeInputs
   );
 
@@ -170,6 +206,7 @@ let
     "buildInputs"
     "nativeBuildInputs"
     "runtimeInputs"
+    "strictNeeds"
     "postFixup"
     "meta"
   ];

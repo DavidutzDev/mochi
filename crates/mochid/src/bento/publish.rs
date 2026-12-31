@@ -1,15 +1,18 @@
-//! `mochi bento publish`: sends a package's release to the registry. Run
-//! in the package's repository, it checks the release as the registry's
-//! CI will, writes its `packages/<id>.toml`, or adds the release to the one
-//! there, and opens the pull request with `gh`, from a fork of the
+//! `mochi bento publish`: lists a package in the registry, or its new
+//! version. Run in the package's repository, it reads the package as `add`
+//! would, writes its `packages/<id>.toml`, or moves the one there to this
+//! commit, and opens the pull request with `gh`, from a fork of the
 //! registry. `--print` only prints the file, to send by hand.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
-use mochi_plugins::registry::{Kind, Package, Release};
+use mochi_core::toml::{Table, Value};
+use mochi_core::{themes, version};
+use mochi_plugins::Manifest;
+use mochi_plugins::registry::{Details, Kind};
 
-use super::apply;
+use super::{apply, manifest};
 
 /// Where the default registry takes pull requests.
 pub const REPOSITORY: &str = "DavidutzDev/bento";
@@ -29,14 +32,14 @@ pub struct Options {
 }
 
 /// What the package in a directory says about itself.
-struct Listing {
+struct About {
     id: String,
     kind: Kind,
     name: String,
     description: String,
     version: String,
-    mochi: String,
-    screenshots: Vec<String>,
+    /// What a plugin runs, for who looks at the pull request.
+    runs: Vec<String>,
 }
 
 pub fn publish(dir: &Path, options: &Options) -> Result<(), String> {
@@ -59,56 +62,32 @@ pub fn publish(dir: &Path, options: &Options) -> Result<(), String> {
     let published = git(&["ls-remote", "origin"])?;
     if !published.lines().any(|line| line.starts_with(&commit)) {
         return Err(format!(
-            "push {} first, and tag it: the registry clones it from {repository}",
+            "push {} first: the registry reads it from {repository}",
             &commit[..10]
         ));
     }
 
-    let release = read(&dir, options)?;
-    eprintln!(
-        "Checking {} {} as the registry will…",
-        release.id, release.version
-    );
-    apply::verify_release(
-        &dir,
-        &release.id,
-        release.kind,
-        &release.version,
-        &release.mochi,
-    )?;
-
-    let license = match &options.license {
-        Some(license) => license.clone(),
-        None => license_of(&dir).ok_or(
-            "no LICENSE file that says which license: name it with --license, like --license MIT",
-        )?,
-    };
-    let entry = Release {
-        version: release.version.clone(),
-        commit: commit.clone(),
-        mochi: release.mochi.clone(),
-        yanked: None,
-        malicious: None,
-    };
-    let fresh = |maintainer: String| Package {
-        kind: release.kind,
-        name: release.name.clone(),
-        description: release.description.clone(),
-        repository: repository.clone(),
-        maintainers: vec![maintainer],
-        license: license.clone(),
-        tags: options.tags.clone(),
-        homepage: None,
-        screenshots: release.screenshots.clone(),
-        releases: vec![entry.clone()],
-    };
+    if !options.print {
+        apply::check_dir(&dir)?;
+    }
+    let about = read(&dir)?;
+    if let Some(mochi) = &options.mochi
+        && version::parse(mochi).is_none()
+    {
+        return Err(format!(
+            "--mochi {mochi} isn't a version, like {}",
+            version::VERSION
+        ));
+    }
+    if options.license.is_none() && !has_license(&dir) {
+        eprintln!(
+            "It has no LICENSE file, so Discover shows an unknown license. Add one, or name it with --license, like --license MIT."
+        );
+    }
 
     if options.print {
-        println!(
-            "# packages/{}.toml, or its new [[release]] if it's there already",
-            release.id
-        );
-        print!("{}", to_toml(&fresh("<your GitHub name>".into()))?);
+        println!("# packages/{}.toml", about.id);
+        print!("{}", file(None, &repository, &commit, options)?);
         return Ok(());
     }
 
@@ -127,71 +106,67 @@ pub fn publish(dir: &Path, options: &Options) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&scratch);
     let result = (|| -> Result<Option<String>, String> {
         let url = format!("https://github.com/{registry}");
+        // Whole, since a shallow clone can't be pushed to a fork that's
+        // behind.
         run(
             "git",
             Path::new("/"),
-            &[
-                "clone",
-                "--quiet",
-                "--depth",
-                "1",
-                &url,
-                &scratch.to_string_lossy(),
-            ],
+            &["clone", "--quiet", &url, &scratch.to_string_lossy()],
         )?;
-        let file = scratch
-            .join("packages")
-            .join(format!("{}.toml", release.id));
-        let (package, note) = match std::fs::read_to_string(&file) {
-            Ok(text) => {
-                let mut package: Package = mochi_core::toml::from_str(&text).map_err(|error| {
-                    format!("the registry's packages/{}.toml: {error}", release.id)
-                })?;
-                add_release(&mut package, entry.clone())?;
-                let theirs = package
-                    .maintainers
-                    .iter()
-                    .any(|maintainer| maintainer.eq_ignore_ascii_case(&login));
-                let note = if theirs {
-                    ""
-                } else {
-                    "\nYou don't look after this package in the registry, so its maintainers or the registry's review it."
-                };
-                (package, note)
-            }
-            Err(_) => (fresh(login.clone()), ""),
-        };
-        package
-            .check(&release.id)
-            .map_err(|error| format!("packages/{}.toml: {error}", release.id))?;
-        let text = to_toml(&package)?;
-        eprintln!("\npackages/{}.toml:\n\n{text}", release.id);
-        let review = if release.kind == Kind::Plugin {
-            "A maintainer of the registry reads the plugin's code before it merges."
-        } else {
-            "A theme or a bento merges once the registry's checks pass."
-        };
-        eprintln!("{review}{note}");
+        let path = scratch.join("packages").join(format!("{}.toml", about.id));
+        let listed = std::fs::read_to_string(&path).ok();
+        let before = listed.as_deref().and_then(pinned);
+        if before.as_ref() == Some(&commit) {
+            return Err(format!(
+                "the registry lists {} at this commit already",
+                about.id
+            ));
+        }
+        // The version listed, when its commit is in this repository.
+        let old = before
+            .as_ref()
+            .and_then(|before| {
+                git(&["show", &format!("{before}:{}", manifest_of(about.kind))]).ok()
+            })
+            .and_then(|text| listed_version(&text, about.kind));
+        if old.is_some() && old == version::parse(&about.version) {
+            return Err(format!(
+                "the registry lists {} {} already: raise `version` in {}, commit and push",
+                about.id,
+                about.version,
+                manifest_of(about.kind)
+            ));
+        }
+        let text = file(listed.as_deref(), &repository, &commit, options)
+            .map_err(|error| format!("packages/{}.toml: {error}", about.id))?;
+        eprintln!("\npackages/{}.toml:\n\n{text}", about.id);
         if !options.yes && !ask(&format!("Open a pull request on {registry}?")) {
             return Ok(None);
         }
-        std::fs::create_dir_all(file.parent().expect("in packages/"))
+        std::fs::create_dir_all(path.parent().expect("in packages/"))
             .map_err(|error| error.to_string())?;
-        std::fs::write(&file, text).map_err(|error| error.to_string())?;
+        std::fs::write(&path, text).map_err(|error| error.to_string())?;
 
         let at = |args: &[&str]| run("git", &scratch, args);
-        let branch = format!("bento/{}-{}", release.id, release.version);
-        gh(&["repo", "fork", &registry, "--clone=false", "--remote=false"])?;
-        let name = registry.rsplit('/').next().unwrap_or("bento");
-        at(&[
-            "remote",
-            "add",
-            "fork",
-            &format!("https://github.com/{login}/{name}"),
-        ])?;
+        let branch = format!("{}-{}", about.id, about.version);
+        let (owner, name) = registry.split_once('/').unwrap_or(("", &registry));
+        // Nobody can fork their own repository, so its owner sends a branch.
+        let head = if owner.eq_ignore_ascii_case(&login) {
+            at(&["remote", "add", "fork", &url])?;
+            branch.clone()
+        } else {
+            gh(&["repo", "fork", &registry, "--clone=false", "--remote=false"])?;
+            at(&[
+                "remote",
+                "add",
+                "fork",
+                &format!("https://github.com/{login}/{name}"),
+            ])?;
+            format!("{login}:{branch}")
+        };
         at(&["checkout", "--quiet", "-b", &branch])?;
         at(&["add", "packages"])?;
-        let title = format!("{} {}", release.id, release.version);
+        let title = format!("{} {}", about.id, about.version);
         at(&["commit", "--quiet", "-m", &title])?;
         at(&[
             "-c",
@@ -204,97 +179,211 @@ pub fn publish(dir: &Path, options: &Options) -> Result<(), String> {
             "fork",
             &format!("HEAD:{branch}"),
         ])?;
-        let body = format!(
-            "{} {} from {repository}, at {commit}.\n\nSent with `mochi bento publish`.",
-            release.name, release.version
-        );
         let url = gh(&[
             "pr",
             "create",
             "--repo",
             &registry,
             "--head",
-            &format!("{login}:{branch}"),
+            &head,
             "--title",
             &title,
             "--body",
-            &body,
+            &body(&about, &repository, &commit, before.as_deref()),
         ])?;
         Ok(Some(url))
     })();
     let _ = std::fs::remove_dir_all(&scratch);
     match result? {
-        Some(url) => eprintln!("Opened {url}"),
+        Some(url) => eprintln!(
+            "Opened {url}\nOnce it's merged, {} is in Discover within a few minutes.",
+            about.name
+        ),
         None => eprintln!("Nothing sent."),
     }
     Ok(())
 }
 
-/// The id, kind, name and version the directory's manifest says.
-fn read(dir: &Path, options: &Options) -> Result<Listing, String> {
-    if dir.join(super::manifest::FILE).is_file() {
-        let bento = super::manifest::Bento::load(dir)?;
+fn manifest_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Plugin => mochi_plugins::manifest::FILE,
+        Kind::Theme => themes::MANIFEST,
+        Kind::Bento => manifest::FILE,
+    }
+}
+
+/// What the directory's manifest says.
+fn read(dir: &Path) -> Result<About, String> {
+    if dir.join(manifest::FILE).is_file() {
+        let bento = manifest::Bento::load(dir)?;
         let about = bento.bento;
-        return Ok(Listing {
+        return Ok(About {
             id: about.id,
             kind: Kind::Bento,
             name: about.name,
             description: about.description,
             version: about.version,
-            mochi: about.mochi,
-            screenshots: about.screenshots,
+            runs: bento
+                .plugins
+                .values()
+                .map(|source| format!("It brings the plugin `{source}`."))
+                .collect(),
         });
     }
-    if dir.join(mochi_core::themes::MANIFEST).is_file() {
-        let text = std::fs::read_to_string(dir.join(mochi_core::themes::MANIFEST))
+    if dir.join(themes::MANIFEST).is_file() {
+        let text = std::fs::read_to_string(dir.join(themes::MANIFEST))
             .map_err(|error| error.to_string())?;
-        let theme = mochi_core::themes::ThemeFile::parse(&text)?.theme;
-        return Ok(Listing {
+        let theme = themes::ThemeFile::parse(&text)?.theme;
+        return Ok(About {
             id: theme.id,
             kind: Kind::Theme,
             name: theme.name,
             description: theme.description,
             version: theme.version,
-            mochi: theme.mochi,
-            screenshots: Vec::new(),
+            runs: Vec::new(),
         });
     }
-    let manifest = mochi_plugins::Manifest::load(dir).map_err(|error| error.to_string())?;
+    let manifest = Manifest::load(dir).map_err(|error| error.to_string())?;
+    let runs = runs(&Details::of_plugin(&manifest, dir));
     let plugin = manifest.plugin;
-    Ok(Listing {
+    Ok(About {
         id: plugin.id,
         kind: Kind::Plugin,
         name: plugin.name,
         description: plugin.description,
         version: plugin.version,
-        mochi: options
-            .mochi
-            .clone()
-            .unwrap_or_else(|| mochi_core::version::VERSION.to_owned()),
-        screenshots: Vec::new(),
+        runs,
     })
 }
 
-/// A new release at the end of the package's, refused when its version is
-/// listed already.
-fn add_release(package: &mut Package, release: Release) -> Result<(), String> {
-    let version = mochi_core::version::parse(&release.version);
-    if package
-        .releases
-        .iter()
-        .any(|listed| mochi_core::version::parse(&listed.version) == version)
-    {
-        return Err(format!(
-            "the registry lists {} {} already: raise the version for a new release",
-            package.name, release.version
-        ));
+/// What a plugin runs and reads, a sentence each.
+fn runs(details: &Details) -> Vec<String> {
+    let list = |names: &[String]| {
+        let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+        names.join(", ")
+    };
+    let mut out = Vec::new();
+    match &details.starts {
+        Some(starts) => out.push(format!("It runs `{starts}`.")),
+        None => out.push("It has views and no program of its own.".to_owned()),
     }
-    package.releases.push(release);
-    Ok(())
+    if let Some(build) = &details.build {
+        out.push(format!("`{build}` builds it."));
+    }
+    if !details.needs.is_empty() {
+        out.push(format!("It uses {}.", list(&details.needs)));
+    }
+    if !details.reads.is_empty() {
+        out.push(format!("It reads the state of {}.", list(&details.reads)));
+    }
+    out
 }
 
-fn to_toml(package: &Package) -> Result<String, String> {
-    mochi_core::toml::to_string_pretty(package).map_err(|error| error.to_string())
+/// The pull request's text: what the package is, and where to look at it.
+fn body(about: &About, repository: &str, commit: &str, before: Option<&str>) -> String {
+    let mut text = format!("{}, a {}", about.name, about.kind.as_str());
+    if about.description.is_empty() {
+        text.push('.');
+    } else {
+        text.push_str(&format!(": {}", about.description));
+    }
+    if repository.starts_with("https://github.com/") {
+        text.push_str(&format!("\n\n[Its code]({repository}/tree/{commit})"));
+        if let Some(before) = before {
+            text.push_str(&format!(
+                ", and [what changed]({repository}/compare/{before}...{commit}) since the version listed"
+            ));
+        }
+        text.push('.');
+    } else {
+        text.push_str(&format!(
+            "\n\nIts code is at {repository}, commit {commit}."
+        ));
+    }
+    if !about.runs.is_empty() {
+        text.push_str(&format!("\n\n{}", about.runs.join(" ")));
+    }
+    text.push_str("\n\nSent with `mochi bento publish`.");
+    text
+}
+
+/// The commit a package file lists.
+fn pinned(text: &str) -> Option<String> {
+    let table: Table = mochi_core::toml::from_str(text).ok()?;
+    Some(table.get("commit")?.as_str()?.to_owned())
+}
+
+/// The version in a manifest of `kind`.
+fn listed_version(text: &str, kind: Kind) -> Option<[u64; 3]> {
+    let table: Table = mochi_core::toml::from_str(text).ok()?;
+    version::parse(table.get(kind.as_str())?.get("version")?.as_str()?)
+}
+
+/// `packages/<id>.toml` for `commit`: a new one, or the one there with what
+/// changed.
+fn file(
+    listed: Option<&str>,
+    repository: &str,
+    commit: &str,
+    options: &Options,
+) -> Result<String, String> {
+    let mut table: Table = match listed {
+        Some(text) => mochi_core::toml::from_str(text).map_err(|error| error.to_string())?,
+        None => Table::new(),
+    };
+    if let Some(from) = table.get("repository").and_then(Value::as_str)
+        && !from
+            .trim_end_matches(".git")
+            .eq_ignore_ascii_case(repository)
+    {
+        return Err(format!(
+            "that id is listed already, from {from}: pick another `id`, or change `repository` there by hand if yours moved"
+        ));
+    }
+    // What Mochi 0.5.0 wrote, which the manifest says now.
+    let old = table.contains_key("release");
+    for key in ["kind", "name", "description", "homepage", "release"] {
+        table.remove(key);
+    }
+    let mut changed = false;
+    let mut set = |key: &str, value: Value| {
+        table.insert(key.to_owned(), value);
+        changed = true;
+    };
+    if !options.tags.is_empty() {
+        let tags = options.tags.iter().map(|tag| tag.trim().to_lowercase());
+        set("tags", Value::Array(tags.map(Value::String).collect()));
+    }
+    if let Some(license) = &options.license {
+        set("license", Value::String(license.clone()));
+    }
+    if let Some(mochi) = &options.mochi {
+        set("mochi", Value::String(mochi.clone()));
+    }
+    // Only the commit moves: one line, and the file stays as it was.
+    if let Some(text) = listed
+        && !old
+        && !changed
+    {
+        let mut moved = false;
+        let lines: Vec<String> = text
+            .lines()
+            .map(|line| {
+                if !moved && line.split('=').next().map(str::trim) == Some("commit") {
+                    moved = true;
+                    format!("commit = \"{commit}\"")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect();
+        if moved {
+            return Ok(lines.join("\n") + "\n");
+        }
+    }
+    table.insert("commit".into(), Value::String(commit.to_owned()));
+    table.insert("repository".into(), Value::String(repository.to_owned()));
+    mochi_core::toml::to_string(&table).map_err(|error| error.to_string())
 }
 
 /// `origin` as the https URL the registry takes: `git@github.com:o/r.git`
@@ -315,44 +404,16 @@ fn https(remote: &str) -> Option<String> {
     None
 }
 
-/// The SPDX id of the license in LICENSE, LICENCE or COPYING, for the
-/// common ones.
-fn license_of(dir: &Path) -> Option<String> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    let file: PathBuf = entries.flatten().map(|entry| entry.path()).find(|path| {
-        path.file_name()
-            .map(|name| name.to_string_lossy().to_uppercase())
-            .is_some_and(|name| {
-                ["LICENSE", "LICENCE", "COPYING"]
-                    .iter()
-                    .any(|stem| name.starts_with(stem))
-            })
-    })?;
-    let text = std::fs::read_to_string(file).ok()?;
-    let head: String = text.chars().take(1200).collect::<String>().to_lowercase();
-    let has = |words: &str| head.contains(words);
-    let id = if has("mit license") || has("permission is hereby granted, free of charge") {
-        "MIT"
-    } else if has("apache license") && has("version 2.0") {
-        "Apache-2.0"
-    } else if has("gnu lesser general public license") && has("version 3") {
-        "LGPL-3.0-or-later"
-    } else if has("gnu general public license") && has("version 3") {
-        "GPL-3.0-or-later"
-    } else if has("gnu general public license") && has("version 2") {
-        "GPL-2.0-or-later"
-    } else if has("mozilla public license") && has("2.0") {
-        "MPL-2.0"
-    } else if has("free and unencumbered software released into the public domain") {
-        "Unlicense"
-    } else if has("permission to use, copy, modify, and/or distribute this software") {
-        "ISC"
-    } else if has("redistribution and use in source and binary forms") {
-        "BSD-3-Clause"
-    } else {
-        return None;
-    };
-    Some(id.to_owned())
+/// Whether there's a file the registry reads the license from.
+fn has_license(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name().to_string_lossy().to_uppercase();
+            ["LICENSE", "LICENCE", "COPYING"]
+                .iter()
+                .any(|stem| name.starts_with(stem))
+        })
+    })
 }
 
 /// Runs a program in `dir` and returns what it printed, trimmed.
@@ -388,6 +449,8 @@ fn ask(question: &str) -> bool {
 mod tests {
     use super::*;
 
+    const REPO: &str = "https://github.com/someone/clock";
+
     #[test]
     fn remotes_become_https() {
         assert_eq!(
@@ -406,57 +469,83 @@ mod tests {
     }
 
     #[test]
-    fn licenses_are_recognized() {
-        let dir = std::env::temp_dir().join(format!("mochi-license-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(license_of(&dir), None);
-        std::fs::write(
-            dir.join("LICENSE"),
-            "MIT License\n\nCopyright (c) 2026 Someone",
-        )
-        .unwrap();
-        assert_eq!(license_of(&dir).as_deref(), Some("MIT"));
-        std::fs::write(
-            dir.join("LICENSE"),
-            "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007",
-        )
-        .unwrap();
-        assert_eq!(license_of(&dir).as_deref(), Some("GPL-3.0-or-later"));
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn a_new_package_is_a_few_lines() {
+        let options = Options {
+            tags: vec!["Time".into(), " widget".into()],
+            ..Options::default()
+        };
+        let text = file(None, REPO, &"a".repeat(40), &options).unwrap();
+        let table: Table = mochi_core::toml::from_str(&text).unwrap();
+        assert_eq!(table.len(), 3, "{text}");
+        assert_eq!(table["repository"].as_str(), Some(REPO));
+        assert_eq!(
+            table["tags"].as_array().unwrap()[1].as_str(),
+            Some("widget")
+        );
+        assert_eq!(pinned(&text), Some("a".repeat(40)));
     }
 
     #[test]
-    fn a_release_is_added_once() {
-        let release = |version: &str| Release {
-            version: version.into(),
-            commit: "a".repeat(40),
-            mochi: "0.0.7".into(),
-            yanked: None,
-            malicious: None,
-        };
-        let mut package = Package {
-            kind: Kind::Theme,
-            name: "Dusk".into(),
-            description: String::new(),
-            repository: "https://github.com/someone/dusk".into(),
-            maintainers: vec!["someone".into()],
-            license: "MIT".into(),
-            tags: Vec::new(),
-            homepage: None,
-            screenshots: Vec::new(),
-            releases: vec![release("1.0.0")],
-        };
-        add_release(&mut package, release("1.1.0")).unwrap();
-        assert_eq!(package.releases.len(), 2);
-        assert!(
-            add_release(&mut package, release("1.1"))
-                .unwrap_err()
-                .contains("already")
+    fn an_update_changes_one_line() {
+        let listed = format!(
+            "# Mine.\nrepository = \"{REPO}.git\"\ncommit = \"{}\"\ntags = [\n  \"time\",\n]\n\n[[withdrawn]]\nversion = \"0.1.0\"\ncommit = \"{}\"\nreason = \"It stops\"\n",
+            "a".repeat(40),
+            "b".repeat(40)
         );
-        let text = to_toml(&package).unwrap();
-        assert!(text.contains("[[release]]"), "{text}");
-        let back: Package = mochi_core::toml::from_str(&text).unwrap();
-        assert_eq!(back, package);
+        let moved = file(Some(&listed), REPO, &"c".repeat(40), &Options::default()).unwrap();
+        assert_eq!(moved, listed.replace(&"a".repeat(40), &"c".repeat(40)));
+
+        let options = Options {
+            mochi: Some("0.6.0".into()),
+            ..Options::default()
+        };
+        let text = file(Some(&listed), REPO, &"c".repeat(40), &options).unwrap();
+        let table: Table = mochi_core::toml::from_str(&text).unwrap();
+        assert_eq!(table["mochi"].as_str(), Some("0.6.0"));
+        assert_eq!(table["withdrawn"].as_array().unwrap().len(), 1);
+
+        let theirs = file(
+            Some(&listed),
+            "https://github.com/other/clock",
+            &"c".repeat(40),
+            &Options::default(),
+        );
+        assert!(theirs.unwrap_err().contains("listed already"));
+    }
+
+    #[test]
+    fn a_file_mochi_0_5_wrote_gets_short() {
+        let listed = format!(
+            "kind = \"plugin\"\nname = \"Clock\"\ndescription = \"Time\"\nrepository = \"{REPO}\"\nmaintainers = [\"someone\"]\nlicense = \"MIT\"\ntags = [\"time\"]\n\n[[release]]\nversion = \"0.1.0\"\ncommit = \"{}\"\nmochi = \"0.5.0\"\n",
+            "a".repeat(40)
+        );
+        let text = file(Some(&listed), REPO, &"c".repeat(40), &Options::default()).unwrap();
+        let table: Table = mochi_core::toml::from_str(&text).unwrap();
+        let keys: Vec<&str> = table.keys().map(String::as_str).collect();
+        assert_eq!(keys.len(), 5, "{text}");
+        assert!(!text.contains("release") && !text.contains("kind"));
+        assert_eq!(pinned(&text), Some("c".repeat(40)));
+    }
+
+    #[test]
+    fn the_pull_request_links_to_the_code() {
+        let about = About {
+            id: "clock".into(),
+            kind: Kind::Plugin,
+            name: "Clock".into(),
+            description: "Shows the time".into(),
+            version: "1.0.0".into(),
+            runs: runs(&Details {
+                starts: Some("bin/clock".into()),
+                needs: vec!["curl".into(), "jq".into()],
+                ..Details::default()
+            }),
+        };
+        let text = body(&about, REPO, "cc", Some("aa"));
+        assert!(text.starts_with("Clock, a plugin: Shows the time\n"));
+        assert!(text.contains(&format!("({REPO}/tree/cc)")), "{text}");
+        assert!(text.contains(&format!("({REPO}/compare/aa...cc)")));
+        assert!(text.contains("It runs `bin/clock`. It uses `curl`, `jq`."));
+        assert!(!body(&about, REPO, "cc", None).contains("compare"));
     }
 }

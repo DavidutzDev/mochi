@@ -82,6 +82,23 @@ pub struct Catalog {
     pub listed: Vec<Listed>,
 }
 
+impl Catalog {
+    /// What a config may name: every module, and the plugins listed that
+    /// can't run now.
+    pub fn ids(&self) -> Vec<&str> {
+        self.modules
+            .iter()
+            .map(|module| module.id())
+            .chain(
+                self.listed
+                    .iter()
+                    .filter(|listed| listed.problem.is_some())
+                    .map(|listed| listed.id.as_str()),
+            )
+            .collect()
+    }
+}
+
 /// Reads plugins.toml next to `config_file` and the manifests it leads to.
 /// A plugins.toml with an error is a config error; a plugin that isn't
 /// installed, or has a bad manifest, is only listed with its problem.
@@ -156,13 +173,7 @@ pub fn load_config(path: &Path, modules: Option<&[String]>) -> Result<Config, Co
 /// Checks a config against the modules there are, as [`load_config`] does.
 /// `path` only labels errors.
 pub fn check_config(config: &Config, catalog: &Catalog, path: &Path) -> Result<(), ConfigError> {
-    let available: Vec<&str> = catalog
-        .modules
-        .iter()
-        .map(|module| module.id())
-        .chain(catalog.listed.iter().map(|listed| listed.id.as_str()))
-        .collect();
-    config.check(&available, path)?;
+    config.check(&catalog.ids(), path)?;
     for module in &catalog.modules {
         module
             .check_settings(&config.settings(module.id()))

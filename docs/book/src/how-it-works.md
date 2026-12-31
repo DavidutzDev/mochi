@@ -61,7 +61,7 @@ A plugin is a module that isn't built into Mochi, with the same powers. It's a m
 
 ## Bento
 
-[Bento](bento.md) shares what you made: a theme, a plugin, or a whole setup, from a reviewed registry or anyone's repository. It's off until you turn it on, and each setup you install is one you can switch to and back from.
+[Bento](bento.md) shares what you made: a theme, a plugin, or a whole setup, from Bento's registry or anyone's repository. It's off until you turn it on, and each setup you install is one you can switch to and back from.
 
 ## Compositors
 

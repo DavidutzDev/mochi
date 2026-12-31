@@ -15,11 +15,16 @@ use std::process::{Command, Stdio};
 
 use crate::forge::Releases;
 use crate::manifest::{self, Manifest, ManifestError};
+use crate::progress::{Step, Watch};
+use crate::registry::Details;
 use crate::{ListError, Locations, Lock, Locked, Source, registry};
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub struct InstallError(pub String);
+
+/// Why an install that was stopped failed.
+pub const STOPPED: &str = "stopped";
 
 impl From<ListError> for InstallError {
     fn from(error: ListError) -> Self {
@@ -204,6 +209,12 @@ pub struct Installer<'a> {
     pub locations: &'a Locations,
     pub confirm: &'a mut dyn FnMut(&Plan) -> bool,
     pub fetch: &'a dyn Fetch,
+    /// Who follows it when it doesn't run in a terminal: its builds print
+    /// there, and it can stop them. Without one, they print where this runs.
+    pub watch: Option<Watch<'a>>,
+    /// The commit of a git or registry source to install, whatever the
+    /// source and the lock say: the one the user was shown.
+    pub at: Option<&'a str>,
 }
 
 impl fmt::Debug for Installer<'_> {
@@ -224,6 +235,7 @@ impl Installer<'_> {
             .get(id)
             .filter(|locked| locked.source == source.to_string())
             .cloned();
+        self.step(id, Step::Fetching)?;
         let entry = match source {
             Source::Git { url, reference } => {
                 self.git(id, source, url, reference.as_deref(), locked, mode)
@@ -268,6 +280,18 @@ impl Installer<'_> {
         })
     }
 
+    /// Tells who follows it what happens next, unless they stopped it.
+    fn step(&self, id: &str, step: Step<'_>) -> Result<(), InstallError> {
+        let Some(watch) = &self.watch else {
+            return Ok(());
+        };
+        if watch.stop.stopped() {
+            return Err(InstallError(STOPPED.to_owned()));
+        }
+        (watch.report)(id, step);
+        Ok(())
+    }
+
     /// Deletes an installed plugin and its lock entry. A `path:` plugin's
     /// directory is the user's and stays. Returns whether there was
     /// anything to remove.
@@ -307,8 +331,10 @@ impl Installer<'_> {
                 .chain([work.as_os_str()]),
             None,
         )?;
-        let wanted = match (&locked, mode) {
+        let wanted = match (self.at, &locked, mode) {
+            (Some(at), _, _) => Some(at),
             (
+                None,
                 Some(Locked {
                     commit: Some(commit),
                     ..
@@ -589,10 +615,15 @@ impl Installer<'_> {
             .as_ref()
             .and_then(|locked| locked.commit.clone())
             .filter(|_| mode == Mode::Install);
-        let commit = match pinned {
+        let commit = match self.at.map(str::to_owned).or(pinned) {
             Some(commit) => commit,
             None => package.pick(version).map_err(InstallError)?.commit.clone(),
         };
+        if self.at.is_some() && package.at(&commit).is_none() {
+            return Err(InstallError(format!(
+                "the registry lists no release of {package_id} at {commit}"
+            )));
+        }
         if let Some(release) = package.at(&commit)
             && let Some(why) = &release.malicious
         {
@@ -632,37 +663,51 @@ fn check_manifest_id(id: &str, manifest: &Manifest) -> Result<(), InstallError> 
     Ok(())
 }
 
-/// How the plugin in `dir` builds, when it has a backend: with its flake
-/// when it has one and Nix is installed; with Mochi's Nix builder when Nix
-/// is installed but the build's tools or the programs the plugin needs
-/// aren't, or there's no backend and nothing to build it with; else with
-/// its build command.
-/// How a plugin in `dir` would be built, for showing before it is.
+/// How the plugin in `dir` builds, when it has a backend.
 pub fn how_to_build(manifest: &Manifest, dir: &Path) -> Option<Build> {
-    let backend = manifest.backend.as_ref()?;
+    build_for(&Details::of_plugin(manifest, dir))
+}
+
+/// How a plugin builds here, when it has a backend, from what its files
+/// say: with its flake when it has one and Nix is installed; with Mochi's
+/// Nix builder when Nix is installed but the build's tools or the programs
+/// the plugin needs aren't, or there's no backend and nothing to build it
+/// with; else with its build command.
+pub fn build_for(details: &Details) -> Option<Build> {
+    details.starts.as_ref()?;
     let nix = crate::on_path("nix");
-    if dir.join("flake.nix").is_file() && nix {
+    if details.flake && nix {
         return Some(Build::Flake);
     }
-    let lacking = backend
+    let lacking = details
         .build
         .as_deref()
         .is_some_and(|command| !missing_tools(command).is_empty())
-        || !manifest.missing_needs().is_empty()
-        || (backend.build.is_none() && !dir.join(&backend.exec).exists());
+        || details.needs.iter().any(|need| !crate::on_path(need))
+        || (details.build.is_none() && !details.built);
     if nix && lacking {
         return Some(Build::Nix);
     }
-    backend.build.clone().map(Build::Command)
+    details.build.clone().map(Build::Command)
 }
 
-/// The Mochi flake whose `lib.buildPlugin` builds plugins: this version's
-/// tag, or `MOCHI_FLAKE`.
+/// The Mochi flake whose `lib.buildPlugin` builds plugins: `MOCHI_FLAKE`, or
+/// this version's tag. A debug build takes the source tree it comes from,
+/// whose builder it goes with.
 fn mochi_flake() -> String {
-    std::env::var("MOCHI_FLAKE")
+    if let Some(flake) = std::env::var("MOCHI_FLAKE")
         .ok()
         .filter(|flake| !flake.is_empty())
-        .unwrap_or_else(|| format!("github:DavidutzDev/mochi/v{}", env!("CARGO_PKG_VERSION")))
+    {
+        return flake;
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    match source.canonicalize() {
+        Ok(source) if cfg!(debug_assertions) && source.join("flake.nix").is_file() => {
+            format!("git+file://{}", source.display())
+        }
+        _ => format!("github:DavidutzDev/mochi/v{}", env!("CARGO_PKG_VERSION")),
+    }
 }
 
 /// The Nix expression building the plugin in `dir` with Mochi's builder,
@@ -679,30 +724,40 @@ fn builder_expression(dir: &Path) -> String {
     filter = path: _: baseNameOf path != ".git";
   }};
 in
-mochi.lib.buildPlugin pkgs {{ inherit src; }}"#,
+mochi.lib.buildPlugin pkgs {{
+  inherit src;
+  # What the plugin runs that nixpkgs doesn't have is left to the PATH here,
+  # as it is for a plugin built with its own command.
+  strictNeeds = false;
+}}"#,
         flake = quote(&mochi_flake()),
         dir = quote(&dir.display().to_string()),
     )
 }
 
 impl Installer<'_> {
-    /// Builds the plugin in `dir` as the plan says, on the terminal, then
-    /// checks the backend is there.
+    /// Builds the plugin in `dir` as the plan says, on the terminal or for
+    /// who follows it, then checks the backend is there.
     fn build(&self, plan: &Plan, dir: &Path) -> Result<(), InstallError> {
+        if plan.build.is_some() {
+            self.step(&plan.id, Step::Building)?;
+        }
         match plan.build.as_ref().map(|(build, _)| build) {
             Some(Build::Command(command)) => {
-                let status = Command::new("sh")
-                    .args(["-c", command])
+                let mut sh = Command::new("sh");
+                sh.args(["-c", command])
                     .current_dir(dir)
-                    .env(mochi_protocol::plugin::DIR_ENV, dir)
-                    .stdin(Stdio::null())
-                    .status()
-                    .map_err(|error| InstallError(format!("cannot run sh: {error}")))?;
+                    .env(mochi_protocol::plugin::DIR_ENV, dir);
+                let (status, problem) = self.run_build(&plan.id, &mut sh)?;
                 if !status.success() {
-                    return Err(InstallError(format!(
-                        "the build failed ({status}): {command}{}",
-                        advice(plan, command)
-                    )));
+                    return Err(InstallError(if self.watch.is_some() {
+                        failed_build(command, status, problem)
+                    } else {
+                        format!(
+                            "the build failed ({status}): {command}{}",
+                            advice(plan, command)
+                        )
+                    }));
                 }
             }
             Some(Build::Flake) => {
@@ -733,22 +788,26 @@ impl Installer<'_> {
         if let Some(parent) = root.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let status = Command::new("nix")
-            .args([
-                "--extra-experimental-features",
-                "nix-command flakes",
-                "build",
-                "--out-link",
-            ])
-            .arg(&root)
-            .args(what)
-            .stdin(Stdio::null())
-            .status()
-            .map_err(|error| InstallError(format!("cannot run nix: {error}")))?;
+        let mut nix = Command::new("nix");
+        nix.args([
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "build",
+            "--out-link",
+        ])
+        .arg(&root)
+        .args(what);
+        if self.watch.is_some() {
+            // The compiler's own lines, not only which package builds.
+            nix.arg("--print-build-logs");
+        }
+        let (status, problem) = self.run_build(&plan.id, &mut nix)?;
         if !status.success() {
-            return Err(InstallError(format!(
-                "nix build failed ({status}); its output is above"
-            )));
+            return Err(InstallError(match problem {
+                Some(problem) => format!("its build failed: {problem}"),
+                None if self.watch.is_some() => format!("nix build failed ({status})"),
+                None => format!("nix build failed ({status}); its output is above"),
+            }));
         }
         let output = std::fs::canonicalize(&root)?;
         let name = Path::new(&exec).file_name().unwrap_or_default();
@@ -769,6 +828,51 @@ impl Installer<'_> {
         remove_path(&link)?;
         std::os::unix::fs::symlink(&built, &link)?;
         Ok(())
+    }
+}
+
+impl Installer<'_> {
+    /// Runs a build, for who follows it or on the terminal. Returns how it
+    /// ended, and what it said went wrong when someone follows it.
+    fn run_build(
+        &self,
+        id: &str,
+        command: &mut Command,
+    ) -> Result<(std::process::ExitStatus, Option<String>), InstallError> {
+        let program = command.get_program().to_string_lossy().into_owned();
+        let cannot = |error: std::io::Error| InstallError(format!("cannot run {program}: {error}"));
+        let Some(watch) = &self.watch else {
+            return Ok((command.stdin(Stdio::null()).status().map_err(cannot)?, None));
+        };
+        let ended = watch.run(id, command);
+        if watch.stop.stopped() {
+            return Err(InstallError(STOPPED.to_owned()));
+        }
+        ended.map_err(cannot)
+    }
+}
+
+/// Why a build command failed, in a sentence, for who can read its output
+/// elsewhere.
+fn failed_build(
+    command: &str,
+    status: std::process::ExitStatus,
+    problem: Option<String>,
+) -> String {
+    let missing = missing_tools(command);
+    match (missing.is_empty(), problem) {
+        (false, _) => format!(
+            "building it takes {}, which {} installed. Install {}, or Nix, which Mochi builds plugins with when their tools are missing.",
+            missing.join(" and "),
+            if missing.len() == 1 {
+                "isn't"
+            } else {
+                "aren't"
+            },
+            if missing.len() == 1 { "it" } else { "them" },
+        ),
+        (true, Some(problem)) => format!("its build failed: {problem}"),
+        (true, None) => format!("its build failed ({status}): {command}"),
     }
 }
 
@@ -812,7 +916,7 @@ fn advice(plan: &Plan, command: &str) -> String {
 
 /// The commands `command` starts that aren't on the PATH: the first word
 /// of each part between `&&`, `||`, `;` and `|`, past variable settings.
-fn missing_tools(command: &str) -> Vec<String> {
+pub fn missing_tools(command: &str) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for part in command.split(['&', '|', ';', '\n']) {
         let Some(program) = part
@@ -869,7 +973,18 @@ pub fn clone(url: &str, reference: Option<&str>, into: &Path) -> Result<String, 
             .map(OsStr::new)
             .chain([into.as_os_str()]),
         None,
-    )?;
+    )
+    .map_err(|error| {
+        // What git says of a repository that isn't there, since it could be
+        // a private one.
+        if error.0.contains("could not read Username") {
+            InstallError(format!(
+                "there's no repository at {url}, or it's a private one"
+            ))
+        } else {
+            error
+        }
+    })?;
     let commit = resolve(into, reference)?;
     run(
         "git",
@@ -1144,6 +1259,8 @@ pub(crate) mod tests {
             locations: &locations,
             confirm: &mut confirm,
             fetch: &fetch,
+            watch: None,
+            at: None,
         };
         assert_eq!(
             installer.run("sundial", &source, Mode::Install).unwrap(),
@@ -1217,6 +1334,8 @@ pub(crate) mod tests {
             locations: &locations,
             confirm: &mut confirm,
             fetch: &fetch,
+            watch: None,
+            at: None,
         };
         assert_eq!(
             installer.run("sundial", &source, Mode::Install).unwrap(),
@@ -1285,6 +1404,8 @@ pub(crate) mod tests {
             locations: &locations,
             confirm: &mut confirm,
             fetch: &fetch,
+            watch: None,
+            at: None,
         };
         let error = installer
             .run("sundial", &source, Mode::Install)
@@ -1382,6 +1503,8 @@ pub(crate) mod tests {
                 locations: &locations,
                 confirm: &mut confirm,
                 fetch: &Fixtures::default(),
+                watch: None,
+                at: None,
             };
 
             let main: Source = format!("git:file://{}:main", repo.display())
@@ -1443,6 +1566,8 @@ pub(crate) mod tests {
             locations: &locations,
             confirm: &mut confirm,
             fetch: &Fixtures::default(),
+            watch: None,
+            at: None,
         };
         let source: Source = format!("git:file://{}", repo.display()).parse().unwrap();
         assert_eq!(
@@ -1451,6 +1576,66 @@ pub(crate) mod tests {
         );
         assert_eq!(std::fs::read_dir(&locations.installs).unwrap().count(), 0);
         assert!(!locations.lock.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_install_is_followed_and_pinned_to_the_commit_shown() {
+        let root = scratch("followed");
+        let (repo, first, second) = repository(&root);
+        let locations = locations(&root);
+        let steps = std::cell::RefCell::new(Vec::new());
+        let report = |id: &str, step: Step<'_>| {
+            assert_eq!(id, "ticker");
+            if !matches!(step, Step::Line(_)) {
+                steps.borrow_mut().push(format!("{step:?}"));
+            }
+        };
+        let stop = crate::progress::Stop::new();
+        let mut confirm = |_: &Plan| true;
+        let source: Source = format!("git:file://{}:main", repo.display())
+            .parse()
+            .unwrap();
+        // `main` is at the first commit; the user was shown the second.
+        for at in [&second, &first] {
+            let mut installer = Installer {
+                locations: &locations,
+                confirm: &mut confirm,
+                fetch: &Fixtures::default(),
+                watch: Some(Watch {
+                    report: &report,
+                    stop: &stop,
+                }),
+                at: Some(at),
+            };
+            // The lock names the commit from before: the one shown wins.
+            assert!(matches!(
+                installer.run("ticker", &source, Mode::Install).unwrap(),
+                Outcome::Installed { .. }
+            ));
+            let lock = Lock::load(&locations.lock).unwrap();
+            assert_eq!(lock.plugins["ticker"].commit.as_ref(), Some(at));
+        }
+        assert_eq!(
+            *steps.borrow(),
+            ["Fetching", "Building", "Fetching", "Building"]
+        );
+
+        stop.stop();
+        let mut installer = Installer {
+            locations: &locations,
+            confirm: &mut confirm,
+            fetch: &Fixtures::default(),
+            watch: Some(Watch {
+                report: &report,
+                stop: &stop,
+            }),
+            at: None,
+        };
+        let error = installer.run("ticker", &source, Mode::Update).unwrap_err();
+        assert_eq!(error.0, STOPPED);
+        // What was installed before stays.
+        assert!(locations.installs.join("ticker/bin/ticker").is_file());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1529,6 +1714,8 @@ pub(crate) mod tests {
             locations: &locations,
             confirm: &mut |_| true,
             fetch: &Fixtures::default(),
+            watch: None,
+            at: None,
         };
         let error = installer.build(&plan, &root).unwrap_err().0;
         assert!(
@@ -1623,6 +1810,8 @@ pub(crate) mod tests {
             locations: &locations,
             confirm: &mut confirm,
             fetch: &Fixtures::default(),
+            watch: None,
+            at: None,
         };
         let source: Source = format!("git:file://{}", repo.display()).parse().unwrap();
         let error = installer.run("other", &source, Mode::Install).unwrap_err();

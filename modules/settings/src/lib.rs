@@ -13,6 +13,7 @@
 mod about;
 mod bento;
 pub mod files;
+mod jobs;
 mod tour;
 
 use std::path::{Path, PathBuf};
@@ -148,6 +149,18 @@ impl Module for Settings {
                 .arg(ArgSpec::string("name", "What it's called").optional().rest()),
             ActionSpec::new("bento-parts", "Say what this setup has to share, for the Share page"),
             ActionSpec::new("bento-forget", "Close what the Bento pages show about a plan or a share"),
+            ActionSpec::new(
+                "bento-cancel",
+                "Stop an install or an update, or take one that waits off the list",
+            )
+            .arg(ArgSpec::string("job", "Its number in the settings' state")),
+            ActionSpec::new("bento-dismiss", "Close what the Bento pages say about one that ended")
+                .arg(ArgSpec::string("job", "Its number in the settings' state")),
+            ActionSpec::new(
+                "bento-repository",
+                "Open where a package in the registry has its code, in the browser",
+            )
+            .arg(ArgSpec::string("id", "Its id in the registry")),
             ActionSpec::new("about", "Read what the About page shows"),
             ActionSpec::new("about-copy", "Copy the About page as text, for a bug report"),
             ActionSpec::new("open-link", "Open one of Mochi's pages in the browser").arg(
@@ -167,7 +180,7 @@ impl Module for Settings {
                 "wl-copy",
                 "Copy as Nix or TOML, while the clipboard module is off",
             ),
-            mochi_core::Need::new("xdg-open", "The links on the About page"),
+            mochi_core::Need::new("xdg-open", "The links on the About and Bento pages"),
             mochi_core::Need::new(
                 "zenity",
                 "Choose buttons for files where there's no desktop portal; or kdialog",
@@ -211,8 +224,8 @@ impl Module for Settings {
                         None => break,
                     },
                     Some(answer) = answers.recv() => {
-                        panel.bento.finished(&ctx, &done, answer);
-                        panel.publish(&ctx);
+                        let news = panel.bento.finished(&ctx, &done, answer);
+                        panel.heard(&ctx, news);
                         continue;
                     }
                     Some(about) = abouts.recv() => {
@@ -241,6 +254,7 @@ impl Module for Settings {
                     }
                     ModuleEvent::Ended { activity, .. } if panel.shown == Some(activity) => {
                         panel.shown = None;
+                        panel.bento.closed();
                         panel.editor = None;
                         panel.error = None;
                         panel.publish(&ctx);
@@ -422,12 +436,17 @@ impl Panel {
                 self.open(ctx, args.str("id"));
                 Ok(())
             }
+            "bento-repository" => match self.bento.repository(&arg("id")) {
+                Some(url) => open_url(url),
+                None => Err(format!("the registry has no {:?}", arg("id"))),
+            },
             action if action.starts_with("bento-") => {
                 let text = |name: &str| args.str(name).unwrap_or_default().to_owned();
                 let words: Vec<String> = match action {
                     "bento-catalog" => vec![text("refresh")],
                     "bento-add" => vec![text("source"), text("at")],
                     "bento-remove" | "bento-update" => vec![text("id")],
+                    "bento-cancel" | "bento-dismiss" => vec![text("job")],
                     "bento-use" => vec![text("name")],
                     "bento-share" => vec![text("dir"), text("what"), text("name")],
                     "bento-parts" => Vec::new(),
@@ -460,10 +479,7 @@ impl Panel {
                 None => Err("the About page isn't read yet".to_owned()),
             },
             "open-link" => match about::link(&arg("page")) {
-                Some(url) => mochi_core::process::spawn_detached(
-                    &mochi_core::process::in_app_scope(&["xdg-open".into(), url.into()]),
-                    None,
-                ),
+                Some(url) => open_url(url),
                 None => Err(format!(
                     "no page {:?}: repository, documentation, issue or mochi-clock",
                     arg("page")
@@ -490,6 +506,26 @@ impl Panel {
             other => Err(format!("settings has no action {other}")),
         };
         command.reply(result);
+    }
+
+    /// Something Bento ran finished, or a build of it said something.
+    fn heard(&mut self, ctx: &ModuleCtx, news: bento::News) {
+        match news {
+            bento::News::State => self.publish(ctx),
+            bento::News::Ended(title, body) => {
+                self.publish(ctx);
+                if self.shown.is_none() {
+                    bento::notify(title, body);
+                }
+            }
+            // A build's lines: only the panel shows them.
+            bento::News::Live(line) => {
+                if self.shown.is_some() {
+                    ctx.publish_live(line);
+                }
+            }
+            bento::News::Nothing => {}
+        }
     }
 
     /// Opens a file chooser for the option at `path`, whose source is
@@ -779,6 +815,13 @@ fn search(snapshot: &Value, query: &str) -> Vec<Value> {
     }
     out.truncate(RESULTS);
     out
+}
+
+fn open_url(url: &str) -> Result<(), String> {
+    mochi_core::process::spawn_detached(
+        &mochi_core::process::in_app_scope(&["xdg-open".into(), url.into()]),
+        None,
+    )
 }
 
 fn copy(ctx: &ModuleCtx, text: String) {

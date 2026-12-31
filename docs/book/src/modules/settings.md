@@ -38,6 +38,7 @@ When `changes.toml` has an option that no longer fits, after an update renamed i
 | `preview <path> <json>`, `keep`, `drop` | Tries an option without keeping it, then keeps or drops what's being tried. |
 | `try <json>` | Tries whole tables of settings, like `{"config": {...}, "theme": {...}}`, in place of what was being tried; `mochi bento try` sends it. |
 | `bento-catalog [refresh]`, `bento-plan <source>`, `bento-show <source>` | Read Bento's registry and what it installed, or say what installing something does; `show` opens the Discover page on it, as `mochi://bento/` links do. See [Bento](../bento.md#in-the-settings). |
+| `bento-cancel <job>`, `bento-dismiss <job>`, `bento-repository <id>` | Stop an install or an update, or take a waiting one off the list; close what the pages say about one that ended; open a package's repository in the browser. A job's number is in the settings' state. |
 | `bento-add <source> [commit]`, `bento-remove <id>`, `bento-update [id]`, `bento-try <source>`, `bento-use <id\|mine>`, `bento-share <dir> [theme or parts] [name]`, `bento-parts` | What the Bento pages' buttons run, with `mochid bento`. `bento-forget` closes what a plan or a share shows. |
 | `text <path>`, `edit <path> <toml>` | A section as TOML, and replacing it. |
 | `export [nix\|toml]`, `copy [nix\|toml]` | Prints, or copies, every option that isn't at its default. |

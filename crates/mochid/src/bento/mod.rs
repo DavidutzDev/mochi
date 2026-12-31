@@ -16,6 +16,7 @@ mod client;
 mod fetch;
 mod manifest;
 mod profiles;
+mod progress;
 mod publish;
 mod registry;
 mod screens;
@@ -75,6 +76,10 @@ pub enum Action {
         /// Don't ask.
         #[arg(long, short)]
         yes: bool,
+        /// Say how it goes as JSON lines, for the settings panel; a line
+        /// `stop` on stdin stops it.
+        #[arg(long, requires = "yes")]
+        progress: bool,
     },
     /// Switch to a bento, back to your own setup with `mine`, or put a
     /// theme on. Each setup keeps what you change while using it.
@@ -89,7 +94,12 @@ pub enum Action {
     },
     /// Apply a theme, or a bento's settings and theme, without keeping
     /// them: Keep or Drop them in the settings.
-    Try { source: String },
+    Try {
+        source: String,
+        /// The settings page to show then, for the settings panel.
+        #[arg(long, default_value = "themes", hide = true)]
+        page: String,
+    },
     /// Take out a bento, a theme or a plugin Bento installed. A bento puts
     /// back the settings and widgets it replaced.
     Remove {
@@ -118,6 +128,9 @@ pub enum Action {
         /// Don't ask.
         #[arg(long, short)]
         yes: bool,
+        /// Say how it goes as JSON lines, as `add` does.
+        #[arg(long, requires = "yes")]
+        progress: bool,
     },
     /// Show what Bento installed.
     List,
@@ -126,22 +139,22 @@ pub enum Action {
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
-    /// Send a release of the package in a directory to the registry: check
-    /// it, write its `packages/<id>.toml`, and open the pull request with
-    /// `gh`. The release is the commit checked out, pushed to `origin`.
+    /// List the package in a directory in the registry, or its new version:
+    /// check it, write its `packages/<id>.toml`, and open the pull request
+    /// with `gh`. People get the commit checked out, pushed to `origin`.
     Publish {
         #[arg(default_value = ".")]
         dir: PathBuf,
         /// The registry's repository, as `owner/name`.
         #[arg(long)]
         registry: Option<String>,
-        /// A tag to find it by; repeat for more.
-        #[arg(long = "tag")]
+        /// Words to find it by, by comma.
+        #[arg(long, alias = "tag", value_delimiter = ',')]
         tags: Vec<String>,
         /// Its SPDX license, when the LICENSE file doesn't say.
         #[arg(long)]
         license: Option<String>,
-        /// The oldest Mochi a plugin works with; this one without.
+        /// The oldest Mochi a plugin works with; 0.5.0 without.
         #[arg(long)]
         mochi: Option<String>,
         /// Print the package file instead, to send by hand.
@@ -150,44 +163,6 @@ pub enum Action {
         /// Don't ask.
         #[arg(long, short)]
         yes: bool,
-    },
-    /// Tools for a registry's repository, which its CI runs.
-    #[command(subcommand)]
-    Registry(RegistryAction),
-}
-
-#[derive(Debug, Subcommand)]
-pub enum RegistryAction {
-    /// Check every `packages/<id>.toml`, and with `--fetch` clone each
-    /// package's newest release and read it as `mochi bento add` would.
-    Check {
-        #[arg(default_value = ".")]
-        dir: PathBuf,
-        #[arg(long)]
-        fetch: bool,
-        /// Only these packages, with `--fetch`.
-        #[arg(long, value_delimiter = ',')]
-        only: Vec<String>,
-    },
-    /// Write `index.json` from the package files.
-    Index {
-        #[arg(default_value = ".")]
-        dir: PathBuf,
-        #[arg(long, default_value = "index.json")]
-        out: PathBuf,
-    },
-    /// Say what changed between two checkouts, and whether a person must
-    /// review it.
-    Diff {
-        base: PathBuf,
-        head: PathBuf,
-        /// Who opened the pull request: changes to a package they don't
-        /// look after need a review.
-        #[arg(long)]
-        author: Option<String>,
-        /// Print JSON, for scripts.
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -203,7 +178,7 @@ pub fn on(config_file: &Path) -> Result<bool, String> {
 
 pub fn run(action: &Action, config_file: &Path) -> Result<(), String> {
     // What fetches other people's packages waits for consent; listing,
-    // removing, sharing and the registry's own tools don't.
+    // removing, sharing and publishing don't.
     let fetches = matches!(
         action,
         Action::Add { .. }
@@ -251,7 +226,17 @@ pub fn run(action: &Action, config_file: &Path) -> Result<(), String> {
             at,
             no_use,
             yes,
-        } => apply::add(config_file, source, at.as_deref(), !*no_use, *yes),
+            progress,
+        } => apply::add(
+            config_file,
+            source,
+            &apply::Adding {
+                at: at.as_deref(),
+                use_it: !*no_use,
+                yes: *yes,
+                progress: *progress,
+            },
+        ),
         Action::Use { name } => apply::use_it(config_file, name, on(config_file)?),
         Action::Plan { source } => apply::plan(config_file, source),
         Action::Publish {
@@ -283,7 +268,7 @@ pub fn run(action: &Action, config_file: &Path) -> Result<(), String> {
                 &loaded.theme.preset,
             )
         }
-        Action::Try { source } => apply::try_it(config_file, source),
+        Action::Try { source, page } => apply::try_it(config_file, source, page),
         Action::Remove { id, yes } => apply::remove(config_file, id, *yes),
         Action::List => apply::list(config_file),
         Action::Check { dir } => apply::check_dir(dir),
@@ -291,16 +276,6 @@ pub fn run(action: &Action, config_file: &Path) -> Result<(), String> {
             registry::search(config_file, &query.join(" "), kind.as_deref())
         }
         Action::Info { id } => registry::info(config_file, id),
-        Action::Update { ids, yes } => apply::update(config_file, ids, *yes),
-        Action::Registry(RegistryAction::Check { dir, fetch, only }) => {
-            registry::check(dir, *fetch, only)
-        }
-        Action::Registry(RegistryAction::Index { dir, out }) => registry::index(dir, out),
-        Action::Registry(RegistryAction::Diff {
-            base,
-            head,
-            author,
-            json,
-        }) => registry::diff(base, head, author.as_deref(), *json),
+        Action::Update { ids, yes, progress } => apply::update(config_file, ids, *yes, *progress),
     }
 }
