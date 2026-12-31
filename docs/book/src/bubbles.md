@@ -2,7 +2,7 @@
 
 Bubbles are small round status items next to the island, like the music playing or missed notifications. The screen edge has five areas, from left to right: `left`, `center-left`, `center`, `center-right` and `right`. The island sits in one of them, `center` unless the [theme](theme.md) says otherwise.
 
-Each module places its bubbles where it thinks best. Settings › Bubbles shows the five areas side by side with a bubble for each module that has some, a dot on the ones showing now, and the island where it sits. Drag a bubble to sort it within its area or to move it to another area, or drag it to Hidden to stop it showing. Click one for its options: shown or not, with text when its module has a wide view, kept out of a merged shape, and which bubble it shares a pill with. With the keyboard, Tab to a bubble, then use Left and Right to sort it, Shift with Left or Right to move it to the next area, Delete to hide it, and Enter for its options.
+Each module places its bubbles where it thinks best. Settings › Island and bubbles › Bubbles shows the five areas side by side with a bubble for each module that has some, a dot on the ones showing now, and the island where it sits. Drag a bubble to sort it within its area or to move it to another area, or drag it to Hidden to stop it showing. Click one for its options: shown or not, with text when its module has a wide view, kept out of a merged shape, and which bubble it shares a pill with. With the keyboard, Tab to a bubble, then use Left and Right to sort it, Shift with Left or Right to move it to the next area, Delete to hide it, and Enter for its options.
 
 The page writes what you arrange to `config.toml`'s `[bubbles]` sections, which you can also edit by hand:
 

@@ -75,7 +75,7 @@ The asset is a tar archive, compressed or not, holding the plugin as it should b
 
 ## `[bubbles]`
 
-Where the plugin's bubbles go unless the user moves them. Settings › Bubbles shows the plugin there before its first bubble appears; without this table, the plugin shows up there only once it has shown one. Say the same area, group and order the backend's `show_bubble` gives.
+Where the plugin's bubbles go unless the user moves them. Settings › Island and bubbles › Bubbles shows the plugin there before its first bubble appears; without this table, the plugin shows up there only once it has shown one. Say the same area, group and order the backend's `show_bubble` gives.
 
 | Key | Default | |
 |---|---|---|

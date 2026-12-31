@@ -839,8 +839,8 @@ mod tests {
     /// `settings open` sends (`modules/settings/src/lib.rs`, `payload`).
     #[test]
     fn the_payload_parses() {
-        let tour: Payload = payload(&json!({ "section": "themes", "option": "" }));
-        assert_eq!(tour.section, "themes");
+        let tour: Payload = payload(&json!({ "section": "basics", "option": "" }));
+        assert_eq!(tour.section, "basics");
         assert_eq!(tour.option, "");
         let opened: Payload = payload(&json!({
             "output": "DP-1",

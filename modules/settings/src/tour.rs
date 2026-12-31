@@ -11,10 +11,10 @@ pub fn steps() -> Vec<ContributionSpec> {
             .order(10)
             .options(json!({
                 "chapter": "settings",
-                "since": "0.0.7",
-                "caption": "Settings: every option of Mochi, applied as you change it. Copy gives them back as Nix or TOML for your files.",
+                "since": "0.5.5",
+                "caption": "Settings: every option of Mochi, applied as you change it. Basics has the ones most people change first, and the search takes everyday words, like \"how long popup\". Your changes are listed at the bottom, to undo or to copy as Nix or TOML.",
                 "payload": {
-                    "section": "themes",
+                    "section": "basics",
                     "option": ""
                 }
             })),
@@ -30,13 +30,13 @@ pub fn steps() -> Vec<ContributionSpec> {
                     "option": ""
                 }
             })),
-        ContributionSpec::new("tour", "step", "bento", "Panel", "Bento")
+        ContributionSpec::new("tour", "step", "bento", "Panel", "Discover")
             .icon("storefront")
             .order(12)
             .options(json!({
                 "chapter": "settings",
-                "since": "0.0.8",
-                "caption": "Bento: themes, plugins and whole setups other people share, and yours to share with them. It stays off until you turn it on, and your own setup is always one switch away.",
+                "since": "0.5.5",
+                "caption": "Plugins, themes and whole setups other people share. A plugin or a theme installs with one click, and Installed says when one has an update. It stays off until you turn Bento on.",
                 "payload": {
                     "section": "bento",
                     "option": ""

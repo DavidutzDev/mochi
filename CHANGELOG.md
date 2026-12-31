@@ -2,7 +2,7 @@
 
 Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor release may change the config format, the protocol or the module interface; the changelog says when.
 
-## Unreleased
+## 0.5.5 - 2026-12-31
 
 ### Added
 
@@ -37,6 +37,7 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 - A plugin's section in the settings has the name and icon from its manifest, unless its `settings.toml` names it.
 - When Nix builds a plugin for `mochi plugins install` or Bento, a program in its `needs` that nixpkgs doesn't have gives a warning instead of stopping the build. More commands whose package has another name are known, like `systemctl` and `nmcli`.
 - Try on a package's page stays in Discover, with Keep and Drop at the bottom, instead of going to Themes.
+- The tour of what's new in 0.5.5 shows the control center's pages, the settings and Discover, in place of a card for each line of this changelog. After a patch, it still shows the changelog.
 
 ### Fixed
 

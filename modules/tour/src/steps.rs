@@ -246,7 +246,7 @@ fn looks() -> Vec<Step> {
             Version(0, 0, 1),
             "Notch or bar",
             "crop_16_9",
-            "Island, notch or bar: the notch sits against the edge with curved ears, and the bar runs along all of it. Settings › Layout › Mode.",
+            "Island, notch or bar: the notch sits against the edge with curved ears, and the bar runs along all of it. Settings › Appearance › Shape and position.",
             vec![
                 vec![("theme.layout.mode", json!("notch"))],
                 vec![("theme.layout.mode", json!("bar"))],
@@ -257,7 +257,7 @@ fn looks() -> Vec<Step> {
             Version(0, 0, 1),
             "Top or bottom",
             "vertical_align_bottom",
-            "Everything can sit at the bottom edge instead. Settings › Layout › Anchor.",
+            "Everything can sit at the bottom edge instead. Settings › Appearance › Shape and position.",
             vec![vec![("theme.layout.anchor", json!("bottom"))]],
         ),
         look(
@@ -265,7 +265,7 @@ fn looks() -> Vec<Step> {
             Version(0, 0, 1),
             "Colors",
             "palette",
-            "Every color is yours to pick, live, with the accent used sparingly. Settings › Themes.",
+            "Every color is yours to pick, live, with the accent used sparingly. Settings › Appearance.",
             accents
                 .iter()
                 .map(|accent| vec![("theme.colors.accent", json!(accent))])
@@ -293,7 +293,7 @@ fn looks() -> Vec<Step> {
             Version(0, 0, 5),
             "Stacked bubbles",
             "bubble_chart",
-            "Bubbles can stack, the most important in front; hovering fans them out. Settings › Bubbles.",
+            "Bubbles can stack, the most important in front; hovering fans them out. Settings › Island and bubbles.",
             vec![vec![
                 ("config.bubbles.left", json!("stacked")),
                 ("config.bubbles.center_left", json!("stacked")),
@@ -315,9 +315,10 @@ pub fn build(offers: &[Contribution], known: &[Known], since: Option<Version>) -
 
 /// `build`, for the release `current` with the changelog entries `notes`
 /// of the releases after `since`. An update within a series, like 0.1.0 to
-/// 0.1.2, shows those entries, since patches bring no steps; one to another
-/// series, like 0.1.2 to 0.3.1, shows the new steps only, and the whole
-/// tour never shows them.
+/// 0.1.2, shows those entries, since patches bring no steps. A big release
+/// within a series, like 0.5.5, does bring steps, and they take the place
+/// of the entries up to it. One to another series, like 0.1.2 to 0.3.1,
+/// shows the new steps only, and the whole tour never shows the entries.
 pub fn build_at(
     offers: &[Contribution],
     known: &[Known],
@@ -356,7 +357,7 @@ pub fn build_at(
             arrived(&module.id),
             &module.title,
             &module.icon,
-            format!("{sentence} It's off: turn it on in Settings › Modules.").trim(),
+            format!("{sentence} It's off: turn it on in Settings › About Mochi › Modules.").trim(),
         );
         step.place = "off".to_owned();
         step.order = 50;
@@ -368,7 +369,7 @@ pub fn build_at(
         Version(0, 0, 1),
         "That's Mochi",
         "check_circle",
-        "Run the tour again from Settings › Tour, or search \"tour\" in the launcher.",
+        "Run the tour again from Settings › About Mochi › Tour, or search \"tour\" in the launcher.",
     ));
 
     if let Some(seen) = since {
@@ -378,9 +379,11 @@ pub fn build_at(
             .cloned()
             .collect();
         if seen.series() == current.series() {
+            let told = news.iter().map(|step| step.since).max().unwrap_or(seen);
             news.extend(
                 notes
                     .iter()
+                    .filter(|note| note.version > told)
                     .enumerate()
                     .map(|(index, note)| note_step(index, note)),
             );
@@ -493,7 +496,7 @@ mod tests {
         let off = &steps[position("tour/off/emoji")];
         assert_eq!(
             off.caption,
-            "An emoji picker. It's off: turn it on in Settings › Modules."
+            "An emoji picker. It's off: turn it on in Settings › About Mochi › Modules."
         );
     }
 
@@ -545,6 +548,37 @@ mod tests {
         );
         assert_eq!(steps[0].id, "tour/whats-new");
         assert_eq!(steps.last().unwrap().id, "tour/end");
+    }
+
+    #[test]
+    fn steps_within_a_series_take_the_place_of_the_changelog_up_to_them() {
+        let offers = [offer(
+            "control-center",
+            "pages",
+            json!({ "chapter": "panels", "since": "0.5.5", "caption": "Pages." }),
+        )];
+        let notes = [
+            note(Version(0, 5, 1), "Fixed", "A fix."),
+            note(Version(0, 5, 5), "Added", "Pages of your own."),
+            note(Version(0, 5, 6), "Fixed", "Another fix."),
+        ];
+        let news = |seen, current: Version| -> Vec<String> {
+            let notes: Vec<_> = notes
+                .iter()
+                .filter(|note| note.version > seen && note.version <= current)
+                .cloned()
+                .collect();
+            build_at(&offers, &[], Some(seen), current, &notes)
+                .into_iter()
+                .map(|step| step.caption)
+                .collect()
+        };
+        let shown = news(Version(0, 5, 0), Version(0, 5, 5));
+        assert_eq!(shown[1..shown.len() - 1], ["Pages."]);
+        let shown = news(Version(0, 5, 0), Version(0, 5, 6));
+        assert_eq!(shown[1..shown.len() - 1], ["Another fix.", "Pages."]);
+        let shown = news(Version(0, 5, 5), Version(0, 5, 6));
+        assert_eq!(shown[1..shown.len() - 1], ["Another fix."]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ A release is a version tag on GitHub, like `v0.2.0`. `.github/workflows/release.
 Mochi has two kinds:
 
 - **Patches**, like 0.1.1 and 0.1.2: fixes and small changes. CI cuts them from your pushes; you only write the changelog.
-- **Minor and major releases**, like 0.2.0 and 1.0.0: new features, the tour's new steps, and, before 1.0, changes to the config format, the protocol or the module interface. You make them by hand.
+- **Minor and major releases**, like 0.2.0 and 1.0.0, and a patch too big for CI's, like 0.5.5: new features, the tour's new steps, and, before 1.0, changes to the config format, the protocol or the module interface. You make them by hand.
 
 ## Patches
 
@@ -17,7 +17,7 @@ Each fix or small change adds its line to `## Unreleased` in `CHANGELOG.md`, und
 
 Everything pushed since the last release goes into one patch, however many commits it is: nothing needs squashing. A push without entries under `## Unreleased` releases nothing, so docs, tests and the TODO can go out on their own. `git pull --rebase` before your next push, for the release's two commits.
 
-A patch brings no tour steps: a step's `since` is always a minor release, like `0.2.0`, and `patch.sh` stops if one was added since the last tag. After a patch update, the tour shows its changelog entries instead, one card each. After an update to a new series, like 0.1.2 to 0.3.1, it shows only the new series' steps, and a first tour shows neither.
+A patch brings no tour steps: a step's `since` is always a release made by hand, like `0.2.0` or `0.5.5`, and `patch.sh` stops if one was added since the last tag. After a patch update, the tour shows its changelog entries instead, one card each. After an update to a new series, like 0.1.2 to 0.3.1, it shows only the new series' steps, and a first tour shows neither.
 
 ## Minor and major releases
 

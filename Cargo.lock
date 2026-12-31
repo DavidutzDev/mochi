@@ -3311,7 +3311,7 @@ dependencies = [
 
 [[package]]
 name = "mochi"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "clap",
  "clap_complete",
@@ -3323,7 +3323,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-compositor"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -3336,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-core"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "image",
  "libc",
@@ -3353,7 +3353,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-lock"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "ab_glyph",
  "libc",
@@ -3367,7 +3367,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-audio"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "libpulse-binding",
  "mochi-core",
@@ -3380,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-auth"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -3404,7 +3404,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-battery"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "mochi-core",
@@ -3418,7 +3418,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-bluetooth"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "mochi-core",
@@ -3432,7 +3432,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-brightness"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3445,7 +3445,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-capture"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "blake3",
  "libc",
@@ -3460,7 +3460,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-clipboard"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "blake3",
  "chacha20poly1305",
@@ -3485,7 +3485,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-clock"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "libc",
  "mochi-core",
@@ -3498,7 +3498,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-colors"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3510,7 +3510,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-control-center"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-demo"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "serde",
@@ -3532,7 +3532,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-drop"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "image",
  "mochi-core",
@@ -3545,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-emoji"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-idle"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3569,7 +3569,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-launcher"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "inotify",
  "libc",
@@ -3584,7 +3584,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-lock"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "image",
@@ -3600,7 +3600,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-media"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "mochi-core",
@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-network"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "mochi-core",
@@ -3628,7 +3628,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-nightlight"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "libc",
  "mochi-core",
@@ -3643,7 +3643,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-notes"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "serde",
@@ -3654,7 +3654,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-notifications"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "enumflags2",
  "futures-util",
@@ -3670,7 +3670,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-osd"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "libpulse-binding",
  "mochi-core",
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-performance"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "libc",
  "mochi-core",
@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-power"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "mochi-core",
@@ -3710,7 +3710,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-privacy"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3722,7 +3722,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-settings"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "libc",
@@ -3736,7 +3736,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-share"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3748,7 +3748,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-timer"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3760,7 +3760,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-tour"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3772,7 +3772,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-tray"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "enumflags2",
  "futures-util",
@@ -3788,7 +3788,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-updater"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "libc",
  "mochi-core",
@@ -3801,7 +3801,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-weather"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3813,7 +3813,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-widgets"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3826,7 +3826,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-module-workspaces"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "mochi-core",
  "schemars",
@@ -3875,7 +3875,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-plugins"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "blake3",
  "libc",
@@ -3889,7 +3889,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-protocol"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "schemars",
  "serde",
@@ -3899,7 +3899,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-sdk"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "gpui",
  "mochi-protocol",
@@ -3911,7 +3911,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-ui"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3968,7 +3968,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-ui-capture"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "gpui",
  "gpui_platform",
@@ -3985,7 +3985,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-ui-kit"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4006,7 +4006,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-ui-pointer"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "wayland-client",
@@ -4015,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-audio"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4028,7 +4028,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-auth"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4041,7 +4041,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-battery"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4054,7 +4054,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-bluetooth"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4067,7 +4067,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-brightness"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4080,7 +4080,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-capture"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4095,7 +4095,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-clipboard"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4108,7 +4108,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-clock"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4121,7 +4121,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-colors"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-control-center"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4147,7 +4147,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-demo"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4160,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-drop"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-emoji"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4186,7 +4186,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-idle"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-launcher"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4212,7 +4212,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-lock"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4225,7 +4225,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-media"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4238,7 +4238,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-network"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4251,7 +4251,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-nightlight"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-notes"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4277,7 +4277,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-notifications"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4290,7 +4290,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-osd"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4303,7 +4303,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-performance"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4316,7 +4316,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-power"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4329,7 +4329,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-privacy"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4342,7 +4342,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-settings"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4355,7 +4355,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-share"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4368,7 +4368,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-timer"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4381,7 +4381,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-tour"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4394,7 +4394,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-tray"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4407,7 +4407,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-updater"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4420,7 +4420,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-weather"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4433,7 +4433,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-widgets"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4446,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-view-workspaces"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4459,7 +4459,7 @@ dependencies = [
 
 [[package]]
 name = "mochid"
-version = "0.5.0"
+version = "0.5.5"
 dependencies = [
  "anyhow",
  "backtrace",
