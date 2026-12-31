@@ -11,8 +11,12 @@
 # order = []
 # Cards to leave off the home.
 # hidden = []
-# The navbar's pages after Home in this order; the ones not listed follow.
-# The pencil arranges them too.
-# pages = []
-# Pages to leave out of the navbar. They still open from their cards.
-# hidden_pages = []
+# What the navbar has after Home, in this order: a module's page, or one of
+# yours as "board/Games". The others are under All pages, which arranges
+# these too.
+# pages = ["network/page", "bluetooth/page", "audio/mixer", "notifications/history", "clock/clock", "power/power"]
+# Pages of your own, each with an icon and its cards. New page, under All
+# pages, makes one.
+#   [module.control-center.boards.Games]
+#   icon = "sports_esports"
+#   cards = ["audio/volume", "network/status"]

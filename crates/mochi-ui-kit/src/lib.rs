@@ -33,6 +33,7 @@ pub mod thumbnail;
 
 // Interactive controls (W0-D).
 pub mod button;
+pub mod keys;
 pub mod list_row;
 pub mod lists;
 pub mod segmented;

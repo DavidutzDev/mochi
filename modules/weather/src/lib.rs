@@ -374,7 +374,7 @@ impl Module for Weather {
                 .order(50)
                 .options(json!({ "span": 2, "rows": 1 })),
             // The same in one column, for a home that has no room for the
-            // wide one: it waits under More cards until it's put there.
+            // wide one: it waits under Add a card until it's put there.
             ContributionSpec::new("control-center", "card", "now", "Now", "Weather now")
                 .icon("partly_cloudy_day")
                 .order(51)

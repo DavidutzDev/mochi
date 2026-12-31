@@ -5,9 +5,10 @@
 //! - `card`: a tile on the home screen. `options.span` sets its width in
 //!   columns, 1 to 3. Its heading, and a click beside its controls, open
 //!   its module's page: `options.page` names one when it has several. A
-//!   card with `options.spare` set to true starts off the home, under More
-//!   cards while arranging it, until `order` lists it.
-//! - `page`: a tab in the navbar, filling the panel when picked.
+//!   card with `options.spare` set to true starts off the home, under Add a
+//!   card while arranging it, until `order` lists it.
+//! - `page`: a page that fills the panel, from its card, from All pages, or
+//!   from the navbar when `pages` lists it.
 //!
 //! Contributed views get their module's published state as `payload`, and fill
 //! the space the control center gives them. The control center knows nothing
@@ -18,14 +19,16 @@
 //! taller scrolls.
 //!
 //! The home is editable: the pencil in the navbar, or `edit`, lets you drag
-//! cards into another order, take them off and put them back, and the same
-//! with the navbar's pages. Done sends `arrange` and `arrange-pages`, which
-//! keep the result as the `order` and `hidden` settings, and `pages` and
-//! `hidden_pages`. Those are live settings, so the control center stays
-//! open while they change. A page left out of the navbar still opens by
-//! name and from its module's card.
+//! cards into another order, take them off and put them back. Beside the
+//! home there can be pages of one's own, each with a name, an icon and its
+//! cards: `boards`. The navbar has the home, then the pages `pages` lists,
+//! and All pages has every one. The view sends `arrange`, `arrange-pages`,
+//! `save-page` and `delete-page`, which keep the result as settings. Those
+//! are live, so the control center stays open while they change.
 
 mod tour;
+
+use std::collections::BTreeMap;
 
 use mochi_core::{
     ActionSpec, ActivityId, ActivitySpec, ArgSpec, Assets, BoxFuture, ContributionSpec, Module,
@@ -54,15 +57,71 @@ struct Settings {
     /// Cards to leave off the home, as module/id.
     #[schemars(extend("x-source" = "control-center-card"))]
     hidden: Vec<String>,
-    /// The navbar's pages in this order after Home, as module/id like
-    /// "network/page"; the ones not listed follow in their own order.
+    /// Pages of your own beside the home, by name, each with its cards.
+    #[schemars(extend("x-remove" = {"cards": []}))]
+    boards: BTreeMap<String, Board>,
+    /// What the navbar has after Home, in this order: a module's page as
+    /// module/id, like "network/page", or one of yours as board/name. The
+    /// others are under All pages.
     #[schemars(extend("x-source" = "control-center-page"))]
     pages: Vec<String>,
-    /// Pages to leave out of the navbar, as module/id. They still open by
-    /// name, with `mochi ipc control-center open`, and from their cards.
-    #[schemars(extend("x-source" = "control-center-page"))]
-    hidden_pages: Vec<String>,
 }
+
+/// A page of one's own: a home with other cards.
+#[derive(Debug, Clone, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+struct Board {
+    /// Its icon in the navbar, by its Material Symbols name.
+    #[schemars(extend("x-source" = "control-center-icon"))]
+    icon: String,
+    /// Its cards in order, as module/id. Without any, the page is gone.
+    #[schemars(extend("x-source" = "control-center-card"))]
+    cards: Vec<String>,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self {
+            icon: "dashboard".to_owned(),
+            cards: Vec::new(),
+        }
+    }
+}
+
+/// The pages the navbar has until it's arranged.
+const PAGES: [&str; 6] = [
+    "network/page",
+    "bluetooth/page",
+    "audio/mixer",
+    "notifications/history",
+    "clock/clock",
+    "power/power",
+];
+
+/// The icons a page of one's own can have, and their names in the pickers.
+const ICONS: [(&str, &str); 14] = [
+    ("dashboard", "Cards"),
+    ("sports_esports", "Games"),
+    ("work", "Work"),
+    ("code", "Code"),
+    ("terminal", "Terminal"),
+    ("school", "Studies"),
+    ("headphones", "Music"),
+    ("movie", "Films"),
+    ("palette", "Drawing"),
+    ("photo_camera", "Photos"),
+    ("chat", "Chat"),
+    ("dark_mode", "Night"),
+    ("coffee", "Break"),
+    ("flight", "Travel"),
+];
+
+/// What a page of one's own is called in `pages` and by `open`, before its
+/// name.
+const BOARD: &str = "board/";
+
+/// The most characters of a page's name, which the navbar shows.
+const NAME: usize = 24;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -71,14 +130,31 @@ impl Default for Settings {
             height: 480,
             order: Vec::new(),
             hidden: Vec::new(),
-            pages: Vec::new(),
-            hidden_pages: Vec::new(),
+            boards: BTreeMap::new(),
+            pages: PAGES.map(str::to_owned).to_vec(),
         }
     }
 }
 
 /// Applied while the control center runs, so arranging the home keeps it open.
-const LIVE: [&str; 4] = ["order", "hidden", "pages", "hidden_pages"];
+const LIVE: [&str; 4] = ["order", "hidden", "boards", "pages"];
+
+/// Whether a page can have this name: it's a key in the settings, and one
+/// word of a list in `arrange-pages`.
+fn check_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name.trim() != name {
+        return Err("a page needs a name, without spaces around it".to_owned());
+    }
+    if name.chars().count() > NAME {
+        return Err(format!("{name:?} is longer than {NAME} characters"));
+    }
+    if name.contains(['.', '/', ',', '"']) || name.chars().any(char::is_control) {
+        return Err(format!(
+            "{name:?} can't have a dot, a slash, a comma or a quote"
+        ));
+    }
+    Ok(())
+}
 
 impl Settings {
     fn load(table: &mochi_core::toml::Table) -> Result<Self, String> {
@@ -95,7 +171,29 @@ impl Settings {
                 settings.height
             ));
         }
+        for name in settings.boards.keys() {
+            check_name(name).map_err(|error| format!("boards: {error}"))?;
+        }
         Ok(settings)
+    }
+
+    /// The key of the page `text` names: `home`, `pages` for All pages, a
+    /// module's page, or one of one's own, by its name alone too.
+    fn page(&self, text: &str) -> String {
+        if ["home", "pages"].contains(&text) {
+            return text.to_owned();
+        }
+        let name = text.strip_prefix(BOARD).unwrap_or(text);
+        let board = self.boards.keys().find(|board| *board == name).or_else(|| {
+            let name = name.to_lowercase();
+            self.boards
+                .keys()
+                .find(|board| board.to_lowercase() == name)
+        });
+        match board {
+            Some(board) => format!("{BOARD}{board}"),
+            None => text.to_owned(),
+        }
     }
 }
 
@@ -130,16 +228,23 @@ impl Module for ControlCenter {
 
     fn actions(&self) -> Vec<ActionSpec> {
         vec![
-            ActionSpec::new("toggle", "Open the control center, or close it when open"),
-            ActionSpec::new("open", "Open the control center").arg(
-                ArgSpec::string("page", "A page as module/id, like notifications/history")
+            ActionSpec::new("toggle", "Open the control center, or close it when open").arg(
+                ArgSpec::string("page", "The page to open it on, as open takes it")
                     .optional()
                     .source("control-center-page"),
             ),
+            ActionSpec::new("open", "Open the control center").arg(
+                ArgSpec::string(
+                    "page",
+                    "A page as module/id, like notifications/history, one of yours by its name, or pages for all of them",
+                )
+                .optional()
+                .source("control-center-page"),
+            ),
             ActionSpec::new("close", "Close the control center"),
-            ActionSpec::new(
-                "edit",
-                "Open the control center arranging its cards and pages",
+            ActionSpec::new("edit", "Open the control center arranging its cards").arg(
+                ArgSpec::string("page", "One of your pages, by its name; the home without")
+                    .optional(),
             ),
             ActionSpec::new(
                 "arrange",
@@ -150,15 +255,22 @@ impl Module for ControlCenter {
                 "Cards as module/id, separated by commas, like network/status,clock/clock",
             ))
             .arg(ArgSpec::string("hidden", "Cards to hide, the same way").optional()),
-            ActionSpec::new(
-                "arrange-pages",
-                "Keep the navbar's pages in an order, and hide some",
-            )
-            .arg(ArgSpec::string(
-                "pages",
-                "Pages as module/id, separated by commas, like weather/page,network/page",
-            ))
-            .arg(ArgSpec::string("hidden", "Pages to hide, the same way").optional()),
+            ActionSpec::new("arrange-pages", "Keep these pages in the navbar, in this order").arg(
+                ArgSpec::string(
+                    "pages",
+                    "Pages as module/id or board/name, separated by commas, like board/Games,network/page",
+                ),
+            ),
+            ActionSpec::new("save-page", "Keep a page of your own, with its cards")
+                .arg(ArgSpec::string("name", "Its name, like Games"))
+                .arg(ArgSpec::string("icon", "Its icon, like sports_esports"))
+                .arg(ArgSpec::string(
+                    "cards",
+                    "Its cards as module/id, separated by commas, like audio/volume,clock/clock",
+                ))
+                .arg(ArgSpec::string("was", "The name it had, to rename it").optional()),
+            ActionSpec::new("delete-page", "Delete a page of your own")
+                .arg(ArgSpec::string("name", "Its name")),
         ]
     }
 
@@ -202,17 +314,29 @@ impl Module for ControlCenter {
     }
 }
 
-/// The home's and the navbar's arrangement, for the view.
+/// The arrangement, for the view and the settings' pickers.
 fn publish(ctx: &ModuleCtx, settings: &Settings) {
-    ctx.publish_state(json!({
-        "order": settings.order,
-        "hidden": settings.hidden,
-        "pages": settings.pages,
-        "hidden_pages": settings.hidden_pages,
-    }));
+    ctx.publish_state(state(settings));
 }
 
-/// A list of cards or pages as `arrange` and `arrange-pages` take it.
+fn state(settings: &Settings) -> serde_json::Value {
+    let boards: Vec<_> = settings
+        .boards
+        .iter()
+        .filter(|(_, board)| !board.cards.is_empty())
+        .map(|(name, board)| json!({ "name": name, "icon": board.icon, "cards": board.cards }))
+        .collect();
+    let icons = ICONS.map(|(icon, label)| json!({ "value": icon, "label": label, "icon": icon }));
+    json!({
+        "order": settings.order,
+        "hidden": settings.hidden,
+        "boards": boards,
+        "pages": settings.pages,
+        "icons": icons,
+    })
+}
+
+/// A list of cards or pages as the actions take it.
 fn cards(text: &str) -> Vec<String> {
     text.split(',')
         .map(str::trim)
@@ -221,49 +345,100 @@ fn cards(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// What an arrangement orders and hides.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Arranged {
-    Cards,
-    Pages,
-}
-
-/// Keeps an arrangement of the cards or the pages: shown at once, and
-/// written as changes, which come back as `Reconfigured`.
-fn arrange(
-    ctx: &ModuleCtx,
-    settings: &mut Settings,
-    what: Arranged,
-    order: Vec<String>,
-    hidden: Vec<String>,
-) {
-    let kept = match what {
-        Arranged::Cards => {
-            settings.order = order;
-            settings.hidden = hidden;
-            [("order", &settings.order), ("hidden", &settings.hidden)]
-        }
-        Arranged::Pages => {
-            settings.pages = order;
-            settings.hidden_pages = hidden;
-            [
-                ("pages", &settings.pages),
-                ("hidden_pages", &settings.hidden_pages),
-            ]
-        }
-    };
-    let kept = kept.map(|(key, value)| (key, value.clone()));
+/// Shows an arrangement at once and writes what changed, one option after
+/// the other, which come back as `Reconfigured`.
+fn keep(ctx: &ModuleCtx, settings: &Settings, changed: Vec<(String, serde_json::Value)>) {
     publish(ctx, settings);
-    for (key, value) in kept {
-        let set = ctx.settings_op(SettingsOp::Set {
-            path: format!("config.module.control-center.{key}"),
-            value: json!(value),
-        });
-        tokio::spawn(async move {
-            if let Err(error) = set.await {
+    let changes: Vec<_> = changed
+        .into_iter()
+        .map(|(key, value)| {
+            ctx.settings_op(SettingsOp::Set {
+                path: format!("config.module.control-center.{key}"),
+                value,
+            })
+        })
+        .collect();
+    tokio::spawn(async move {
+        for change in changes {
+            if let Err(error) = change.await {
                 tracing::warn!(%error, "can't keep the control center's arrangement");
             }
-        });
+        }
+    });
+}
+
+/// What to write, by option.
+type Changed = Vec<(String, serde_json::Value)>;
+
+impl Settings {
+    /// Keeps a page of one's own, renamed when it `was` another. A new one
+    /// joins the navbar.
+    fn save_board(
+        &mut self,
+        name: &str,
+        board: Board,
+        was: Option<&str>,
+    ) -> Result<Changed, String> {
+        check_name(name)?;
+        if board.cards.is_empty() {
+            return Err("a page needs a card".to_owned());
+        }
+        let was = was.filter(|was| *was != name);
+        if was.is_some() && self.boards.contains_key(name) {
+            return Err(format!("there is a page called {name:?} already"));
+        }
+        let key = format!("{BOARD}{name}");
+        let mut changed = Vec::new();
+        let pages = self.pages.clone();
+        match was {
+            Some(was) => {
+                if self.boards.remove(was).is_none() {
+                    return Err(format!("there is no page called {was:?}"));
+                }
+                changed.push((format!("boards.{was}"), serde_json::Value::Null));
+                let old = format!("{BOARD}{was}");
+                for page in self.pages.iter_mut().filter(|page| **page == old) {
+                    page.clone_from(&key);
+                }
+            }
+            None if self
+                .boards
+                .get(name)
+                .is_none_or(|board| board.cards.is_empty()) =>
+            {
+                self.pages.retain(|page| *page != key);
+                // After the others of one's own, before the modules'.
+                let at = self
+                    .pages
+                    .iter()
+                    .rposition(|page| page.starts_with(BOARD))
+                    .map_or(0, |last| last + 1);
+                self.pages.insert(at, key);
+            }
+            None => {}
+        }
+        changed.push((
+            format!("boards.{name}"),
+            json!({ "icon": board.icon, "cards": board.cards }),
+        ));
+        self.boards.insert(name.to_owned(), board);
+        if self.pages != pages {
+            changed.push(("pages".to_owned(), json!(self.pages)));
+        }
+        Ok(changed)
+    }
+
+    fn delete_board(&mut self, name: &str) -> Result<Changed, String> {
+        if self.boards.remove(name).is_none() {
+            return Err(format!("there is no page called {name:?}"));
+        }
+        let mut changed = vec![(format!("boards.{name}"), serde_json::Value::Null)];
+        let key = format!("{BOARD}{name}");
+        if self.pages.contains(&key) {
+            self.pages.retain(|page| *page != key);
+            changed.push(("pages".to_owned(), json!(self.pages)));
+        }
+        Ok(changed)
     }
 }
 
@@ -279,41 +454,64 @@ fn command(
             Ok(())
         }
         "toggle" | "open" => {
-            open(
-                ctx,
-                settings,
-                shown,
-                command.args.str("page").unwrap_or("home"),
-                false,
-            );
+            let page = settings.page(command.args.str("page").unwrap_or("home"));
+            open(ctx, settings, shown, &page, false);
             Ok(())
         }
         "edit" => {
-            open(ctx, settings, shown, "home", true);
-            Ok(())
+            let page = settings.page(command.args.str("page").unwrap_or("home"));
+            if page == "home" || page.starts_with(BOARD) {
+                open(ctx, settings, shown, &page, true);
+                Ok(())
+            } else {
+                Err(format!("{page:?} isn't a page of yours"))
+            }
         }
         "close" => {
             close(ctx, shown);
             Ok(())
         }
         "arrange" => {
-            let order = cards(command.args.str("order").unwrap_or_default());
-            let hidden = cards(command.args.str("hidden").unwrap_or_default());
-            arrange(ctx, settings, Arranged::Cards, order, hidden);
+            settings.order = cards(command.args.str("order").unwrap_or_default());
+            settings.hidden = cards(command.args.str("hidden").unwrap_or_default());
+            let changed = vec![
+                ("order".to_owned(), json!(settings.order)),
+                ("hidden".to_owned(), json!(settings.hidden)),
+            ];
+            keep(ctx, settings, changed);
             Ok(())
         }
         "arrange-pages" => {
-            let order = cards(command.args.str("pages").unwrap_or_default());
-            let hidden = cards(command.args.str("hidden").unwrap_or_default());
-            arrange(ctx, settings, Arranged::Pages, order, hidden);
+            settings.pages = cards(command.args.str("pages").unwrap_or_default());
+            keep(
+                ctx,
+                settings,
+                vec![("pages".to_owned(), json!(settings.pages))],
+            );
             Ok(())
         }
+        "save-page" => {
+            let board = Board {
+                icon: command.args.str("icon").unwrap_or_default().to_owned(),
+                cards: cards(command.args.str("cards").unwrap_or_default()),
+            };
+            settings
+                .save_board(
+                    command.args.str("name").unwrap_or_default(),
+                    board,
+                    command.args.str("was").filter(|was| !was.is_empty()),
+                )
+                .map(|changed| keep(ctx, settings, changed))
+        }
+        "delete-page" => settings
+            .delete_board(command.args.str("name").unwrap_or_default())
+            .map(|changed| keep(ctx, settings, changed)),
         other => Err(format!("control-center has no action {other}")),
     };
     command.reply(result);
 }
 
-/// Shows the control center on `page`, or on the home being arranged when
+/// Shows the control center on `page`, which is being arranged when
 /// `editing`.
 fn open(
     ctx: &ModuleCtx,
@@ -371,5 +569,82 @@ mod settings_example {
             ["network/status", "clock/clock"]
         );
         assert!(super::cards("").is_empty());
+    }
+
+    fn board(cards: &[&str]) -> super::Board {
+        super::Board {
+            icon: "work".to_owned(),
+            cards: cards.iter().map(|card| (*card).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_page_of_your_own_is_kept_renamed_and_deleted() {
+        let mut settings = super::Settings {
+            pages: vec!["network/page".to_owned()],
+            ..super::Settings::default()
+        };
+        let written = |changed: Vec<(String, serde_json::Value)>| {
+            changed.into_iter().map(|(key, _)| key).collect::<Vec<_>>()
+        };
+        let changed = settings
+            .save_board("Games", board(&["audio/volume"]), None)
+            .unwrap();
+        assert_eq!(written(changed), ["boards.Games", "pages"]);
+        assert_eq!(settings.pages, ["board/Games", "network/page"]);
+        assert_eq!(settings.page("home"), "home");
+        assert_eq!(settings.page("games"), "board/Games");
+        assert_eq!(settings.page("board/Games"), "board/Games");
+        assert_eq!(settings.page("audio/mixer"), "audio/mixer");
+        assert_eq!(super::state(&settings)["boards"][0]["name"], "Games");
+
+        // Taken out of the navbar, it stays out when its cards change.
+        settings.pages.remove(0);
+        let changed = settings
+            .save_board("Games", board(&["clock/clock"]), Some("Games"))
+            .unwrap();
+        assert_eq!(written(changed), ["boards.Games"]);
+
+        settings.pages.insert(0, "board/Games".to_owned());
+        let changed = settings
+            .save_board("Late night", board(&["clock/clock"]), Some("Games"))
+            .unwrap();
+        assert_eq!(
+            written(changed),
+            ["boards.Games", "boards.Late night", "pages"]
+        );
+        assert_eq!(settings.pages, ["board/Late night", "network/page"]);
+
+        settings
+            .save_board("Work", board(&["clock/clock"]), None)
+            .unwrap();
+        assert!(
+            settings
+                .save_board("Work", board(&["clock/clock"]), Some("Late night"))
+                .is_err()
+        );
+        assert!(settings.save_board("Empty", board(&[]), None).is_err());
+        settings.delete_board("Late night").unwrap();
+        assert_eq!(settings.pages, ["board/Work", "network/page"]);
+        assert!(settings.delete_board("Late night").is_err());
+    }
+
+    #[test]
+    fn a_page_needs_a_name_the_settings_can_keep() {
+        for name in ["Games", "Late night", "Été"] {
+            assert!(super::check_name(name).is_ok(), "{name}");
+        }
+        for name in ["", " ", "a.b", "a/b", "a,b", " a", "\"a", &"a".repeat(25)] {
+            assert!(super::check_name(name).is_err(), "{name}");
+        }
+        let table = mochi_core::toml::from_str("[boards.\"a.b\"]\ncards = [\"clock/clock\"]");
+        assert!(super::Settings::load(&table.unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_page_without_cards_is_gone() {
+        let table = mochi_core::toml::from_str("[boards.Games]\ncards = []").unwrap();
+        let settings = super::Settings::load(&table).unwrap();
+        assert_eq!(super::state(&settings)["boards"], serde_json::json!([]));
     }
 }

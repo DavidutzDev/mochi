@@ -118,10 +118,11 @@ const SEGMENT_LETTERS: usize = 14;
 const SEGMENTS_LETTERS: usize = 36;
 
 /// Sources whose menus hold every value there is: nothing else is typed.
-const CLOSED: [&str; 7] = [
+const CLOSED: [&str; 8] = [
     "module",
     "control-center-card",
     "control-center-page",
+    "control-center-icon",
     "settings-section",
     "power-profile",
     "duration",
@@ -270,15 +271,30 @@ pub(crate) fn values_for(source: &str, known: &dyn Known) -> Vec<Choice> {
             .filter(|(name, _)| !name.starts_with("MOCHI-"))
             .map(|(name, model)| Choice::new(name.clone(), name).detail(model))
             .collect(),
-        "control-center-page" => known
-            .offered("control-center", "page")
-            .into_iter()
-            .map(|page| {
-                let value = format!("{}/{}", page.module, page.id);
-                Choice::new(value.clone(), page.title)
-                    .detail(value)
-                    .icon(page.icon)
+        // The user's own first, as in the navbar.
+        "control-center-page" => items(state("control-center"), "boards")
+            .iter()
+            .map(|board| {
+                let name = text(board, "name");
+                Choice::new(format!("board/{name}"), name)
+                    .detail("Your page")
+                    .icon(text(board, "icon"))
             })
+            .chain(
+                known
+                    .offered("control-center", "page")
+                    .into_iter()
+                    .map(|page| {
+                        let value = format!("{}/{}", page.module, page.id);
+                        Choice::new(value.clone(), page.title)
+                            .detail(value)
+                            .icon(page.icon)
+                    }),
+            )
+            .collect(),
+        "control-center-icon" => items(state("control-center"), "icons")
+            .iter()
+            .map(choice_from)
             .collect(),
         "audio-output" | "audio-input" => {
             let key = if source == "audio-output" {
@@ -1988,6 +2004,19 @@ mod tests {
         let cards = values_for("control-center-card", &known);
         assert_eq!(cards[0].value, "weather/now");
         assert_eq!(cards[0].detail, "weather");
+        known.states.insert(
+            "control-center".into(),
+            json!({"boards": [{"name": "Games", "icon": "work", "cards": ["weather/now"]}],
+                   "icons": [{"value": "work", "label": "Work", "icon": "work"}]}),
+        );
+        let pages = values_for("control-center-page", &known);
+        assert_eq!(
+            pages[0],
+            Choice::new("board/Games", "Games")
+                .detail("Your page")
+                .icon("work")
+        );
+        assert_eq!(values_for("control-center-icon", &known)[0].label, "Work");
         let zones = values_for("timezone", &known);
         assert_eq!(zones[0].detail, "UTC+9 · Japan");
         assert_eq!(values_for("module", &known)[0].icon, "volume");

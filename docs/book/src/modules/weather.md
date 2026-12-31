@@ -16,7 +16,7 @@ Open-Meteo gets the place's name when it's looked up, then its coordinates with 
 
 ## In the control center
 
-The Weather card is two columns wide: the sky's icon, the temperature, the sky in words and the place, with the next hours beside them, as many as fit. Weather now is the same in one column, without the hours. It's spare: it waits under "More cards" until you put it on the home, with the pencil or `mochi ipc control-center arrange`. Keep either, or both; the pencil's minus takes the other off.
+The Weather card is two columns wide: the sky's icon, the temperature, the sky in words and the place, with the next hours beside them, as many as fit. Weather now is the same in one column, without the hours. It's spare: it waits under "Add a card" until you put it on a page, with the pencil or `mochi ipc control-center arrange`. Keep either, or both; the cross takes the other off.
 
 A click on either card's heading opens the Weather page, also in the navbar and at `mochi ipc control-center open weather/page`. At the top, the place, how old the forecast is while it's stale, a button that fetches it again and one that changes the place. Then the weather now: the sky in a cookie, the temperature, the sky in words and today's low and high, with what it feels like, the humidity, the wind and where it comes from, the UV index with the WHO's word for it (Low, Moderate, High, Very high, Extreme), and today's sunrise and sunset at the place. Beside it, the next 7 days as the Forecast look draws them, and under both, the next 24 hours as the Hours look's curve. A value the forecast lacks is left out.
 

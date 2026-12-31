@@ -150,8 +150,8 @@ pub struct Field {
     /// Where its values come from, for a text or a list the panel offers
     /// as a menu: `x-source` in the schema. `command` is a module's action
     /// and its arguments; `app`, `audio-device`, `tray-app`, `player`,
-    /// `control-center-card` and `control-center-page` come from what runs
-    /// now, and `timezone` from the system's zone database. Typing anything
+    /// `control-center-card`, `control-center-page` and
+    /// `control-center-icon` come from what runs now, and `timezone` from the system's zone database. Typing anything
     /// else still works. `file` is a path, which the panel's Choose button
     /// picks with the desktop's file chooser.
     #[serde(skip_serializing_if = "Option::is_none")]

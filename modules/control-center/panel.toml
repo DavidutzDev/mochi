@@ -25,18 +25,29 @@ title = "Pages"
 
 [[group.option]]
 key = "pages"
-title = "Order of the pages"
-help = "Home is always first. Pages you don't list come after."
-find = "move sort arrange tabs"
-empty = "Mochi's order"
+title = "Pages in the bar"
+help = "After Home, in this order. The others are under All pages."
+find = "move sort arrange tabs navbar pin hide"
+empty = "Only Home"
 control = "order"
 
 [[group.option]]
-key = "hidden_pages"
-title = "Pages to hide"
-help = "They still open from their cards."
-find = "remove tabs"
+key = "boards"
+title = "Your pages"
+help = "Each has its own cards. New page, under All pages, makes one too."
+find = "presets profiles layouts custom boards"
+empty = "None yet"
+
+[[group.option.entry]]
+key = "icon"
+title = "Icon"
+
+[[group.option.entry]]
+key = "cards"
+title = "Cards"
+help = "A page without cards goes away."
 empty = "None"
+control = "order"
 
 [[group]]
 title = "Size"

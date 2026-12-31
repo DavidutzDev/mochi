@@ -1,51 +1,57 @@
-//! `ControlCenter.qml`: the panel. The home screen's cards on a grid of equal
-//! rows, or one page, then a divider and the navbar. The control center takes
-//! the height its content needs, up to its `height` setting and the screen;
-//! what's taller scrolls. Each card sits in a frame the control center draws,
-//! with its icon, title and a chevron when it opens a page. A card spans
-//! `options.span` columns and `options.rows` rows; without `rows`, it gets as
-//! many rows (one or two) as its view needs. A card whose view is `hidden`
-//! leaves no gap. Every card and page comes from a module's contribution;
-//! this view only lays them out.
+//! The control center's panel. A page of cards on a grid of equal rows, or
+//! a page a module made, then a divider and the navbar. The control center
+//! takes the height its content needs, up to its `height` setting and the
+//! screen; what's taller scrolls. Each card sits in a frame the control
+//! center draws, with its icon, title and a chevron when it opens a page. A
+//! card spans `options.span` columns and `options.rows` rows; without
+//! `rows`, it gets as many rows (one or two) as its view needs. A card
+//! whose view is `hidden` leaves no gap. Every card and page comes from a
+//! module's contribution; this view only lays them out.
 //!
-//! The pencil in the navbar edits the home: drag a card onto another to move
-//! it there, take it off with its minus, and put it back from the list under
-//! the cards. The navbar's pages work the same way. Done keeps the result
-//! with the `arrange` and `arrange-pages` actions; Escape leaves it as it
-//! was. A card offered as `spare` starts off the home until `order` lists it.
+//! There are three kinds of pages. Those of cards are the home and the
+//! user's own, the boards: the pencil edits the one shown, in `edit`. Those
+//! of modules open from their card. All pages, in `all`, has every one, and
+//! puts them in the navbar or takes them out. The navbar has the home, what
+//! was put there, the page shown when it isn't among them, and All pages; a
+//! tab moves by dragging it.
 
+mod all;
 mod arrange;
+mod edit;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Entity, FocusHandle, Hsla,
+    AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, FocusHandle, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div, point, px,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, Size,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div, point, px, size,
 };
-use mochi_ui_kit::button::{Tone, action_button, button, icon_button};
+use mochi_ui_kit::button::action_button;
+use mochi_ui_kit::keys;
+use mochi_ui_kit::measure::{Measure, measured};
 use mochi_ui_kit::scroll::scroll_area;
-use mochi_ui_kit::small::section_label;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{
-    ActiveTheme as _, AnyMochiView, Daemon, DaemonExt as _, MochiView, Registry, Slot,
+    ActiveTheme as _, AnyMochiView, Daemon, DaemonExt as _, MochiView, Registry, Slot, Theme,
     TransitionExt as _, Value, ViewInit, ease, payload,
 };
 use serde::Deserialize;
 
 use self::arrange::{
-    Arrangement, Entry, available, home_tab, moved, place, ranked, saved_hidden, shown, tab_key,
+    ALL, Arrangement, Entry, HOME, Target, available, dropped, fitting, named, place,
 };
+use self::edit::{CardDrag, Draft};
 use crate::MODULE;
-use mochi_ui_kit::measure::{Measure, measured};
 
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 struct Payload {
-    /// `home`, or `module/id` for a page.
+    /// `home`, `pages`, `board/name` for one of the user's own, or
+    /// `module/id` for a module's.
     page: Option<String>,
     editing: bool,
     width: Option<f32>,
@@ -54,24 +60,14 @@ struct Payload {
 
 /// The grid's columns.
 const COLUMNS: usize = 3;
-// design: ControlCenter.qml's navbar is 52 pixels tall, its tabs 34, an open
-// tab 28 wider than its icon and title, and a tab's icon 18
+// design: the navbar is 52 pixels tall, its tabs 34, an open tab 28 wider
+// than its icon and title, and a tab's icon 18
 const NAVBAR: f32 = 52.;
 const TAB: f32 = 34.;
 const TAB_PADDING: f32 = 28.;
 const TAB_ICON: f32 = 18.;
-// design: the minus on a tab is an 18 pixel circle 5 pixels past its corner,
-// clickable 4 pixels further out, with a 12 pixel icon
-const MINUS: f32 = 18.;
-const MINUS_OUT: f32 = 5.;
-const MINUS_REACH: f32 = 4.;
-const MINUS_ICON: f32 = 12.;
-// design: how far a card grows while dragged (scale 1.03), and a tab while
-// pressed (scale 1.08)
-const CARD_LIFT: f32 = 0.03;
-const TAB_LIFT: f32 = 0.08;
-/// Qt's drag threshold: a card moves once the pointer went this far.
-const DRAG_START: f32 = 10.;
+/// How far the pointer goes before a card or a tab moves with it.
+const DRAG_START: f32 = 8.;
 
 /// A view a module contributed, with its module's state as payload.
 struct Hosted {
@@ -82,42 +78,93 @@ struct Hosted {
     measure: Measure,
 }
 
-struct CardDrag {
-    key: String,
-    from: Point<Pixels>,
-    by: Point<Pixels>,
-    active: bool,
-}
-
+/// A tab being dragged along the navbar.
 struct TabDrag {
     key: String,
-    movable: bool,
+    /// Where the tab was pressed, from its left edge.
+    grab: f32,
     from: f32,
-    shift: f32,
+    pointer: f32,
+    /// The pointer went far enough for it to be a drag and not a click.
+    active: bool,
+    /// The navbar's pages, with the tab where it would land.
+    pages: Vec<String>,
+    /// The tab it last went over, which moves once until it's left.
+    over: Option<String>,
 }
 
 /// What the daemon offers and keeps, read once per render.
 struct Model {
-    cards: Vec<Entry>,
-    off_cards: Vec<Entry>,
-    reachable: Vec<Entry>,
-    off_pages: Vec<Entry>,
-    arranged: Vec<Entry>,
-    arranged_pages: Vec<Entry>,
-    saved_hidden: Vec<String>,
+    /// Every card modules offer.
+    offered: Vec<Entry>,
+    /// Every page modules offer that can be reached now.
+    pages: Vec<Entry>,
     layout: Arrangement,
-    current: Option<Entry>,
-    tabs: Vec<Entry>,
+    shown: Shown,
+}
+
+/// The page shown.
+enum Shown {
+    /// Cards: the home's or a board's, or those being arranged.
+    Cards(Vec<String>),
+    All,
+    Module(Entry),
+}
+
+/// A card's place on the grid, in the cards' box.
+#[derive(Clone)]
+struct Placed {
+    entry: Entry,
+    bounds: Bounds<Pixels>,
+}
+
+/// The sizes the grid is made of.
+#[derive(Clone, Copy)]
+struct Grid {
+    column: f32,
+    tile: f32,
+    gap: f32,
+}
+
+impl Grid {
+    fn bounds(
+        &self,
+        (row, column): (usize, usize),
+        (span, rows): (usize, usize),
+    ) -> Bounds<Pixels> {
+        let along = |cells: usize, each: f32| cells as f32 * each + (cells as f32 - 1.) * self.gap;
+        Bounds::new(
+            point(
+                px(column as f32 * (self.column + self.gap)),
+                px(row as f32 * (self.tile + self.gap)),
+            ),
+            size(px(along(span, self.column)), px(along(rows, self.tile))),
+        )
+    }
+}
+
+/// How a card looks.
+#[derive(Clone, Copy, PartialEq)]
+enum Face {
+    /// On its page, with a chevron when it opens another.
+    Rest { opens: bool, lit: bool },
+    /// On the page being arranged.
+    Kept,
+    /// Below it, to add.
+    Offered { lit: bool },
+    /// Under the pointer.
+    Lifted,
 }
 
 pub(crate) struct ControlCenter {
     payload: Payload,
     init: ViewInit,
     page: String,
-    editing: bool,
-    draft: Arrangement,
-    /// The arrangement as editing started, to tell what changed.
-    start: Arrangement,
+    /// The page of cards being arranged.
+    draft: Option<Draft>,
+    /// The arrangement just sent, shown until the daemon's state has a
+    /// version after this one.
+    sent: Option<(u64, Arrangement)>,
     cards: HashMap<String, Hosted>,
     page_view: Option<Hosted>,
     watched: HashSet<String>,
@@ -127,12 +174,33 @@ pub(crate) struct ControlCenter {
     take_focus: u8,
     scroll: ScrollHandle,
     body: Measure,
+    /// What's above and below the body while arranging.
+    above: Measure,
+    below: Measure,
+    /// What takes the keyboard for each card being arranged.
+    card_focuses: HashMap<String, FocusHandle>,
     hovered_card: Option<String>,
     hovered_tab: Option<String>,
-    hovered_minus: Option<String>,
     card_drag: Option<CardDrag>,
     tab_drag: Option<TabDrag>,
-    /// Where each tab's place in the navbar was at the last layout.
+    /// A drag just ended: the click of the same release isn't one.
+    released: bool,
+    /// Where the cards of the page are, from the last render.
+    placed: Vec<Placed>,
+    /// And the cards to add, while arranging.
+    tray: Vec<Placed>,
+    tray_scroll: ScrollHandle,
+    /// Renders left in which the page scrolls to its end, where a card was
+    /// just added.
+    to_end: u8,
+    /// Where the panel, the page's cards and those to add were drawn, and
+    /// all the room of the latter.
+    sheet: Rc<Cell<Bounds<Pixels>>>,
+    page_box: Rc<Cell<Bounds<Pixels>>>,
+    tray_box: Rc<Cell<Bounds<Pixels>>>,
+    tray_zone: Rc<Cell<Bounds<Pixels>>>,
+    /// Where the navbar and each of its tabs were drawn.
+    bar_box: Rc<Cell<Bounds<Pixels>>>,
     tab_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
 }
 
@@ -145,139 +213,79 @@ fn entries(cx: &App, kind: &str) -> Vec<Entry> {
 }
 
 impl ControlCenter {
+    /// The arrangement kept: the daemon's, or the one it was just sent.
+    fn layout(&self, cx: &App) -> Arrangement {
+        let daemon = cx.daemon();
+        match &self.sent {
+            Some((version, layout)) if *version == daemon.state_version(MODULE) => layout.clone(),
+            _ => daemon.state(MODULE).map(payload).unwrap_or_default(),
+        }
+    }
+
     fn model(&self, cx: &App) -> Model {
-        let daemon = cx.daemon();
         let offered = entries(cx, "card");
-        let pages = entries(cx, "page");
-        let layout: Arrangement = daemon.state(MODULE).map(payload).unwrap_or_default();
-        let saved_hidden = saved_hidden(&layout, &offered);
-        let (order, hidden_cards, page_order, hidden_pages) = if self.editing {
-            (
-                &self.draft.order,
-                &self.draft.hidden,
-                &self.draft.pages,
-                &self.draft.hidden_pages,
-            )
+        let layout = self.layout(cx);
+        let pages: Vec<Entry> = entries(cx, "page")
+            .into_iter()
+            .filter(|entry| available(cx.daemon().state(&entry.module)))
+            .collect();
+        let shown = if let Some(draft) = &self.draft {
+            Shown::Cards(draft.on.clone())
+        } else if self.page == ALL {
+            Shown::All
+        } else if let Some(board) = layout.board(&self.page) {
+            Shown::Cards(board.cards.clone())
+        } else if let Some(entry) = pages.iter().find(|entry| entry.key() == self.page) {
+            Shown::Module(entry.clone())
         } else {
-            (
-                &layout.order,
-                &saved_hidden,
-                &layout.pages,
-                &layout.hidden_pages,
-            )
+            Shown::Cards(layout.home(&offered))
         };
-        let arranged = ranked(&offered, order);
-        let (off_cards, cards): (Vec<Entry>, Vec<Entry>) = arranged
-            .iter()
-            .cloned()
-            .partition(|entry| hidden_cards.contains(&entry.key()));
-        let arranged_pages = ranked(&pages, page_order);
-        let reachable: Vec<Entry> = arranged_pages
-            .iter()
-            .filter(|entry| available(daemon.state(&entry.module)))
-            .cloned()
-            .collect();
-        let off_pages = reachable
-            .iter()
-            .filter(|entry| hidden_pages.contains(&entry.key()))
-            .cloned()
-            .collect();
-        let current = pages.iter().find(|entry| entry.key() == self.page).cloned();
-        let mut tabs = vec![home_tab()];
-        tabs.extend(
-            reachable
-                .iter()
-                .filter(|entry| {
-                    !hidden_pages.contains(&entry.key())
-                        || (!self.editing && entry.key() == self.page)
-                })
-                .cloned(),
-        );
         Model {
-            cards,
-            off_cards,
-            reachable,
-            off_pages,
-            arranged,
-            arranged_pages,
-            saved_hidden,
+            offered,
+            pages,
             layout,
-            current,
-            tabs,
+            shown,
         }
     }
 
-    fn set_page(&mut self, page: String) {
+    /// Shows a page, from its top.
+    fn go(&mut self, page: &str) {
         if page != self.page {
-            // A new page starts at its top.
             self.scroll.set_offset(point(px(0.), px(0.)));
+            // What had the keyboard may go with the page it was on.
+            self.take_focus = 3;
         }
-        self.page = page;
+        page.clone_into(&mut self.page);
+        self.hovered_card = None;
     }
 
-    fn start_editing(&mut self, cx: &App) {
-        self.editing = false;
-        let model = self.model(cx);
-        self.draft = Arrangement {
-            order: model.arranged.iter().map(Entry::key).collect(),
-            hidden: model.saved_hidden.clone(),
-            pages: model.arranged_pages.iter().map(Entry::key).collect(),
-            hidden_pages: model.layout.hidden_pages.clone(),
-        };
-        self.start = self.draft.clone();
-        self.set_page("home".to_owned());
-        self.editing = true;
-    }
-
-    /// Keeps the cards and the pages, each only when it changed, so moving a
-    /// card leaves the navbar's order unwritten and free to take new pages
-    /// where they're offered.
-    fn finish_editing(&mut self, cx: &App) {
+    /// Sends the daemon a change, and shows it already.
+    fn send(&mut self, action: &str, args: &[String], layout: Arrangement, cx: &App) {
         let daemon = cx.daemon();
-        if (&self.draft.order, &self.draft.hidden) != (&self.start.order, &self.start.hidden) {
-            daemon.command(
-                MODULE,
-                "arrange",
-                [self.draft.order.join(","), self.draft.hidden.join(",")],
-            );
-        }
-        if (&self.draft.pages, &self.draft.hidden_pages)
-            != (&self.start.pages, &self.start.hidden_pages)
-        {
-            daemon.command(
-                MODULE,
-                "arrange-pages",
-                [
-                    self.draft.pages.join(","),
-                    self.draft.hidden_pages.join(","),
-                ],
-            );
-        }
-        self.editing = false;
-    }
-
-    fn hide_card(&mut self, key: String) {
-        self.draft.hidden.push(key);
-    }
-
-    fn show_card(&mut self, key: &str) {
-        (self.draft.hidden, self.draft.order) = shown(&self.draft.hidden, &self.draft.order, key);
-    }
-
-    fn hide_page(&mut self, key: String) {
-        self.draft.hidden_pages.push(key);
-    }
-
-    fn show_page(&mut self, key: &str) {
-        (self.draft.hidden_pages, self.draft.pages) =
-            shown(&self.draft.hidden_pages, &self.draft.pages, key);
+        self.sent = Some((daemon.state_version(MODULE), layout));
+        daemon.command(MODULE, action, args.iter().cloned());
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
         // Escape leaves editing; otherwise the island closes the panel.
-        if event.keystroke.key == "escape" && self.editing {
+        if stroke.key == "escape" && self.draft.is_some() {
             cx.stop_propagation();
-            self.editing = false;
+            self.cancel();
+            cx.notify();
+        }
+        // Ctrl+Tab goes along the navbar, and Ctrl+Shift+Tab back.
+        if stroke.key == "tab" && stroke.modifiers.control && self.draft.is_none() {
+            cx.stop_propagation();
+            let tabs = self.tabs(&self.model(cx));
+            let at = tabs.iter().position(|tab| tab.key() == self.page);
+            let by = if stroke.modifiers.shift {
+                tabs.len() - 1
+            } else {
+                1
+            };
+            let next = tabs[(at.unwrap_or(0) + by) % tabs.len()].key();
+            self.go(&next);
             cx.notify();
         }
     }
@@ -295,146 +303,183 @@ impl ControlCenter {
     /// Builds the views of new cards and of the page, hands the others their
     /// module's state when it changed, and drops what went.
     fn sync(&mut self, model: &Model, window: &mut Window, cx: &mut Context<Self>) {
-        let modules: Vec<String> = model
-            .arranged
-            .iter()
-            .chain(&model.arranged_pages)
-            .map(|entry| entry.module.clone())
-            .collect();
-        for module in modules {
-            if self.watched.insert(module.clone()) {
-                Daemon::watch_state(&module, cx);
+        for entry in model.offered.iter().chain(&entries(cx, "page")) {
+            if self.watched.insert(entry.module.clone()) {
+                Daemon::watch_state(&entry.module, cx);
             }
         }
         let state = |module: &str, cx: &App| cx.daemon().state(module).cloned().unwrap_or_default();
 
-        let home = model.current.is_none();
+        // While arranging a page every card shows, there or below.
+        let wanted = match &model.shown {
+            Shown::Cards(_) if self.draft.is_some() => model.offered.clone(),
+            Shown::Cards(on) => named(&model.offered, on),
+            _ => Vec::new(),
+        };
         self.cards
-            .retain(|key, _| home && model.cards.iter().any(|entry| entry.key() == *key));
-        if home {
-            for entry in &model.cards {
-                let given = state(&entry.module, cx);
-                match self.cards.get_mut(&entry.key()) {
-                    Some(hosted) => {
-                        if hosted.given != given {
-                            hosted.view.set_payload(&given, window, cx);
-                            hosted.given = given;
-                        }
+            .retain(|key, _| wanted.iter().any(|entry| entry.key() == *key));
+        for entry in &wanted {
+            let given = state(&entry.module, cx);
+            match self.cards.get_mut(&entry.key()) {
+                Some(hosted) => {
+                    if hosted.given != given {
+                        hosted.view.set_payload(&given, window, cx);
+                        hosted.given = given;
                     }
-                    None => {
-                        let init = self.hosted_init(entry, Slot::Card);
-                        let view = host(&entry.module, &entry.view, &given, init, window, cx);
-                        self.cards.insert(
-                            entry.key(),
-                            Hosted {
-                                key: entry.key(),
-                                view,
-                                given,
-                                measure: Measure::default(),
-                            },
-                        );
-                    }
+                }
+                None => {
+                    let init = self.hosted_init(entry, Slot::Card);
+                    let view = host(&entry.module, &entry.view, &given, init, window, cx);
+                    self.cards.insert(
+                        entry.key(),
+                        Hosted {
+                            key: entry.key(),
+                            view,
+                            given,
+                            measure: Measure::default(),
+                        },
+                    );
                 }
             }
         }
 
         // A page is built fresh each time it's picked.
-        match &model.current {
-            None => self.page_view = None,
-            Some(entry) => {
-                let given = state(&entry.module, cx);
-                match &mut self.page_view {
-                    Some(hosted) if hosted.key == entry.key() => {
-                        if hosted.given != given {
-                            hosted.view.set_payload(&given, window, cx);
-                            hosted.given = given;
-                        }
-                    }
-                    _ => {
-                        let init = self.hosted_init(entry, Slot::Page);
-                        let view = host(&entry.module, &entry.view, &given, init, window, cx);
-                        self.page_view = Some(Hosted {
-                            key: entry.key(),
-                            view,
-                            given,
-                            measure: Measure::default(),
-                        });
-                    }
+        let Shown::Module(entry) = &model.shown else {
+            self.page_view = None;
+            return;
+        };
+        let given = state(&entry.module, cx);
+        match &mut self.page_view {
+            Some(hosted) if hosted.key == entry.key() => {
+                if hosted.given != given {
+                    hosted.view.set_payload(&given, window, cx);
+                    hosted.given = given;
                 }
             }
+            _ => {
+                let init = self.hosted_init(entry, Slot::Page);
+                let view = host(&entry.module, &entry.view, &given, init, window, cx);
+                self.page_view = Some(Hosted {
+                    key: entry.key(),
+                    view,
+                    given,
+                    measure: Measure::default(),
+                });
+            }
         }
+    }
+
+    /// The columns and rows a card takes. One that has nothing to show while
+    /// its page is arranged takes a single row.
+    fn cells(&self, entry: &Entry, grid: Grid, t: &Theme, cx: &App) -> (usize, usize) {
+        let hosted = self.cards.get(&entry.key());
+        let rows = if hosted.is_some_and(|hosted| hosted.view.hidden(cx)) {
+            1
+        } else if let Some(rows) = entry.declared_rows() {
+            rows
+        } else {
+            let view = hosted.and_then(|hosted| hosted.measure.height());
+            let inset = f32::from(t.space_medium);
+            if inset * 2. + heading(t) + view.unwrap_or(0.) > grid.tile {
+                2
+            } else {
+                1
+            }
+        };
+        (entry.span(COLUMNS), rows)
+    }
+
+    /// Places cards on the grid, each in the first place where its columns
+    /// and rows are free, and says how tall they are in all.
+    fn lay(&self, cards: Vec<Entry>, grid: Grid, t: &Theme, cx: &App) -> (Vec<Placed>, Pixels) {
+        let sizes: Vec<(usize, usize)> = cards
+            .iter()
+            .map(|entry| self.cells(entry, grid, t, cx))
+            .collect();
+        let (cells, _) = place(&sizes, COLUMNS);
+        let placed: Vec<Placed> = cards
+            .into_iter()
+            .zip(sizes)
+            .zip(cells)
+            .map(|((entry, size), cell)| Placed {
+                entry,
+                bounds: grid.bounds(cell, size),
+            })
+            .collect();
+        let bottom = placed
+            .iter()
+            .map(|card| card.bounds.bottom())
+            .fold(px(0.), Pixels::max);
+        (placed, bottom)
     }
 
     // Dragging.
 
-    fn dragged(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if let Some(drag) = &mut self.card_drag {
-            drag.by = position - drag.from;
-            let moved = f32::from(drag.by.x).abs().max(f32::from(drag.by.y).abs());
-            drag.active |= moved >= DRAG_START;
+    fn pointer_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.card_drag.is_some() {
+            self.card_moved(position);
             cx.notify();
         }
-        if let Some(drag) = &mut self.tab_drag
-            && drag.movable
-        {
-            drag.shift = f32::from(position.x) - drag.from;
+        if let Some(drag) = &mut self.tab_drag {
+            drag.pointer = f32::from(position.x);
+            drag.active |= (drag.pointer - drag.from).abs() >= DRAG_START;
+            if drag.active {
+                let bounds = self.tab_bounds.borrow();
+                let width = bounds
+                    .get(&drag.key)
+                    .map_or(TAB, |own| own.size.width.into());
+                let center = drag.pointer - drag.grab + width / 2.;
+                let over = drag.pages.iter().find(|key| {
+                    bounds.get(*key).is_some_and(|tab| {
+                        (f32::from(tab.left())..f32::from(tab.right())).contains(&center)
+                    })
+                });
+                let over = over.filter(|key| **key != drag.key).cloned();
+                if let Some(target) = over.clone()
+                    && over != drag.over
+                {
+                    drag.pages = dropped(&drag.pages, &drag.key, &Target::At(target));
+                }
+                drag.over = over;
+            }
             cx.notify();
         }
     }
 
-    /// A card let go over another goes there; a tab let go over another
-    /// movable one goes there.
-    fn released(&mut self, cards: &[PlacedCard], cx: &mut Context<Self>) {
-        if let Some(drag) = self.card_drag.take()
+    fn pointer_released(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut dragged = false;
+        if let Some(drag) = self.tab_drag.take()
             && drag.active
-            && let Some(card) = cards.iter().find(|card| card.key == drag.key)
         {
-            let center = card.bounds.center() + drag.by;
-            let target = cards
-                .iter()
-                .find(|other| other.key != drag.key && other.bounds.contains(&center));
-            if let Some(target) = target {
-                self.draft.order = moved(&self.draft.order, &drag.key, &target.key);
+            dragged = true;
+            let mut layout = self.layout(cx);
+            if layout.pages != drag.pages {
+                layout.pages = drag.pages;
+                self.send(
+                    "arrange-pages",
+                    &[layout.pages.join(",")],
+                    layout.clone(),
+                    cx,
+                );
             }
         }
-        if let Some(drag) = self.tab_drag.take()
-            && drag.movable
-        {
-            let bounds = self.tab_bounds.borrow();
-            if let Some(own) = bounds.get(&drag.key) {
-                let center = f32::from(own.origin.x) + drag.shift + f32::from(own.size.width) / 2.;
-                let target = self.movable_tabs().into_iter().find(|key| {
-                    *key != drag.key
-                        && bounds.get(key).is_some_and(|other| {
-                            let left = f32::from(other.origin.x);
-                            center >= left && center < left + f32::from(other.size.width)
-                        })
-                });
-                if let Some(target) = target {
-                    self.draft.pages = moved(&self.draft.pages, &drag.key, &target);
-                }
-            }
+        dragged |= self.card_released(cx);
+        if dragged {
+            self.released = true;
+            cx.defer_in(window, |this, _, _| this.released = false);
         }
         cx.notify();
-    }
-
-    /// While editing, every tab but home's moves.
-    fn movable_tabs(&self) -> Vec<String> {
-        if !self.editing {
-            return Vec::new();
-        }
-        self.tab_bounds
-            .borrow()
-            .keys()
-            .filter(|key| *key != "home")
-            .cloned()
-            .collect()
     }
 }
 
 /// An element id for `key` among its kind.
 fn keyed(kind: &str, key: &str) -> gpui::ElementId {
     gpui::ElementId::Name(format!("{kind}:{key}").into())
+}
+
+/// A card's heading, from its top to its view.
+fn heading(t: &Theme) -> f32 {
+    f32::from(t.text_caption) + f32::from(t.space_small) * 2.
 }
 
 /// Builds `(module, view)` through the shell's registry.
@@ -449,29 +494,21 @@ fn host(
     mochi_ui_kit::registry::build_view(module, view, payload, init, window, cx)
 }
 
-/// A card's place on the grid, in the cards' box.
-#[derive(Clone)]
-struct PlacedCard {
-    key: String,
-    bounds: Bounds<Pixels>,
-}
-
 /// Listens to the pointer anywhere while something is dragged.
-fn drag_listener(this: Entity<ControlCenter>, cards: Vec<PlacedCard>) -> impl IntoElement {
+fn drag_listener(this: Entity<ControlCenter>) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |_, _, window, _| {
             let moving = this.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                 if phase == DispatchPhase::Bubble {
-                    moving.update(cx, |this, cx| this.dragged(event.position, cx));
+                    moving.update(cx, |this, cx| this.pointer_moved(event.position, cx));
                 }
             });
             let releasing = this.clone();
-            let cards = cards.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                    releasing.update(cx, |this, cx| this.released(&cards, cx));
+                    releasing.update(cx, |this, cx| this.pointer_released(window, cx));
                 }
             });
         },
@@ -480,34 +517,26 @@ fn drag_listener(this: Entity<ControlCenter>, cards: Vec<PlacedCard>) -> impl In
     .size_0()
 }
 
-/// Records where a tab's place is, for dropping another on it.
-fn tab_place(
-    key: String,
-    bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
-) -> impl IntoElement {
-    canvas(
-        move |place, _, _| {
-            bounds.borrow_mut().insert(key, place);
-        },
-        |_, _, _, _| (),
-    )
-    .absolute()
-    .inset_0()
+/// Records where the element it's in is, in the window.
+fn located(place: &Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement + use<> {
+    let place = place.clone();
+    canvas(move |bounds, _, _| place.set(bounds), |_, (), _, _| ())
+        .absolute()
+        .inset_0()
 }
 
 impl MochiView for ControlCenter {
-    fn new(value: &Value, init: ViewInit, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(value: &Value, init: ViewInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Daemon::watch_session(cx);
         Daemon::watch_state(MODULE, cx);
         let payload: Payload = payload(value);
         let take_focus = if init.slot == Slot::Island { 3 } else { 0 };
         let mut view = Self {
-            page: payload.page.clone().unwrap_or_else(|| "home".to_owned()),
-            editing: false,
+            page: payload.page.clone().unwrap_or_else(|| HOME.to_owned()),
             payload,
             init,
-            draft: Arrangement::default(),
-            start: Arrangement::default(),
+            draft: None,
+            sent: None,
             cards: HashMap::new(),
             page_view: None,
             watched: HashSet::new(),
@@ -515,33 +544,41 @@ impl MochiView for ControlCenter {
             take_focus,
             scroll: ScrollHandle::new(),
             body: Measure::default(),
+            above: Measure::default(),
+            below: Measure::default(),
+            card_focuses: HashMap::new(),
             hovered_card: None,
             hovered_tab: None,
-            hovered_minus: None,
             card_drag: None,
             tab_drag: None,
+            released: false,
+            placed: Vec::new(),
+            tray: Vec::new(),
+            tray_scroll: ScrollHandle::new(),
+            to_end: 0,
+            sheet: Rc::default(),
+            page_box: Rc::default(),
+            tray_box: Rc::default(),
+            tray_zone: Rc::default(),
+            bar_box: Rc::default(),
             tab_bounds: Rc::default(),
         };
         if view.payload.editing {
-            view.start_editing(cx);
+            view.edit(window, cx);
         }
         view
     }
 
     // `mochi ipc control-center open <page>` while it's open switches pages,
-    // and `edit` starts arranging the home.
-    fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
+    // and `edit` starts arranging one.
+    fn set_payload(&mut self, value: &Value, window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
-        self.set_page(
-            self.payload
-                .page
-                .clone()
-                .unwrap_or_else(|| "home".to_owned()),
-        );
+        self.draft = None;
+        self.card_drag = None;
+        let page = self.payload.page.clone();
+        self.go(page.as_deref().unwrap_or(HOME));
         if self.payload.editing {
-            self.start_editing(cx);
-        } else {
-            self.editing = false;
+            self.edit(window, cx);
         }
         cx.notify();
     }
@@ -557,154 +594,93 @@ impl Render for ControlCenter {
         }
         let model = self.model(cx);
         self.sync(&model, window, cx);
+        self.scroll_with_drag(window);
         let this = cx.entity();
         let me = cx.entity_id();
-        let t = cx.theme().clone();
+        // The small grey text reads on the cards whatever the theme.
+        let t = cx.theme().legible();
 
-        let width = self.payload.width.unwrap_or(860.); // design: ControlCenter.qml's default width
+        let width = self.payload.width.unwrap_or(860.); // design: the panel's default width
         let margin = f32::from(t.space_large);
         let gap = f32::from(t.space_medium);
         let inner = width - margin * 2.;
-        let column = (inner - gap * (COLUMNS as f32 - 1.)) / COLUMNS as f32;
-        let inset = f32::from(t.space_medium);
-        let heading = f32::from(t.text_caption) + f32::from(t.space_small) * 2.;
-        let tile = f32::from(t.tile_height);
+        let grid = Grid {
+            column: (inner - gap * (COLUMNS as f32 - 1.)) / COLUMNS as f32,
+            tile: t.tile_height.into(),
+            gap,
+        };
         let screen = window
             .display(cx)
             .map_or(1080., |display| f32::from(display.bounds().size.height));
-        // design: ControlCenter.qml keeps the body 240 pixels tall at least,
-        // 480 by default, and 220 pixels short of the screen
+        let editing = self.draft.is_some();
+        // While arranging, the page's name is above the body and the cards
+        // to add are below.
+        let around = if editing {
+            let of = |measure: &Measure| measure.height().unwrap_or(0.);
+            of(&self.above) + of(&self.below)
+        } else {
+            0.
+        };
+        // What the body shares the island's tallest size with.
+        let rest = margin + f32::from(t.margin + t.space_medium) + 1. + NAVBAR + around;
+        // design: the body is 240 pixels tall at least, or enough for a row
+        // and the next one's start, 480 by default, and 220 pixels short of
+        // the screen
+        let least = if editing { grid.tile * 1.5 } else { 240. };
         let tallest = self
             .payload
             .height
             .unwrap_or(480.)
-            .min(screen - 220.)
-            .max(240.);
-
-        // The cards, each in the first place on the grid where its columns
-        // and rows are free.
-        let visible: Vec<&Entry> = model
-            .cards
-            .iter()
-            .filter(|entry| {
-                self.cards
-                    .get(&entry.key())
-                    .is_none_or(|hosted| !hosted.view.hidden(cx))
-            })
-            .collect();
-        let sizes: Vec<(usize, usize)> = visible
-            .iter()
-            .map(|entry| {
-                let rows = entry.declared_rows().unwrap_or_else(|| {
-                    let view = self
-                        .cards
-                        .get(&entry.key())
-                        .and_then(|hosted| hosted.measure.height())
-                        .unwrap_or(0.);
-                    if inset * 2. + heading + view > tile {
-                        2
-                    } else {
-                        1
-                    }
-                });
-                (entry.span(COLUMNS), rows)
-            })
-            .collect();
-        let (cells, _) = place(&sizes, COLUMNS);
-        let placed: Vec<PlacedCard> = visible
-            .iter()
-            .zip(&sizes)
-            .zip(&cells)
-            .map(|((entry, (span, rows)), (row, col))| {
-                let w = column * *span as f32 + gap * (*span as f32 - 1.);
-                let h = tile * *rows as f32 + gap * (*rows as f32 - 1.);
-                PlacedCard {
-                    key: entry.key(),
-                    bounds: Bounds::new(
-                        point(
-                            px(*col as f32 * (column + gap)),
-                            px(*row as f32 * (tile + gap)),
-                        ),
-                        gpui::size(px(w), px(h)),
-                    ),
-                }
-            })
-            .collect();
-        let bottom = placed
-            .iter()
-            .map(|card| f32::from(card.bounds.bottom()))
-            .fold(0., f32::max);
-
-        let dragging = self.card_drag.as_ref().map(|drag| drag.key.clone());
-        let mut card_elements: Vec<(bool, AnyElement)> = Vec::new();
-        for (entry, card) in visible.iter().zip(&placed) {
-            let Some(hosted) = self.cards.get(&entry.key()) else {
-                continue;
-            };
-            let lifted = self
-                .card_drag
-                .as_ref()
-                .filter(|drag| drag.key == card.key && drag.active);
-            let by = lifted.map_or(point(px(0.), px(0.)), |drag| drag.by);
-            let opens = model
-                .reachable
-                .iter()
-                .find(|tab| {
-                    tab.module == entry.module
-                        && entry
-                            .options
-                            .page
-                            .as_ref()
-                            .is_none_or(|page| tab.id == *page)
-                })
-                .map(Entry::key);
-            let hovered = self.hovered_card.as_ref() == Some(&card.key);
-            let element = self.card(
-                entry,
-                hosted,
-                card,
-                by,
-                lifted.is_some(),
-                opens,
-                hovered,
-                me,
-                &t,
-                cx,
-            );
-            card_elements.push((dragging.as_ref() == Some(&card.key), element));
+            .min(screen - 220. - around)
+            .min(f32::from(t.surface_height) - rest)
+            .max(least);
+        if self.to_end > 0 {
+            self.to_end -= 1;
+            let end = -self.scroll.max_offset().y;
+            self.scroll.set_offset(point(px(0.), end));
+            window.request_animation_frame();
         }
-        // The card being dragged draws over the others.
-        card_elements.sort_by_key(|(dragged, _)| *dragged);
-        let cards = div()
-            .relative()
-            .flex_none()
-            .w_full()
-            .h(px(bottom))
-            .children(card_elements.into_iter().map(|(_, element)| element))
-            .into_any_element();
 
-        let body_content = match &self.page_view {
-            Some(page) => div()
+        let content = match &model.shown {
+            Shown::Module(_) => div()
                 .flex_none()
                 .w_full()
-                .child(page.view.clone())
+                .children(self.page_view.as_ref().map(|page| page.view.clone()))
                 .into_any_element(),
-            None => self.home(cards, &model, window, &t, cx).into_any_element(),
+            Shown::All => self.all(&model, grid, window, &t, cx),
+            Shown::Cards(on) if editing => self.editor(&model, on, grid, window, &t, cx),
+            Shown::Cards(on) => self.cards_page(&model, on, grid, window, &t, cx),
         };
+        let header = self.board_header(&model, window, &t, cx);
+        let headed = header.is_some();
+        // Measured without them, the body has their room.
+        let header = header.map_or_else(
+            || div().flex_none(),
+            |header| {
+                div()
+                    .flex_none()
+                    .px(px(margin))
+                    .pt(px(margin))
+                    .child(header)
+            },
+        );
+        let header = editing.then(|| measured(header, &self.above).notify(me));
+        let tray = match &model.shown {
+            Shown::Cards(on) if editing => {
+                let tray = self.tray(&model, on, grid, margin, window, &t, cx);
+                Some(measured(tray, &self.below).notify(me))
+            }
+            _ => None,
+        };
+        let floating = self.floating(&model, &t, cx);
         let body_height = self.body.height().unwrap_or(0.).min(tallest);
         let body = scroll_area("body")
             .track(&self.scroll)
             .flex_none()
             .mx(px(margin))
-            .mt(px(margin))
+            .mt(if headed { t.space_medium } else { px(margin) })
             .h(px(body_height))
-            .child(
-                measured(
-                    div().flex_none().w(px(inner)).child(body_content),
-                    &self.body,
-                )
-                .notify(me),
-            );
+            .child(measured(div().flex_none().w(px(inner)).child(content), &self.body).notify(me));
 
         let divider = div()
             .flex_none()
@@ -713,85 +689,256 @@ impl Render for ControlCenter {
             .h(px(1.))
             .bg(t.raised);
 
-        let navbar = self.navbar(&model, margin, window, &t, cx);
+        let bar = if editing {
+            self.edit_bar(&model, margin, window, &t, cx)
+        } else {
+            self.navbar(&model, width, margin, window, &t, cx)
+        };
 
-        let dragging = self.card_drag.is_some() || self.tab_drag.is_some();
+        let dragging =
+            self.card_drag.as_ref().is_some_and(|drag| !drag.landing()) || self.tab_drag.is_some();
         div()
             .id("control-center")
+            .relative()
             .w(px(width))
             .flex()
             .flex_col()
             .track_focus(&self.focus)
             .key_context("ControlCenter")
             .on_key_down(cx.listener(Self::key_down))
+            .child(located(&self.sheet))
+            .children(header)
             .child(body)
+            .children(tray)
             .child(divider)
-            .child(navbar)
-            .when(dragging, |el| el.child(drag_listener(this, placed)))
+            .child(bar)
+            .children(floating)
+            .when(dragging, |el| el.child(drag_listener(this)))
     }
 }
 
 impl ControlCenter {
-    #[allow(clippy::too_many_arguments)]
-    fn card(
-        &self,
-        entry: &Entry,
-        hosted: &Hosted,
-        card: &PlacedCard,
-        by: Point<Pixels>,
-        lifted: bool,
-        opens: Option<String>,
-        hovered: bool,
-        me: gpui::EntityId,
-        t: &mochi_ui_kit::Theme,
+    /// A page of cards: the home, or one of the user's own.
+    fn cards_page(
+        &mut self,
+        model: &Model,
+        on: &[String],
+        grid: Grid,
+        window: &mut Window,
+        t: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = card.key.clone();
-        let editing = self.editing;
+        let shown: Vec<Entry> = named(&model.offered, on)
+            .into_iter()
+            .filter(|entry| {
+                self.cards
+                    .get(&entry.key())
+                    .is_none_or(|hosted| !hosted.view.hidden(cx))
+            })
+            .collect();
+        if shown.is_empty() {
+            return self.no_cards(on, window, t, cx);
+        }
+        let (placed, bottom) = self.lay(shown, grid, t, cx);
+        let cards: Vec<AnyElement> = placed
+            .iter()
+            .map(|card| self.card(card, model, window, t, cx))
+            .collect();
+        div()
+            .relative()
+            .flex_none()
+            .w_full()
+            .h(bottom)
+            .children(cards)
+            .into_any_element()
+    }
+
+    /// Why a page of cards is empty, and what fills it.
+    fn no_cards(
+        &self,
+        on: &[String],
+        window: &mut Window,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let why = if on.is_empty() {
+            "Every card was taken off this page."
+        } else {
+            "The cards of this page have nothing to show, or their modules are off."
+        };
+        div()
+            .flex_none()
+            .w_full()
+            .h(t.tile_height * 2.)
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(t.space_medium)
+            .child(t.text(why).text_color(t.muted))
+            .child(
+                action_button("add-cards", window, cx)
+                    .icon("add")
+                    .text("Add cards")
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.edit(window, cx);
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The page a card opens: the one it names of its module, or the
+    /// module's first.
+    fn opens(entry: &Entry, model: &Model) -> Option<String> {
+        model
+            .pages
+            .iter()
+            .find(|page| {
+                page.module == entry.module
+                    && entry.options.page.as_ref().is_none_or(|id| page.id == *id)
+            })
+            .map(Entry::key)
+    }
+
+    fn card(
+        &self,
+        card: &Placed,
+        model: &Model,
+        window: &mut Window,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = card.entry.key();
+        let opens = Self::opens(&card.entry, model);
+        let face = Face::Rest {
+            opens: opens.is_some(),
+            lit: self.hovered_card.as_ref() == Some(&key),
+        };
+        let frame = self.face(&card.entry, card.bounds.size, face, t, cx);
+        let id = keyed("card", &key);
+        let el = div()
+            .id(id.clone())
+            .absolute()
+            .left(card.bounds.origin.x)
+            .top(card.bounds.origin.y)
+            .w(card.bounds.size.width)
+            .h(card.bounds.size.height)
+            .on_hover(self.hover_card(key, cx))
+            .child(frame);
+        let Some(page) = opens else {
+            return el.into_any_element();
+        };
+        // A click on the card that misses its controls opens its page. The
+        // press is the card's: the island behind it gets no click.
+        let this = cx.entity();
+        keys::pressable_in(
+            el.occlude(),
+            id,
+            t.radius_surface,
+            &self.scroll,
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                this.update(cx, |this, cx| {
+                    this.go(&page);
+                    cx.notify();
+                });
+            },
+        )
+        .into_any_element()
+    }
+
+    fn hover_card(
+        &self,
+        key: String,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, hovered: &bool, _, cx| {
+            let next = hovered.then(|| key.clone());
+            // Another card may have taken the pointer already.
+            if *hovered || this.hovered_card.as_ref() == Some(&key) {
+                this.hovered_card = next;
+                cx.notify();
+            }
+        })
+    }
+
+    /// A card's frame, filling its place: the heading, and its view below.
+    fn face(
+        &self,
+        entry: &Entry,
+        size: Size<Pixels>,
+        face: Face,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let inset = f32::from(t.space_medium);
-        let heading = f32::from(t.text_caption) + f32::from(t.space_small) * 2.;
         let heading_row = f32::from(t.text_caption) + f32::from(t.space_tiny);
-        let w = f32::from(card.bounds.size.width);
-        let h = f32::from(card.bounds.size.height);
-        let declared = entry.declared_rows().is_some();
+        let body = f32::from(t.text_body);
+        let width = size.width - px(inset * 2.);
+        let height = size.height - px(inset * 2. + heading(t));
 
         // The view: filling what the declared rows leave, or as tall as it
         // needs, measured for the rows.
-        let view_width = w - inset * 2.;
-        let view = if declared {
-            div()
+        let hosted = self.cards.get(&entry.key());
+        let editing = !matches!(face, Face::Rest { .. });
+        let view = match hosted {
+            Some(hosted) if editing && hosted.view.hidden(cx) => t
+                .text("Nothing to show right now")
+                .text_size(t.text_caption)
+                .text_color(t.muted)
+                .into_any_element(),
+            Some(hosted) if entry.declared_rows().is_some() => div()
                 .flex_none()
-                .w(px(view_width))
-                .h(px(h - inset * 2. - heading))
+                .w(width)
+                .h(height)
                 .flex()
                 .flex_col()
                 .child(hosted.view.clone())
-                .into_any_element()
-        } else {
-            measured(
+                .into_any_element(),
+            Some(hosted) => measured(
                 div()
                     .flex_none()
-                    .w(px(view_width))
+                    .w(width)
                     .flex()
                     .flex_col()
                     .child(hosted.view.clone()),
                 &hosted.measure,
             )
-            .notify(me)
-            .into_any_element()
+            .notify(cx.entity_id())
+            .into_any_element(),
+            None => gpui::Empty.into_any_element(),
         };
 
-        let chevron_color = if hovered { t.foreground } else { t.muted };
-        let body = f32::from(t.text_body);
-        let content = div()
+        // What the corner says: it opens a page, or a click adds it.
+        let corner = |icon: &'static str, color: Hsla| {
+            div()
+                .absolute()
+                .right(px(inset))
+                .top(px(inset + (heading_row - body) / 2.))
+                .child(symbol(icon).size(body).color(color))
+        };
+        let corner = match face {
+            Face::Rest { opens: true, lit } => {
+                Some(corner("chevron", if lit { t.foreground } else { t.muted }))
+            }
+            _ => None,
+        };
+
+        div()
             .absolute()
             .inset_0()
+            .overflow_hidden()
+            .rounded(t.radius_surface)
+            .when(!matches!(face, Face::Offered { .. }), |el| el.bg(t.surface))
             .child(
                 div()
                     .absolute()
                     .left(px(inset))
                     .top(px(inset))
-                    .w(px(w - inset * 2.))
+                    .w(width)
                     .h(px(heading_row))
                     .flex()
                     .items_center()
@@ -806,199 +953,51 @@ impl ControlCenter {
                             .font_weight(t.weight_label),
                     ),
             )
-            .when(opens.is_some() && !editing, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .right(px(inset))
-                        .top(px(inset + (heading_row - body) / 2.))
-                        .child(symbol("chevron").size(body).color(chevron_color)),
-                )
-            })
+            .children(corner)
             .child(
                 div()
                     .absolute()
                     .left(px(inset))
-                    .top(px(inset + heading))
+                    .top(px(inset + heading(t)))
                     .child(view),
-            );
-
-        // While editing, the card's controls rest: a drag moves the card,
-        // and dropping it on another puts it there.
-        let mover = editing.then(|| {
-            let key = key.clone();
-            div()
-                .id("mover")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .when_else(lifted, |el| el.cursor_grabbing(), |el| el.cursor_grab())
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.card_drag = Some(CardDrag {
-                            key: key.clone(),
-                            from: event.position,
-                            by: point(px(0.), px(0.)),
-                            active: false,
-                        });
-                        cx.notify();
-                    }),
-                )
-        });
-        let remove = editing.then(|| {
-            let key = key.clone();
-            div()
-                .absolute()
-                .top(t.space_tiny)
-                .right(t.space_tiny)
-                .child(
-                    icon_button(keyed("remove", &hosted.key), "remove")
-                        .size(14.) // design: ControlCenter.qml's minus is 14 pixels
-                        .tone(Tone::Neutral)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.hide_card(key.clone());
-                            cx.notify();
-                        })),
-                )
-        });
-
-        let frame = div()
-            .absolute()
-            .inset_0()
-            .overflow_hidden()
-            .rounded(t.radius_surface)
-            .bg(t.surface)
-            .child(content)
-            // Over the content, as a QML border is: it moves nothing.
-            .when(editing, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(t.radius_surface)
-                        .border_1()
-                        .border_color(t.accent),
-                )
-            })
-            .children(mover)
-            .children(remove);
-
-        let lift = if lifted { 1. } else { 0. };
-        let origin = card.bounds.origin + by;
-        let hover_key = key.clone();
-        div()
-            .id(keyed("card", &key))
-            .absolute()
-            .left(origin.x)
-            .top(origin.y)
-            .w(px(w))
-            .h(px(h))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                let next = hovered.then(|| hover_key.clone());
-                if this.hovered_card != next {
-                    this.hovered_card = next;
-                    cx.notify();
-                }
-            }))
-            .when_some(opens.filter(|_| !editing), |el, opens| {
-                // A click on the card that misses its controls opens its page.
-                // The press is the card's: the island behind it gets no click.
-                el.occlude().cursor_pointer().on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        // The click is the card's, not the island's.
-                        cx.stop_propagation();
-                        this.set_page(opens.clone());
-                        cx.notify();
-                    },
-                ))
-            })
-            .child(
-                // Grown while dragged, around the same middle.
-                div().absolute().inset_0().child(frame).transition(
-                    "lift",
-                    lift,
-                    t.fast,
-                    ease::linear,
-                    move |el, l| {
-                        let dx = px(w * CARD_LIFT / 2. * l);
-                        let dy = px(h * CARD_LIFT / 2. * l);
-                        el.left(-dx).right(-dx).top(-dy).bottom(-dy)
-                    },
-                ),
             )
-            .into_any_element()
+            // Over the content, so the line moves nothing: a card to add is
+            // outlined, one on the page is filled.
+            .when_some(
+                match face {
+                    Face::Offered { lit: true } | Face::Lifted => Some(t.accent),
+                    Face::Offered { lit: false } => Some(t.highlight),
+                    Face::Rest { .. } | Face::Kept => None,
+                },
+                |el, line| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(t.radius_surface)
+                            .border_1()
+                            .border_color(line),
+                    )
+                },
+            )
     }
 
-    /// The home: the cards, and while editing what's off and a hint.
-    fn home(
-        &self,
-        cards: AnyElement,
-        model: &Model,
-        window: &mut Window,
-        t: &mochi_ui_kit::Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let editing = self.editing;
-        let more = |label: &'static str,
-                    entries: &[Entry],
-                    pages: bool,
-                    window: &mut Window,
-                    cx: &mut Context<Self>| {
-            div()
-                .flex_none()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(t.space_small)
-                .child(section_label(label, cx))
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_wrap()
-                        .gap(t.space_small)
-                        .children(entries.iter().map(|entry| {
-                            let key = entry.key();
-                            let id = (if pages { "page" } else { "card" }, key.clone());
-                            action_button(keyed(id.0, &id.1), window, cx)
-                                .icon("add")
-                                .text(entry.title.clone())
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    if pages {
-                                        this.show_page(&key);
-                                    } else {
-                                        this.show_card(&key);
-                                    }
-                                    cx.notify();
-                                }))
-                        })),
-                )
+    /// The navbar's tabs: the home, the pages put there, the one shown when
+    /// it isn't among them, and All pages.
+    fn tabs(&self, model: &Model) -> Vec<Entry> {
+        let mut all: Vec<Entry> = model.layout.boards.iter().map(Entry::from_board).collect();
+        all.extend(model.pages.iter().cloned());
+        let pages = match &self.tab_drag {
+            Some(drag) => &drag.pages,
+            None => &model.layout.pages,
         };
-        let off_cards = (editing && !model.off_cards.is_empty())
-            .then(|| more("More cards", &model.off_cards, false, window, cx));
-        let off_pages = (editing && !model.off_pages.is_empty())
-            .then(|| more("More pages", &model.off_pages, true, window, cx));
-        div()
-            .flex_none()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(t.space_medium)
-            .child(cards)
-            .children(off_cards)
-            .children(off_pages)
-            .when(editing, |el| {
-                el.child(
-                    t.text(
-                        "Drag a card onto another, or a page along the navbar, to move it. A minus takes one off.",
-                    )
-                    .whitespace_normal()
-                    .text_size(t.text_caption)
-                    .text_color(t.muted),
-                )
-            })
+        let mut tabs = vec![Entry::own(HOME, "Home", "home")];
+        tabs.extend(named(&all, pages));
+        if !pages.contains(&self.page) {
+            tabs.extend(all.into_iter().find(|entry| entry.key() == self.page));
+        }
+        tabs.push(Entry::own(ALL, "All pages", "apps"));
+        tabs
     }
 
     /// Like the workspace dots: icons in circles, the current one stretched
@@ -1006,16 +1005,22 @@ impl ControlCenter {
     fn navbar(
         &self,
         model: &Model,
+        width: f32,
         margin: f32,
         window: &mut Window,
-        t: &mochi_ui_kit::Theme,
+        t: &Theme,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let editing = self.editing;
-        let home = model.current.is_none();
+    ) -> AnyElement {
+        let cards = matches!(model.shown, Shown::Cards(_));
         let settings = cx.daemon().has_module("settings");
-        let current_module = model.current.as_ref().map(|entry| entry.module.clone());
-
+        let module = match &model.shown {
+            Shown::Module(entry) => Some(entry.module.clone()),
+            _ => None,
+        };
+        let tab_gap = f32::from(t.space_small);
+        // The pencil and the settings, as wide as they are together.
+        let icon = TAB_ICON + 14.; // design: an icon button is 14 pixels wider than its icon
+        let actions_width = icon * 2. + f32::from(t.space_tiny);
         let actions = div()
             .absolute()
             .right(px(margin))
@@ -1024,255 +1029,285 @@ impl ControlCenter {
             .flex()
             .items_center()
             .gap(t.space_tiny)
-            .when(home && !editing, |el| {
-                el.child(icon_button("edit", "edit").on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        this.start_editing(cx);
-                        cx.notify();
-                    },
-                )))
-            })
-            .when(editing, |el| {
-                el.child(
-                    button("done")
-                        .text("Done")
-                        .tone(Tone::Accent)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.finish_editing(cx);
+            .when(cards, |el| {
+                el.child(div().id("edit").tooltip(keys::tip("Edit this page")).child(
+                    ghost("edit-button", "edit", window, cx).on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.edit(window, cx);
                             cx.notify();
-                        })),
-                )
+                        },
+                    )),
+                ))
             })
-            .when(settings && !editing, |el| {
-                el.child(
-                    icon_button("settings", "settings").on_click(move |_, _, cx| {
-                        cx.daemon()
-                            .command("settings", "open", current_module.clone());
+            .when(settings, |el| {
+                el.child(div().id("settings").tooltip(keys::tip("Settings")).child(
+                    ghost("settings-button", "settings", window, cx).on_click(move |_, _, cx| {
+                        cx.daemon().command("settings", "open", module.clone());
                     }),
-                )
+                ))
             });
 
-        let tabs = model
-            .tabs
+        // No more tabs than there's room for: the last ones put there wait
+        // in All pages.
+        let mut tabs = self.tabs(model);
+        let shown = |entry: &Entry| entry.key() == self.shown_key(model);
+        let titled = tabs
             .iter()
-            .map(|entry| self.tab(entry, window, t, cx))
-            .collect::<Vec<_>>();
-        let strip = div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space_small)
-                    .children(tabs),
-            );
+            .find(|entry| shown(entry))
+            .map_or(0., |entry| tab_width(entry, window, t) - TAB);
+        let room = width - (margin + actions_width + tab_gap) * 2.;
+        let most = fitting(room, titled, TAB + tab_gap).max(3);
+        while tabs.len() > most {
+            let Some(last) = (1..tabs.len() - 1).rev().find(|at| !shown(&tabs[*at])) else {
+                break;
+            };
+            tabs.remove(last);
+        }
 
+        let moving = self.tab_drag.as_ref().filter(|drag| drag.active);
+        let mut lifted = None;
+        let mut slots: Vec<AnyElement> = Vec::new();
+        for entry in &tabs {
+            let selected = shown(entry);
+            if let Some(drag) = moving.filter(|drag| drag.key == entry.key()) {
+                // Its place in the navbar stays open while it follows the
+                // pointer.
+                let width = tab_width_when(entry, selected, window, t);
+                let left = drag.pointer - drag.grab - f32::from(self.bar_box.get().left());
+                lifted = Some(
+                    div()
+                        .absolute()
+                        .left(px(left))
+                        .top(px((NAVBAR - TAB) / 2.))
+                        .cursor_grabbing()
+                        .child(tab_pill(entry, selected, true, window, t)),
+                );
+                slots.push(
+                    div()
+                        .flex_none()
+                        .w(px(width))
+                        .h(px(TAB))
+                        .rounded(px(TAB / 2.))
+                        .bg(t.surface)
+                        .child(self.tab_place(entry.key()))
+                        .into_any_element(),
+                );
+            } else {
+                slots.push(self.tab(entry, selected, window, t, cx));
+            }
+        }
         div()
             .relative()
             .flex_none()
             .w_full()
             .h(px(NAVBAR))
-            .child(strip)
+            .child(located(&self.bar_box))
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(t.space_small)
+                    .children(slots),
+            )
             .child(actions)
+            .children(lifted)
+            .into_any_element()
+    }
+
+    /// The key of the tab of the page shown, which is the home when the one
+    /// asked for is gone.
+    fn shown_key(&self, model: &Model) -> String {
+        match &model.shown {
+            Shown::Cards(_) if model.layout.board(&self.page).is_none() => HOME.to_owned(),
+            _ => self.page.clone(),
+        }
+    }
+
+    /// Records where a tab's place is, for dropping another on it.
+    fn tab_place(&self, key: String) -> impl IntoElement + use<> {
+        let bounds = self.tab_bounds.clone();
+        canvas(
+            move |place, _, _| {
+                bounds.borrow_mut().insert(key, place);
+            },
+            |_, (), _, _| (),
+        )
+        .absolute()
+        .inset_0()
     }
 
     fn tab(
         &self,
         entry: &Entry,
+        selected: bool,
         window: &mut Window,
-        t: &mochi_ui_kit::Theme,
+        t: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = tab_key(entry);
-        let selected = self.page == key;
-        let editing = self.editing;
-        let movable = editing && !entry.module.is_empty();
-        let enabled = !editing || movable;
-        let hovered = enabled && self.hovered_tab.as_ref() == Some(&key);
-        let drag = self.tab_drag.as_ref().filter(|drag| drag.key == key);
-        let pressed = drag.is_some();
-        let shift = drag.map_or(0., |drag| drag.shift);
-
-        // An open tab is as wide as its icon and title, and 28 more.
-        let title_width = if selected {
-            let mut font = gpui::font(t.font_family.clone());
-            font.weight = t.weight_title;
-            let run = TextRun {
-                len: entry.title.len(),
-                font,
-                color: t.background,
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let line = window.text_system().shape_line(
-                entry.title.clone().into(),
-                t.text_body,
-                &[run],
-                None,
-            );
-            f32::from(line.width)
-        } else {
-            0.
-        };
-        let width = if selected {
-            TAB_ICON + f32::from(t.space_small) + title_width + TAB_PADDING
-        } else {
-            TAB
-        };
-        let fill: Hsla = if selected {
-            t.foreground
-        } else if hovered {
-            t.raised
-        } else {
-            gpui::transparent_black()
-        };
-        let icon_color = if selected { t.background } else { t.muted };
-        let lift = if pressed && movable { 1. } else { 0. };
-
-        let content = div()
-            .flex()
-            .items_center()
-            .gap(t.space_small)
-            .child(
-                symbol(entry.icon.clone().unwrap_or_default())
-                    .size(TAB_ICON)
-                    .color(icon_color),
-            )
-            .when(selected, |el| {
-                el.child(
-                    t.text(entry.title.clone())
-                        .text_color(t.background)
-                        .font_weight(t.weight_title),
-                )
-            });
-
-        // Takes the page out of the navbar.
-        let minus = movable.then(|| {
-            let key = key.clone();
-            let hover_key = key.clone();
-            let lit = self.hovered_minus.as_ref() == Some(&key);
-            div()
-                .id("minus")
-                .absolute()
-                .top(px(-MINUS_OUT - MINUS_REACH))
-                .right(px(-MINUS_OUT - MINUS_REACH))
-                .size(px(MINUS + MINUS_REACH * 2.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    this.hovered_minus = hovered.then(|| hover_key.clone());
-                    cx.notify();
-                }))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.hide_page(key.clone());
-                    cx.notify();
-                }))
-                .child(
-                    // A card's color with an outline, so it stands out from
-                    // the navbar in light themes too.
-                    div()
-                        .size(px(MINUS))
-                        .rounded(px(MINUS / 2.))
-                        .bg(if lit { t.raised } else { t.surface })
-                        .border_1()
-                        .border_color(t.highlight)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(symbol("remove").size(MINUS_ICON).color(t.foreground)),
-                )
-        });
-
-        // The fill grows while the tab is pressed, around the same middle.
-        let backdrop = div()
-            .absolute()
-            .inset_0()
-            .child(
-                div()
-                    .size_full()
-                    .rounded(px(TAB / 2.))
-                    .when(movable, |el| el.border_1().border_color(t.accent))
-                    .transition("fill", fill, t.fast, ease::linear, |el, fill| el.bg(fill)),
-            )
-            .transition("lift", lift, t.fast, ease::linear, |el, l| {
-                let grow = px(TAB * TAB_LIFT / 2. * l);
-                el.left(-grow).right(-grow).top(-grow).bottom(-grow)
-            });
-        let pill = div()
-            .relative()
-            .h(px(TAB))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(backdrop)
-            .child(content)
-            .transition("width", width, t.move_, t.overshoot(), |el, w| el.w(px(w)));
-
-        let press_key = key.clone();
-        let click_key = key.clone();
-        let hover_key = key.clone();
-        div()
-            .id(keyed("tab", &key))
+        let key = entry.key();
+        let hovered = self.hovered_tab.as_ref() == Some(&key);
+        let movable = !entry.module.is_empty();
+        let id = keyed("tab", &key);
+        let el = div()
+            .id(id.clone())
             .relative()
             .flex_none()
-            .child(tab_place(key.clone(), self.tab_bounds.clone()))
-            .child(div().relative().left(px(shift)).child(pill).children(minus))
-            .when(enabled, |el| {
-                // The press is the tab's: the island behind it gets no click.
-                el.occlude()
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        let next = hovered.then(|| hover_key.clone());
-                        if this.hovered_tab != next {
-                            this.hovered_tab = next;
-                            cx.notify();
-                        }
-                    }))
-                    .when_else(
-                        editing,
-                        |el| {
-                            if pressed {
-                                el.cursor_grabbing()
-                            } else {
-                                el.cursor_grab()
-                            }
-                        },
-                        |el| el.cursor_pointer(),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            this.tab_drag = Some(TabDrag {
-                                key: press_key.clone(),
-                                movable,
-                                from: f32::from(event.position.x),
-                                shift: 0.,
-                            });
-                            cx.notify();
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        // The click is the tab's, not the island's.
-                        cx.stop_propagation();
-                        if this.editing {
+            // The press is the tab's: the island behind it gets no click.
+            .occlude()
+            .child(self.tab_place(key.clone()))
+            .child(tab_pill(entry, selected, hovered, window, t))
+            .on_hover({
+                let key = key.clone();
+                cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered || this.hovered_tab.as_ref() == Some(&key) {
+                        this.hovered_tab = hovered.then(|| key.clone());
+                        cx.notify();
+                    }
+                })
+            })
+            .when(!selected, |el| el.tooltip(keys::tip(entry.title.clone())))
+            .when(movable, |el| {
+                let key = key.clone();
+                el.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        let pages = this.layout(cx).pages;
+                        // The page shown is in the navbar without being put
+                        // there: there's no place to give it.
+                        if !pages.contains(&key) {
                             return;
                         }
-                        this.set_page(click_key.clone());
+                        let left = this
+                            .tab_bounds
+                            .borrow()
+                            .get(&key)
+                            .map_or(px(0.), |tab| tab.left());
+                        this.tab_drag = Some(TabDrag {
+                            key: key.clone(),
+                            grab: f32::from(event.position.x - left),
+                            from: event.position.x.into(),
+                            pointer: event.position.x.into(),
+                            active: false,
+                            pages,
+                            over: None,
+                        });
                         cx.notify();
-                    }))
-            })
-            .into_any_element()
+                    }),
+                )
+            });
+        let this = cx.entity();
+        keys::pressable(el, id, px(TAB / 2.), t, window, cx, move |_, cx| {
+            this.update(cx, |this, cx| {
+                if this.released {
+                    return;
+                }
+                this.go(&key);
+                cx.notify();
+            });
+        })
+        .into_any_element()
     }
 }
 
-use gpui::prelude::FluentBuilder as _;
+/// An icon button without a fill, which the keyboard reaches.
+fn ghost(
+    id: &'static str,
+    icon: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> mochi_ui_kit::button::Button {
+    action_button(id, window, cx)
+        .icon(icon)
+        .tone(mochi_ui_kit::button::Tone::Ghost)
+        .size(TAB_ICON)
+}
+
+/// How wide an open tab is: its icon and title, and room around them.
+fn tab_width(entry: &Entry, window: &mut Window, t: &Theme) -> f32 {
+    let mut font = gpui::font(t.font_family.clone());
+    font.weight = t.weight_title;
+    let run = TextRun {
+        len: entry.title.len(),
+        font,
+        color: t.background,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line =
+        window
+            .text_system()
+            .shape_line(entry.title.clone().into(), t.text_body, &[run], None);
+    TAB_ICON + f32::from(t.space_small) + f32::from(line.width) + TAB_PADDING
+}
+
+fn tab_width_when(entry: &Entry, selected: bool, window: &mut Window, t: &Theme) -> f32 {
+    if selected {
+        tab_width(entry, window, t)
+    } else {
+        TAB
+    }
+}
+
+/// A tab as it looks: its icon, and its title when it's the page shown.
+fn tab_pill(
+    entry: &Entry,
+    selected: bool,
+    lit: bool,
+    window: &mut Window,
+    t: &Theme,
+) -> impl IntoElement + use<> {
+    let fill: Hsla = if selected {
+        t.foreground
+    } else if lit {
+        t.raised
+    } else {
+        gpui::transparent_black()
+    };
+    let icon_color = if selected {
+        t.background
+    } else if lit {
+        t.foreground
+    } else {
+        t.muted
+    };
+    let content = div()
+        .flex()
+        .items_center()
+        .gap(t.space_small)
+        .child(
+            symbol(entry.icon.clone().unwrap_or_default())
+                .size(TAB_ICON)
+                .color(icon_color),
+        )
+        .when(selected, |el| {
+            el.child(
+                t.text(entry.title.clone())
+                    .text_color(t.background)
+                    .font_weight(t.weight_title)
+                    .whitespace_nowrap(),
+            )
+        });
+    let backdrop = div().absolute().inset_0().rounded(px(TAB / 2.)).transition(
+        "fill",
+        fill,
+        t.fast,
+        ease::linear,
+        |el, fill| el.bg(fill),
+    );
+    let width = tab_width_when(entry, selected, window, t);
+    div()
+        .relative()
+        .h(px(TAB))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(backdrop)
+        .child(content)
+        .transition("width", width, t.move_, t.overshoot(), |el, w| el.w(px(w)))
+}
 
 pub(crate) fn register(reg: &mut Registry) {
     reg.register::<ControlCenter>(MODULE, "ControlCenter");
@@ -1313,5 +1348,17 @@ mod tests {
         assert!(parsed.editing);
         assert_eq!(parsed.width, Some(900.));
         assert_eq!(parsed.height, Some(520.));
+    }
+
+    #[test]
+    fn a_wide_card_spans_the_gap_between_its_columns() {
+        let grid = Grid {
+            column: 100.,
+            tile: 50.,
+            gap: 10.,
+        };
+        let wide = grid.bounds((1, 1), (2, 1));
+        assert_eq!(wide.origin, point(px(110.), px(60.)));
+        assert_eq!(wide.size, size(px(210.), px(50.)));
     }
 }

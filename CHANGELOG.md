@@ -16,6 +16,9 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 - Basics, the settings' first page, has the options most people change first.
 - A plugin can name its options in the settings, group them and hide the ones that don't apply, with a `panel.toml` next to its `settings.toml`.
 - Numbers in the settings take a unit, like `2 min` for a time in seconds.
+- The control center can have pages of your own beside its home, each with a name, an icon and its cards. New page starts one from nothing, from the home's cards, or from Games, Work or Music. A key can open one: `mochi ipc control-center toggle Games`. They are the `boards` setting.
+- The control center has a page with all its pages, yours and those of modules and plugins. A pin puts one in the navbar or takes it out.
+- Ctrl+Tab and Ctrl+Shift+Tab go along the control center's navbar, and Tab reaches its cards and tabs.
 
 ### Changed
 
@@ -23,6 +26,8 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 - The settings' search finds options by everyday words, like "fps", "how long popup" or "transparent", skips words like "the" and "how", and lists the closest options when nothing has every word. The launcher finds them the same way.
 - Small grey text in the settings has at least a 4.5 to 1 contrast with what it's on, whatever the theme's `muted` color. Danger buttons take the text color that reads best on `danger`.
 - In light mode, the themes to pick show their light colors.
+- Arranging the control center's cards shows the ones that aren't on the page as they look, in a row under it, instead of a list of names. The other cards make room while one is dragged, a card can be dragged in and out of the page, and the arrows, Delete and Enter do it from the keyboard. Cancel leaves the page as it was.
+- The control center's navbar has only the pages you put there, six of them to begin with, so a new plugin's page no longer adds a tab: it's in All pages. `pages` is now the list of what the navbar has. `hidden_pages` and the second argument of `arrange-pages` are gone, and a config with `hidden_pages` still loads: what it hid stays out of the navbar.
 - With `[colors]` that make another look than the theme they're over, the settings show a ticked card named Yours, in those colors, instead of saying that theme is in use.
 - Searching a time zone and pressing Enter takes the city found. It took the text typed.
 - Listing a package in Bento's registry takes a file of a few lines, `packages/<id>.toml`, with its repository, a commit and tags. The rest is read from the repository. A person approves each pull request by hand, and nothing else runs on it. Mochi's texts no longer say that someone reads each plugin's code, since nobody does.
@@ -35,6 +40,7 @@ Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor r
 
 ### Fixed
 
+- A control center with a `height` over about 550 was cut at the bottom of the island, navbar included. Its page scrolls instead.
 - A command in the settings offered programs that aren't installed.
 - When the registry can't be reached, Discover and Installed say so, and how old the copy they show is. They showed the old copy without a word.
 - A package from a registry of your own was compared with the package of the same id in Mochi's registry, so it could offer the wrong update.

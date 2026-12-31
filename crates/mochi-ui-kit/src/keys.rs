@@ -1,25 +1,25 @@
-//! What the settings' own controls need to work from the keyboard: a focus
-//! handle kept by id, the ring around what has it, and the page scrolling
-//! to show it.
+//! What a view's own controls need to work from the keyboard: a focus
+//! handle kept by id, the ring around what has it, the page scrolling to
+//! show it, and the name of a button that is only an icon.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::small::look;
+use crate::switch::switch;
+use crate::{ActiveTheme as _, Theme};
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Bounds, Context, Div, ElementId, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
     point, prelude::FluentBuilder as _, px,
 };
-use mochi_ui_kit::small::look;
-use mochi_ui_kit::switch::switch;
-use mochi_ui_kit::{ActiveTheme as _, Theme};
 
 /// Room left around what the keyboard reached at the page's edge.
 const REVEAL_MARGIN: f32 = 24.;
 
 /// The handle that takes the keyboard for `key`, kept across frames.
-pub(crate) fn focus_of(key: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
+pub fn focus_of(key: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
     window
         .use_keyed_state(look::child_id(key, "focus"), cx, |_, cx| cx.focus_handle())
         .read(cx)
@@ -28,23 +28,31 @@ pub(crate) fn focus_of(key: &ElementId, window: &mut Window, cx: &mut App) -> Fo
 
 /// The scroll position that shows `bounds` whole inside `body`, when it
 /// isn't already.
-pub(crate) fn scroll_to(body: &ScrollHandle, bounds: Bounds<Pixels>) -> bool {
+pub fn scroll_to(body: &ScrollHandle, bounds: Bounds<Pixels>) -> bool {
     let view = body.bounds();
-    let over = (view.top() + px(REVEAL_MARGIN) - bounds.top()).max(px(0.));
-    let under = (bounds.bottom() + px(REVEAL_MARGIN) - view.bottom()).max(px(0.));
-    let by = if over > px(0.) { over } else { -under };
-    if by == px(0.) {
+    // How far to move along one axis, from where the view starts and ends.
+    let by = |(from, to): (Pixels, Pixels), (start, end): (Pixels, Pixels)| {
+        let before = (from + px(REVEAL_MARGIN) - start).max(px(0.));
+        let after = (end + px(REVEAL_MARGIN) - to).max(px(0.));
+        if before > px(0.) { before } else { -after }
+    };
+    let x = by((view.left(), view.right()), (bounds.left(), bounds.right()));
+    let y = by((view.top(), view.bottom()), (bounds.top(), bounds.bottom()));
+    let (offset, max) = (body.offset(), body.max_offset());
+    let next = point(
+        (offset.x + x).clamp(-max.x, px(0.)),
+        (offset.y + y).clamp(-max.y, px(0.)),
+    );
+    if next == offset {
         return false;
     }
-    let offset = body.offset();
-    let y = (offset.y + by).clamp(-body.max_offset().y, px(0.));
-    body.set_offset(point(offset.x, y));
+    body.set_offset(next);
     true
 }
 
 /// Scrolls `body` so the element this lies over shows whole, once, when
 /// `reached`: Tab goes past the edge of the page.
-pub(crate) fn reveal(
+pub fn reveal(
     key: &ElementId,
     reached: bool,
     body: &ScrollHandle,
@@ -82,7 +90,7 @@ pub(crate) fn reveal(
 }
 
 /// The ring around what the keyboard is on, `outset` pixels outside it.
-pub(crate) fn ring(radius: Pixels, outset: f32, t: &Theme) -> impl IntoElement {
+pub fn ring(radius: Pixels, outset: f32, t: &Theme) -> impl IntoElement {
     div()
         .absolute()
         .top(px(-outset))
@@ -96,7 +104,7 @@ pub(crate) fn ring(radius: Pixels, outset: f32, t: &Theme) -> impl IntoElement {
 
 /// `element` as a button: a click, Enter and Space all run `act`, and Tab
 /// reaches it.
-pub(crate) fn pressable(
+pub fn pressable(
     element: Stateful<Div>,
     key: impl Into<ElementId>,
     radius: Pixels,
@@ -105,9 +113,41 @@ pub(crate) fn pressable(
     cx: &mut App,
     act: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let key = key.into();
+    pressed(element, key.into(), radius, None, t, window, cx, act)
+}
+
+/// [`pressable`] for what fills a page that scrolls: `body` scrolls to show
+/// it when the keyboard reaches it, and its ring is inside it, where the
+/// page's edge doesn't cut it.
+#[allow(clippy::too_many_arguments)]
+pub fn pressable_in(
+    element: Stateful<Div>,
+    key: impl Into<ElementId>,
+    radius: Pixels,
+    body: &ScrollHandle,
+    t: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+    act: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    pressed(element, key.into(), radius, Some(body), t, window, cx, act)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pressed(
+    element: Stateful<Div>,
+    key: ElementId,
+    radius: Pixels,
+    body: Option<&ScrollHandle>,
+    t: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+    act: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     let focus = focus_of(&key, window, cx);
     let ringed = look::keyboard_focused(&key, &focus, window, cx);
+    let shown = body.and_then(|body| reveal(&key, ringed, body, window, cx));
+    let outset = if body.is_some() { 0. } else { 2. };
     // A focused element gets a click from Enter and Space too.
     element
         .track_focus(&focus.tab_stop(true))
@@ -116,7 +156,8 @@ pub(crate) fn pressable(
             cx.stop_propagation();
             act(window, cx);
         })
-        .when(ringed, |el| el.child(ring(radius, 2., t)))
+        .children(shown)
+        .when(ringed, |el| el.child(ring(radius, outset, t)))
 }
 
 /// A short text by the pointer.
@@ -139,9 +180,7 @@ impl Render for Tip {
 }
 
 /// What `tooltip` shows: `text`, for a button that is only an icon.
-pub(crate) fn tip(
-    text: impl Into<SharedString>,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |_, cx| {
         let text = text.clone();
@@ -150,7 +189,7 @@ pub(crate) fn tip(
 }
 
 /// A switch the keyboard reaches: Enter and Space flip it.
-pub(crate) fn switch_stop(
+pub fn switch_stop(
     id: impl Into<SharedString>,
     on: bool,
     disabled: bool,

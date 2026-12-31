@@ -1,20 +1,56 @@
-//! The control center's arrangement, as plain data: which cards and pages it
-//! shows in which order, the edits to it, and where each card goes on the
-//! grid. `ControlCenter.qml`'s functions, without the view.
+//! The control center's arrangement, as plain data: which cards its pages
+//! show in which order, which pages the navbar has, the edits to them, and
+//! where each card goes on the grid.
 
 use mochi_ui_kit::daemon::Contribution;
 use mochi_ui_kit::{Value, payload};
 use serde::Deserialize;
 
-/// The arrangement the control center keeps in its state, or the one being
-/// made while editing. Keys are `module/id`.
+/// The page of cards every control center has.
+pub(crate) const HOME: &str = "home";
+/// The page with every other page on it.
+pub(crate) const ALL: &str = "pages";
+/// What a page of one's own is called, before its name: `board/Games`.
+pub(crate) const BOARD: &str = "board";
+/// The most characters of a page's name, as the daemon keeps it.
+const NAME: usize = 24;
+
+/// A page of one's own: a home with other cards.
+#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub(crate) struct Board {
+    pub(crate) name: String,
+    pub(crate) icon: String,
+    pub(crate) cards: Vec<String>,
+}
+
+impl Board {
+    /// `board/<name>`.
+    pub(crate) fn key(&self) -> String {
+        format!("{BOARD}/{}", self.name)
+    }
+}
+
+/// An icon a page of one's own can have, and what it's for.
+#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub(crate) struct Icon {
+    pub(crate) value: String,
+    pub(crate) label: String,
+}
+
+/// The arrangement the control center keeps in its state. Keys are
+/// `module/id`, or `board/name` for a page of one's own.
 #[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub(crate) struct Arrangement {
+    /// The home's cards.
     pub(crate) order: Vec<String>,
     pub(crate) hidden: Vec<String>,
+    /// The navbar's pages after Home.
     pub(crate) pages: Vec<String>,
-    pub(crate) hidden_pages: Vec<String>,
+    pub(crate) boards: Vec<Board>,
+    pub(crate) icons: Vec<Icon>,
 }
 
 /// What a card's `options` say.
@@ -31,7 +67,7 @@ pub(crate) struct CardOptions {
     pub(crate) spare: bool,
 }
 
-/// A card or a page a module offers.
+/// A card or a page a module offers, or a tab in the navbar.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Entry {
     pub(crate) module: String,
@@ -58,9 +94,33 @@ impl Entry {
         }
     }
 
-    /// `module/id`.
+    pub(crate) fn from_board(board: &Board) -> Self {
+        Self {
+            module: BOARD.to_owned(),
+            id: board.name.clone(),
+            title: board.name.clone(),
+            icon: Some(board.icon.clone()),
+            ..Self::default()
+        }
+    }
+
+    /// One of the control center's own pages: the home, or All pages.
+    pub(crate) fn own(id: &str, title: &str, icon: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            icon: Some(icon.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    /// `module/id`, or the id alone for the control center's own pages.
     pub(crate) fn key(&self) -> String {
-        format!("{}/{}", self.module, self.id)
+        if self.module.is_empty() {
+            self.id.clone()
+        } else {
+            format!("{}/{}", self.module, self.id)
+        }
     }
 
     /// The columns it spans, 1 to `columns`.
@@ -77,29 +137,8 @@ impl Entry {
     }
 }
 
-/// The home tab, first in the navbar.
-pub(crate) fn home_tab() -> Entry {
-    Entry {
-        module: String::new(),
-        id: "home".to_owned(),
-        view: String::new(),
-        title: "Home".to_owned(),
-        icon: Some("home".to_owned()),
-        options: CardOptions::default(),
-    }
-}
-
-/// A tab's key: `home`, or `module/id` for a page.
-pub(crate) fn tab_key(entry: &Entry) -> String {
-    if entry.module.is_empty() {
-        "home".to_owned()
-    } else {
-        entry.key()
-    }
-}
-
-/// Cards or pages in an arrangement's order: the listed ones first, then the
-/// rest in the order they're offered.
+/// Cards in an arrangement's order: the listed ones first, then the rest in
+/// the order they're offered.
 pub(crate) fn ranked(entries: &[Entry], listed: &[String]) -> Vec<Entry> {
     let mut ranked: Vec<(usize, &Entry)> = entries
         .iter()
@@ -118,49 +157,163 @@ pub(crate) fn ranked(entries: &[Entry], listed: &[String]) -> Vec<Entry> {
     ranked.into_iter().map(|(_, entry)| entry.clone()).collect()
 }
 
-/// `list` with `key` put where `target` is, pushing `target` along.
-pub(crate) fn moved(list: &[String], key: &str, target: &str) -> Vec<String> {
-    let from = list.iter().position(|other| other == key);
-    let to = list.iter().position(|other| other == target);
-    let (Some(from), Some(to)) = (from, to) else {
-        return list.to_vec();
-    };
-    if from == to {
-        return list.to_vec();
-    }
+/// The entries `keys` names, in that order. One a module that's off offers
+/// is left out.
+pub(crate) fn named(entries: &[Entry], keys: &[String]) -> Vec<Entry> {
+    keys.iter()
+        .filter_map(|key| entries.iter().find(|entry| entry.key() == *key))
+        .cloned()
+        .collect()
+}
+
+/// The entries `keys` doesn't name.
+pub(crate) fn others(entries: &[Entry], keys: &[String]) -> Vec<Entry> {
+    entries
+        .iter()
+        .filter(|entry| !keys.contains(&entry.key()))
+        .cloned()
+        .collect()
+}
+
+/// Where a dragged card goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// Where this one is, pushing it along.
+    At(String),
+    /// After the others.
+    End,
+    /// Off the page.
+    Off,
+}
+
+/// `list` with `key` moved to, or put at, `target`.
+pub(crate) fn dropped(list: &[String], key: &str, target: &Target) -> Vec<String> {
     let mut next: Vec<String> = list.iter().filter(|other| *other != key).cloned().collect();
-    next.insert(to.min(next.len()), key.to_owned());
+    match target {
+        Target::Off => {}
+        Target::End => next.push(key.to_owned()),
+        Target::At(other) => {
+            // Its place in the list as it was: moving a card forward puts it
+            // after the one it's dropped on, moving it back before it.
+            let at = list
+                .iter()
+                .position(|listed| listed == other)
+                .unwrap_or(next.len());
+            next.insert(at.min(next.len()), key.to_owned());
+        }
+    }
     next
 }
 
-/// `list` without `key`, and `key` at the end of `order`: back on the home
-/// or in the navbar, last.
-pub(crate) fn shown(hidden: &[String], order: &[String], key: &str) -> (Vec<String>, Vec<String>) {
-    let hidden = hidden
-        .iter()
-        .filter(|other| *other != key)
-        .cloned()
-        .collect();
-    let mut order: Vec<String> = order
-        .iter()
-        .filter(|other| *other != key)
-        .cloned()
-        .collect();
-    order.push(key.to_owned());
-    (hidden, order)
+impl Arrangement {
+    pub(crate) fn board(&self, key: &str) -> Option<&Board> {
+        self.boards.iter().find(|board| board.key() == key)
+    }
+
+    /// The home's cards in order. A `spare` one waits until `order` lists
+    /// it, and any other a module offers shows without being listed.
+    pub(crate) fn home(&self, offered: &[Entry]) -> Vec<String> {
+        ranked(offered, &self.order)
+            .iter()
+            .filter(|entry| {
+                let key = entry.key();
+                !self.hidden.contains(&key) && (!entry.options.spare || self.order.contains(&key))
+            })
+            .map(Entry::key)
+            .collect()
+    }
+
+    /// Keeps `on` as the home's cards. The others go after them in the
+    /// order, and what's offered and not on the home is hidden; a module
+    /// that's off for now keeps what it had.
+    pub(crate) fn keep_home(&mut self, offered: &[Entry], on: &[String]) {
+        let offers = |key: &String| offered.iter().any(|entry| entry.key() == *key);
+        let off: Vec<String> = others(&ranked(offered, &self.order), on)
+            .iter()
+            .map(Entry::key)
+            .collect();
+        let mut order = on.to_vec();
+        order.extend(off.iter().cloned());
+        order.extend(self.order.iter().filter(|key| !offers(key)).cloned());
+        let mut hidden = off;
+        hidden.extend(self.hidden.iter().filter(|key| !offers(key)).cloned());
+        self.order = order;
+        self.hidden = hidden;
+    }
+
+    /// Keeps a page of one's own, in place of the one called `was`; a new
+    /// one joins the navbar. As `save_board` in the daemon's module does it.
+    pub(crate) fn keep_board(&mut self, board: Board, was: Option<&str>) {
+        let key = board.key();
+        match was {
+            Some(was) => {
+                let old = format!("{BOARD}/{was}");
+                self.boards.retain(|other| other.name != was);
+                for page in self.pages.iter_mut().filter(|page| **page == old) {
+                    page.clone_from(&key);
+                }
+            }
+            None => self.pin(&key),
+        }
+        self.boards.retain(|other| other.name != board.name);
+        self.boards.push(board);
+        self.boards.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+
+    pub(crate) fn delete_board(&mut self, name: &str) {
+        let key = format!("{BOARD}/{name}");
+        self.boards.retain(|board| board.name != name);
+        self.pages.retain(|page| *page != key);
+    }
+
+    /// Puts a page in the navbar: one of one's own after the others of
+    /// one's own, a module's last.
+    pub(crate) fn pin(&mut self, key: &str) {
+        self.pages.retain(|page| page != key);
+        let own = format!("{BOARD}/");
+        let at = if key.starts_with(&own) {
+            self.pages
+                .iter()
+                .rposition(|page| page.starts_with(&own))
+                .map_or(0, |last| last + 1)
+        } else {
+            self.pages.len()
+        };
+        self.pages.insert(at, key.to_owned());
+    }
+
+    pub(crate) fn unpin(&mut self, key: &str) {
+        self.pages.retain(|page| page != key);
+    }
+
+    /// Whether a page is called `name` already, the control center's own
+    /// included. `was` is the name of the one being renamed.
+    pub(crate) fn taken(&self, name: &str, was: Option<&str>) -> bool {
+        let name = name.to_lowercase();
+        ["home", "pages", "all pages"].contains(&name.as_str())
+            || self
+                .boards
+                .iter()
+                .any(|board| Some(board.name.as_str()) != was && board.name.to_lowercase() == name)
+    }
+
+    /// `name`, with a number after it when a page is called that.
+    pub(crate) fn free_name(&self, name: &str) -> String {
+        std::iter::once(name.to_owned())
+            .chain((2..).map(|number| format!("{name} {number}")))
+            .find(|name| !self.taken(name, None))
+            .unwrap_or_default()
+    }
 }
 
-/// The cards kept off the home: the hidden ones, and the spare ones the
-/// order doesn't list yet.
-pub(crate) fn saved_hidden(layout: &Arrangement, offered: &[Entry]) -> Vec<String> {
-    let mut hidden = layout.hidden.clone();
-    hidden.extend(
-        offered
-            .iter()
-            .filter(|entry| entry.options.spare && !layout.order.contains(&entry.key()))
-            .map(Entry::key),
-    );
-    hidden
+/// `text` as a page's name can be typed: without what the settings can't
+/// keep in one, and no longer than the navbar shows.
+pub(crate) fn typed_name(text: &str) -> String {
+    text.trim_start()
+        .chars()
+        .filter(|c| !['.', '/', ',', '"'].contains(c) && !c.is_control())
+        .take(NAME)
+        .collect()
 }
 
 /// Whether a module's state says its page can't be reached, like Bluetooth
@@ -169,6 +322,11 @@ pub(crate) fn available(state: Option<&Value>) -> bool {
     state
         .and_then(|state| state.get("available"))
         .is_none_or(|available| *available != Value::Bool(false))
+}
+
+/// How many tabs of `each` pixels fit in `room`, beside what `taken` takes.
+pub(crate) fn fitting(room: f32, taken: f32, each: f32) -> usize {
+    ((room - taken) / each).floor().max(0.) as usize
 }
 
 /// Where each card goes on a grid `columns` wide: in order, each in the
@@ -232,20 +390,33 @@ mod tests {
         list.iter().map(|s| (*s).to_owned()).collect()
     }
 
-    /// The control center's state, as `publish` in
+    fn board(name: &str, cards: &[&str]) -> Board {
+        Board {
+            name: name.to_owned(),
+            icon: "work".to_owned(),
+            cards: strings(cards),
+        }
+    }
+
+    /// The control center's state, as `state` in
     /// `modules/control-center/src/lib.rs` sends it.
     #[test]
     fn the_state_parses() {
         let parsed: Arrangement = payload(&json!({
             "order": ["audio/volume", "network/wifi"],
             "hidden": ["weather/today"],
-            "pages": ["media/player"],
-            "hidden_pages": []
+            "pages": ["board/Games", "media/player"],
+            "boards": [{"name": "Games", "icon": "work", "cards": ["audio/volume"]}],
+            "icons": [{"value": "work", "label": "Work", "icon": "work"}]
         }));
         assert_eq!(parsed.order, strings(&["audio/volume", "network/wifi"]));
         assert_eq!(parsed.hidden, strings(&["weather/today"]));
-        assert_eq!(parsed.pages, strings(&["media/player"]));
-        assert!(parsed.hidden_pages.is_empty());
+        assert_eq!(parsed.pages, strings(&["board/Games", "media/player"]));
+        assert_eq!(
+            parsed.board("board/Games"),
+            Some(&board("Games", &["audio/volume"]))
+        );
+        assert_eq!(parsed.icons[0].label, "Work");
     }
 
     #[test]
@@ -277,49 +448,113 @@ mod tests {
             entry("c", "1"),
             entry("d", "1"),
         ];
-        let listed = strings(&["c/1", "a/1"]);
+        let listed = strings(&["c/1", "x/1", "a/1"]);
         assert_eq!(
             keys(&ranked(&offered, &listed)),
             strings(&["c/1", "a/1", "b/1", "d/1"])
         );
         assert_eq!(keys(&ranked(&offered, &[])), keys(&offered));
+        assert_eq!(keys(&named(&offered, &listed)), strings(&["c/1", "a/1"]));
+        assert_eq!(keys(&others(&offered, &listed)), strings(&["b/1", "d/1"]));
     }
 
     #[test]
-    fn moving_puts_a_key_where_its_target_was() {
+    fn a_dropped_card_goes_where_its_target_was() {
         let list = strings(&["a", "b", "c", "d"]);
-        assert_eq!(moved(&list, "a", "c"), strings(&["b", "c", "a", "d"]));
-        assert_eq!(moved(&list, "d", "b"), strings(&["a", "d", "b", "c"]));
-        assert_eq!(moved(&list, "a", "a"), list);
-        assert_eq!(moved(&list, "x", "a"), list);
-        assert_eq!(moved(&list, "a", "d"), strings(&["b", "c", "d", "a"]));
+        let at = |key: &str| Target::At(key.to_owned());
+        assert_eq!(
+            dropped(&list, "a", &at("c")),
+            strings(&["b", "c", "a", "d"])
+        );
+        assert_eq!(
+            dropped(&list, "d", &at("b")),
+            strings(&["a", "d", "b", "c"])
+        );
+        assert_eq!(dropped(&list, "a", &at("a")), list);
+        assert_eq!(
+            dropped(&list, "a", &at("d")),
+            strings(&["b", "c", "d", "a"])
+        );
+        assert_eq!(
+            dropped(&list, "b", &Target::End),
+            strings(&["a", "c", "d", "b"])
+        );
+        assert_eq!(dropped(&list, "b", &Target::Off), strings(&["a", "c", "d"]));
+        // One that wasn't on the page yet.
+        assert_eq!(
+            dropped(&list, "x", &at("b")),
+            strings(&["a", "x", "b", "c", "d"])
+        );
+        assert_eq!(dropped(&[], "x", &Target::End), strings(&["x"]));
     }
 
     #[test]
-    fn a_card_put_back_goes_last() {
-        let (hidden, order) = shown(&strings(&["b"]), &strings(&["a", "b", "c"]), "b");
-        assert!(hidden.is_empty());
-        assert_eq!(order, strings(&["a", "c", "b"]));
-    }
-
-    #[test]
-    fn spare_cards_stay_off_until_listed() {
+    fn the_home_keeps_what_was_taken_off_and_what_waits() {
         let mut spare = entry("clock", "world");
         spare.options.spare = true;
-        let offered = [entry("audio", "volume"), spare];
-        let layout = Arrangement {
-            hidden: strings(&["audio/volume"]),
+        let offered = [entry("audio", "volume"), spare, entry("power", "status")];
+        let mut layout = Arrangement {
+            hidden: strings(&["audio/volume", "gone/card"]),
             ..Arrangement::default()
         };
+        assert_eq!(layout.home(&offered), strings(&["power/status"]));
+        layout.keep_home(&offered, &strings(&["clock/world", "power/status"]));
         assert_eq!(
-            saved_hidden(&layout, &offered),
-            strings(&["audio/volume", "clock/world"])
+            layout.home(&offered),
+            strings(&["clock/world", "power/status"])
         );
-        let layout = Arrangement {
-            order: strings(&["clock/world"]),
+        // A card of a module that's off for now stays off when it's back.
+        assert_eq!(layout.hidden, strings(&["audio/volume", "gone/card"]));
+        // A card a module adds later shows by itself.
+        let later = [offered.to_vec(), vec![entry("new", "card")]].concat();
+        assert_eq!(
+            layout.home(&later),
+            strings(&["clock/world", "power/status", "new/card"])
+        );
+    }
+
+    #[test]
+    fn a_page_of_one_s_own_is_kept_renamed_and_deleted() {
+        let mut layout = Arrangement {
+            pages: strings(&["network/page"]),
             ..Arrangement::default()
         };
-        assert!(saved_hidden(&layout, &offered).is_empty());
+        layout.keep_board(board("Work", &["a/1"]), None);
+        layout.keep_board(board("Games", &["a/1"]), None);
+        assert_eq!(
+            layout.pages,
+            strings(&["board/Work", "board/Games", "network/page"])
+        );
+        assert_eq!(layout.boards[0].name, "Games");
+        layout.keep_board(board("Play", &["b/1"]), Some("Games"));
+        assert_eq!(
+            layout.pages,
+            strings(&["board/Work", "board/Play", "network/page"])
+        );
+        assert_eq!(layout.boards.len(), 2);
+        // Taken out of the navbar, it stays out when its cards change.
+        layout.unpin("board/Work");
+        layout.keep_board(board("Work", &["b/1"]), Some("Work"));
+        assert_eq!(layout.pages, strings(&["board/Play", "network/page"]));
+        layout.delete_board("Play");
+        assert_eq!(layout.pages, strings(&["network/page"]));
+        layout.pin("audio/mixer");
+        assert_eq!(layout.pages, strings(&["network/page", "audio/mixer"]));
+    }
+
+    #[test]
+    fn a_page_s_name_is_its_own() {
+        let layout = Arrangement {
+            boards: vec![board("Games", &["a/1"])],
+            ..Arrangement::default()
+        };
+        assert!(layout.taken("games", None));
+        assert!(!layout.taken("games", Some("Games")));
+        assert!(layout.taken("Home", None));
+        assert_eq!(layout.free_name("Games"), "Games 2");
+        assert_eq!(layout.free_name("Work"), "Work");
+        assert_eq!(typed_name(" a.b/c, d\""), "abc d");
+        assert_eq!(typed_name(&"é".repeat(40)).chars().count(), NAME);
     }
 
     #[test]
@@ -328,6 +563,12 @@ mod tests {
         assert!(available(Some(&json!({}))));
         assert!(available(Some(&json!({"available": true}))));
         assert!(!available(Some(&json!({"available": false}))));
+    }
+
+    #[test]
+    fn the_navbar_has_no_more_tabs_than_fit() {
+        assert_eq!(fitting(420., 100., 42.), 7);
+        assert_eq!(fitting(100., 200., 42.), 0);
     }
 
     #[test]

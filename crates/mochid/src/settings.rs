@@ -1443,7 +1443,7 @@ mod tests {
 
     #[test]
     fn every_source_is_one_the_panel_knows() {
-        const KNOWN: [&str; 16] = [
+        const KNOWN: [&str; 17] = [
             "duration",
             "place",
             "output",
@@ -1458,6 +1458,7 @@ mod tests {
             "player",
             "control-center-card",
             "control-center-page",
+            "control-center-icon",
             "timezone",
             "file",
         ];

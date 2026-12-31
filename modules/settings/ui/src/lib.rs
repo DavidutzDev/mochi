@@ -2,7 +2,7 @@
 //! component. Each view the daemon names is in the backend crate's `VIEWS`
 //! too; mochid's views check compares the two lists.
 
-use mochi_ui_kit::Registry;
+use mochi_ui_kit::{Registry, keys};
 
 mod about;
 mod bento;
@@ -10,7 +10,6 @@ mod bubbles;
 mod color_popover;
 mod editor;
 mod entry;
-mod keys;
 mod option;
 mod panel;
 mod skeleton;

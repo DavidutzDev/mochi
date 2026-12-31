@@ -10,7 +10,7 @@
 {"type":"state","module":"clipboard","state":{"entries":[],"count":0,"pins":0,"paused":false,"storage":"memory","warning":null}}
 {"type":"state","module":"clock","state":{"tab":"today","hours":"24","first_day":"monday","seconds":false,"day_progress":"line","shape":"cookie","precision":"tenths","history":10,"world":["Europe/London","America/New_York","Asia/Tokyo"],"zones":{"America/New_York":-18000,"Asia/Tokyo":32400,"Europe/London":0},"unknownZones":[],"picking":false,"zoneSearch":"","timezones":null,"reminders":[],"stopwatch":{"since_ms":null,"banked_ms":0,"laps":[]},"runs":[]}}
 {"type":"state","module":"colors","state":{"format":"hex","picking":false,"history":[]}}
-{"type":"state","module":"control-center","state":{"order":[],"hidden":[],"pages":[],"hidden_pages":[]}}
+{"type":"state","module":"control-center","state":{"order":[],"hidden":[],"boards":[],"pages":["network/page"],"icons":[]}}
 {"type":"state","module":"emoji","state":{"trimmed_for_the_fixture":true}}
 {"type":"state","module":"network","state":{"available":true,"status":{"icon":"ethernet","label":"Wired connection 1","vpn":null},"wifi":{"available":false,"enabled":true,"hardware":true},"airplane":false,"networks":[],"wired":[{"interface":"enp4s0","connected":true,"connection":"Wired connection 1"},{"interface":"enp6s0","connected":false,"connection":null}],"vpns":[{"id":"office-vpn","active":false,"connecting":false}]}}
 {"type":"state","module":"nightlight","state":{"on":false,"temperature":4000,"current":6500,"schedule":"manual","forced":false,"available":true,"problem":null}}

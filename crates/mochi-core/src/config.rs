@@ -542,6 +542,7 @@ pub fn migrate(table: &mut toml::Table) -> Vec<String> {
     notes.extend(migrate_bubble_stack(table));
     notes.extend(migrate_bubble_switches(table));
     notes.extend(migrate_timer_bubbles_off(table));
+    notes.extend(migrate_hidden_pages(table));
     notes
 }
 
@@ -600,6 +601,24 @@ fn migrate_bubble_switches(table: &mut toml::Table) -> Vec<String> {
         ));
     }
     notes
+}
+
+/// The control center's `pages` ordered every page and `hidden_pages` took
+/// some out of the navbar. `pages` alone says what the navbar has now.
+fn migrate_hidden_pages(table: &mut toml::Table) -> Option<String> {
+    let Some(toml::Value::Table(center)) = table
+        .get_mut("module")
+        .and_then(|modules| modules.get_mut("control-center"))
+    else {
+        return None;
+    };
+    let hidden = center.remove("hidden_pages")?;
+    if let (Some(toml::Value::Array(pages)), Some(hidden)) =
+        (center.get_mut("pages"), hidden.as_array())
+    {
+        pages.retain(|page| !hidden.contains(page));
+    }
+    Some("[module.control-center] hidden_pages is gone: pages lists what the navbar has".to_owned())
 }
 
 /// Before each area had an arrangement, `[bubbles] stack = true` stacked
@@ -881,6 +900,20 @@ mod tests {
 
         let config = Config::parse("[module.spotify]\nvolume = 3", path()).unwrap();
         assert!(config.check(AVAILABLE, path()).is_err());
+    }
+
+    #[test]
+    fn hidden_pages_leave_the_navbar_list() {
+        let mut table = toml::from_str(
+            "[module.control-center]\npages = [\"a/1\", \"b/1\", \"c/1\"]\nhidden_pages = [\"b/1\"]\n",
+        )
+        .unwrap();
+        assert_eq!(migrate(&mut table).len(), 1);
+        assert_eq!(
+            table,
+            toml::from_str("[module.control-center]\npages = [\"a/1\", \"c/1\"]\n").unwrap()
+        );
+        assert!(migrate(&mut table).is_empty());
     }
 
     #[test]
