@@ -150,7 +150,17 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 zeroize = "1"
-zstd = "0.13"
+zstd = "0.14"
+# Drop reads and writes archives with these, so nothing has to be installed:
+# all Rust, but zstd, whose C is built in. rars reads RAR from its published
+# format, without the code of RARLAB's unrar, whose license isn't free.
+bzip2 = "0.6"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+lzma-rust2 = "0.27"
+rars = { version = "0.13", default-features = false, features = ["encryption"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "ppmd", "zstd"] }
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2-zlib-rs", "deflate64", "lzma", "ppmd", "xz", "zstd"] }
 
 [workspace.lints.rust]
 missing_debug_implementations = "warn"

@@ -1,13 +1,13 @@
 //! What can be done with dropped files, and how. Each action shows only
-//! when it fits what was dropped and what it needs is there: images
-//! convert in Mochi itself, other files through a program, like ffmpeg for
-//! videos and sound or LibreOffice for documents. New files go next to the
-//! first dropped one, under a name that's free.
+//! when it fits what was dropped and what it needs is there: images and
+//! archives convert in Mochi itself, other files through a program, like
+//! ffmpeg for videos and sound or LibreOffice for documents. New files go
+//! next to the first dropped one, under a name that's free.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::files::{Dropped, Kind, unique};
+use crate::files::{Dropped, Kind, free, unique};
 
 /// An action to offer: a button, or a format under "Convert to".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,16 +32,22 @@ pub enum Step {
         args: Vec<OsString>,
         cwd: PathBuf,
     },
-    /// Make a folder, for extracting into.
+    /// Extract an archive into a folder it makes.
+    Extract { archive: PathBuf, into: PathBuf },
+    /// Pack files and folders into a new archive, of the format `output`'s
+    /// extension says: them, or, `inside`, what the folders hold.
+    Pack {
+        inputs: Vec<PathBuf>,
+        inside: bool,
+        output: PathBuf,
+    },
+    /// Make a scratch folder, for a program to write in.
     MakeDir(PathBuf),
     /// Move a file, for a program that names its output itself.
     Move { from: PathBuf, to: PathBuf },
     /// Convert an image in Mochi itself, to the format `output`'s
     /// extension says.
     Image { input: PathBuf, output: PathBuf },
-    /// A file the steps before write, for stopping to remove; it does
-    /// nothing itself.
-    Output(PathBuf),
     /// Remove a scratch folder, once what's in it is packed.
     Remove(PathBuf),
 }
@@ -53,6 +59,24 @@ impl Step {
             args,
             cwd: cwd.to_owned(),
         }
+    }
+
+    /// The new file or folder it makes, which goes again when it's stopped.
+    pub fn makes(&self) -> Option<PathBuf> {
+        match self {
+            Self::Extract { into, .. } => Some(into.clone()),
+            Self::Pack { output, .. } | Self::Image { output, .. } => Some(output.clone()),
+            Self::Move { to, .. } => Some(to.clone()),
+            Self::Run { program, args, .. } if WRITES_LAST.contains(&program.as_str()) => {
+                args.last().map(PathBuf::from)
+            }
+            Self::Run { .. } | Self::MakeDir(_) | Self::Remove(_) => None,
+        }
+    }
+
+    /// Whether it counts in how far the plan is: the others take no time.
+    pub fn counts(&self) -> bool {
+        !matches!(self, Self::MakeDir(_) | Self::Move { .. } | Self::Remove(_))
     }
 }
 
@@ -71,27 +95,15 @@ const WRITES_LAST: [&str; 7] = [
 ];
 
 impl Plan {
-    /// What it makes: files and folders under new names, never the dropped
-    /// files. Stopping it removes them, half written or not.
-    pub fn made(&self) -> Vec<PathBuf> {
-        let mut made: Vec<PathBuf> = self
-            .steps
+    /// Its scratch folders, which never outlast it.
+    pub fn scratch(&self) -> Vec<PathBuf> {
+        self.steps
             .iter()
             .filter_map(|step| match step {
-                Step::MakeDir(folder) => Some(folder.clone()),
-                Step::Move { to, .. } => Some(to.clone()),
-                Step::Image { output, .. } | Step::Output(output) => Some(output.clone()),
-                Step::Remove(_) => None,
-                Step::Run { program, args, .. } if WRITES_LAST.contains(&program.as_str()) => {
-                    args.last().map(PathBuf::from)
-                }
-                Step::Run { .. } => None,
+                Step::MakeDir(folder) | Step::Remove(folder) => Some(folder.clone()),
+                _ => None,
             })
-            .chain(self.result.clone())
-            .collect();
-        made.sort();
-        made.dedup();
-        made
+            .collect()
     }
 }
 
@@ -356,12 +368,55 @@ fn full_extension(path: &Path) -> String {
     match extension(path).as_str() {
         "tgz" => "tar.gz".to_owned(),
         "txz" => "tar.xz".to_owned(),
-        "tbz2" => "tar.bz2".to_owned(),
+        "tbz" | "tbz2" => "tar.bz2".to_owned(),
+        "tzst" => "tar.zst".to_owned(),
         other => other.to_owned(),
     }
 }
 
-/// A file's name without its extension, all of it for a compressed tar.
+/// Which part of a RAR in parts a file is, from its name:
+/// `film.part2.rar` is `film`, and the `2`.
+fn part(path: &Path) -> Option<(String, String)> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.get(..name.len().checked_sub(4)?)?;
+    let at = stem.rfind('.')?;
+    let (whole, number) = (&stem[..at], stem[at + 1..].to_lowercase());
+    let number = number.strip_prefix("part")?;
+    let part = name.to_lowercase().ends_with(".rar")
+        && !whole.is_empty()
+        && !number.is_empty()
+        && number.bytes().all(|byte| byte.is_ascii_digit());
+    part.then(|| (whole.to_owned(), number.to_owned()))
+}
+
+/// The archives among `files`, each once: a RAR in parts reads from its
+/// first, whichever of them were dropped.
+fn archives(files: &[Dropped]) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for file in files.iter().filter(|file| file.kind == Kind::Archive) {
+        let first = match part(&file.path) {
+            Some((whole, number)) if number.parse() != Ok(1) => {
+                let first = format!("{:0>width$}", 1, width = number.len());
+                // `part` as it's written there: Part2.rar goes with Part1.rar.
+                let name = name(&file.path);
+                let at = whole.len() + ".part".len();
+                file.path.with_file_name(format!(
+                    "{}{first}{}",
+                    &name[..at],
+                    &name[at + number.len()..]
+                ))
+            }
+            _ => file.path.clone(),
+        };
+        if !found.contains(&first) {
+            found.push(first);
+        }
+    }
+    found
+}
+
+/// A file's name without its extension: all of it for a compressed tar, and
+/// without the number for a part of a RAR.
 fn full_stem(path: &Path) -> String {
     let name = path
         .file_name()
@@ -369,7 +424,7 @@ fn full_stem(path: &Path) -> String {
         .unwrap_or_default();
     match name.to_lowercase().find(".tar.") {
         Some(at) => name[..at].to_owned(),
-        None => stem(path),
+        None => part(path).map_or_else(|| stem(path), |(whole, _)| whole),
     }
 }
 
@@ -515,14 +570,6 @@ pub fn missing(
             "Install pandoc to convert Markdown and HTML",
         );
     }
-    hint(
-        wants("extract") && has(Kind::Archive) && !any(&["bsdtar", "unzip", "tar", "7z"]),
-        "Install libarchive (bsdtar) to extract archives",
-    );
-    hint(
-        wants("convert") && has(Kind::Archive) && !any(&["bsdtar", "7z"]),
-        "Install libarchive (bsdtar) or 7-Zip to convert to and from 7z",
-    );
     let pdfs = files.iter().filter(|file| file.kind == Kind::Pdf).count();
     hint(
         wants("merge") && pdfs >= 2 && !any(&["pdfunite", "qpdf"]),
@@ -550,90 +597,41 @@ pub fn plan(
     match action {
         "zip" => {
             let stem = match files {
+                // A folder's name has no extension: `mochi-0.5` is all of it.
+                [one] if one.kind == Kind::Folder => name(&one.path),
                 [one] => stem(&one.path),
                 _ => "Archive".to_owned(),
             };
             let out = unique(&parent, &stem, "zip");
-            // Names relative to the folder they share, so the archive holds
-            // them without their whole path.
-            let together = files.iter().all(|file| file.path.parent() == Some(&parent));
-            let names = files.iter().map(|file| match file.path.file_name() {
-                Some(name) if together => name.to_os_string(),
-                _ => os(&file.path),
-            });
-            let program =
-                pick(&["zip", "bsdtar"], installed).ok_or_else(|| missing("Compressing"))?;
-            let head: [OsString; 3] = if program == "zip" {
-                ["-r".into(), "-q".into(), os(&out)]
-            } else {
-                ["-a".into(), "-cf".into(), os(&out)]
-            };
             Ok(Plan {
-                steps: vec![Step::run(
-                    program,
-                    head.into_iter().chain(names).collect(),
-                    &parent,
-                )],
+                steps: vec![Step::Pack {
+                    inputs: files.iter().map(|file| file.path.clone()).collect(),
+                    inside: false,
+                    output: out.clone(),
+                }],
                 done: format!("Saved {}", name(&out)),
                 result: Some(out),
             })
         }
         "extract" => {
-            let archives: Vec<&Dropped> = files
-                .iter()
-                .filter(|file| file.kind == Kind::Archive)
-                .collect();
-            if archives.is_empty() {
-                return Err("no archive was dropped".into());
-            }
-            let mut steps = Vec::new();
-            let mut last = None;
+            let archives = archives(files);
+            let mut folders: Vec<PathBuf> = Vec::new();
             for archive in &archives {
-                let name = archive
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                // backup.tar.gz → backup
-                let stem = name
-                    .split_once(".tar.")
-                    .map(|(stem, _)| stem.to_owned())
-                    .unwrap_or_else(|| stem(&archive.path));
-                let directory = archive.path.parent().unwrap_or(&parent).to_path_buf();
-                let into = unique(&directory, &stem, "");
-                let kind = extension(&archive.path);
-                let program = if installed("bsdtar") {
-                    "bsdtar"
-                } else if kind == "zip" && installed("unzip") {
-                    "unzip"
-                } else if (kind == "7z" || kind == "rar") && installed("7z") {
-                    "7z"
-                } else if !matches!(kind.as_str(), "zip" | "7z" | "rar") && installed("tar") {
-                    "tar"
-                } else {
-                    return Err(missing("Extracting"));
-                };
-                let (path, target) = (os(&archive.path), os(&into));
-                let args: Vec<OsString> = match program {
-                    "unzip" => vec!["-q".into(), path, "-d".into(), target],
-                    "7z" => {
-                        let mut out = OsString::from("-o");
-                        out.push(&target);
-                        vec!["x".into(), "-y".into(), out, path]
-                    }
-                    _ => vec!["-xf".into(), path, "-C".into(), target],
-                };
-                steps.push(Step::MakeDir(into.clone()));
-                steps.push(Step::run(program, args, &directory));
-                last = Some(into);
+                let directory = archive.parent().unwrap_or(&parent);
+                folders.push(free(directory, &full_stem(archive), "", &folders));
             }
+            let last = folders.last().ok_or("no archive was dropped")?.clone();
             Ok(Plan {
-                done: match (archives.len(), &last) {
-                    (1, Some(into)) => format!("Extracted to {}", name(into)),
-                    (count, _) => format!("Extracted {count} archives"),
+                done: match folders.len() {
+                    1 => format!("Extracted to {}", name(&last)),
+                    count => format!("Extracted {count} archives"),
                 },
-                steps,
-                result: last,
+                steps: archives
+                    .into_iter()
+                    .zip(folders)
+                    .map(|(archive, into)| Step::Extract { archive, into })
+                    .collect(),
+                result: Some(last),
             })
         }
         "merge" => {
@@ -711,8 +709,15 @@ fn convert(
         .iter()
         .find(|format| format.extension == target)
         .ok_or_else(|| format!("no format {target}"))?;
-    let inputs: Vec<&Dropped> = files
-        .iter()
+    // Of an archive in parts, only the first.
+    let others = files.iter().filter(|file| file.kind != Kind::Archive);
+    let archives = archives(files).into_iter().map(|path| Dropped {
+        path,
+        kind: Kind::Archive,
+    });
+    let inputs: Vec<Dropped> = others
+        .cloned()
+        .chain(archives)
         .filter(|file| {
             format.from.contains(&file.kind) && !same_format(&full_extension(&file.path), target)
         })
@@ -723,8 +728,8 @@ fn convert(
     // The files whose program is missing stay as they are; the others
     // convert. Only when none can is it an error.
     let mut steps = Vec::new();
-    let mut last = None;
-    let mut converted = 0;
+    // `cat.webp` and `cat.gif` both want `cat.png`: the second gets another.
+    let mut made: Vec<PathBuf> = Vec::new();
     let mut first_error = None;
     for file in &inputs {
         let directory = file
@@ -732,28 +737,27 @@ fn convert(
             .parent()
             .unwrap_or_else(|| Path::new("/"))
             .to_path_buf();
-        let out = unique(&directory, &full_stem(&file.path), target);
+        let out = free(&directory, &full_stem(&file.path), target, &made);
         match convert_one(file, &out, target, installed) {
             Ok(more) => {
                 steps.extend(more);
-                last = Some(out);
-                converted += 1;
+                made.push(out);
             }
             Err(error) => {
                 first_error.get_or_insert(error);
             }
         }
     }
-    if converted == 0 {
+    let Some(last) = made.last().cloned() else {
         return Err(first_error.unwrap_or_else(|| format!("nothing converts to {}", format.label)));
-    }
+    };
     Ok(Plan {
-        done: match (converted, &last) {
-            (1, Some(out)) => format!("Saved {}", name(out)),
-            (count, _) => format!("Converted {count} files to {}", format.label),
+        done: match made.len() {
+            1 => format!("Saved {}", name(&last)),
+            count => format!("Converted {count} files to {}", format.label),
         },
         steps,
-        result: last,
+        result: Some(last),
     })
 }
 
@@ -846,101 +850,35 @@ fn convert_one(
                 &directory,
             )])
         }
-        (Kind::Archive, _) => repack(file, out, target, &directory, installed),
+        (Kind::Archive, _) => Ok(repack(&file.path, out, &directory)),
         _ => Err(format!("{} doesn't convert to {target}", name(&file.path))),
     }
 }
 
-/// The program GNU tar compresses a format with, when it needs one.
-fn compressor(target: &str) -> Option<&'static str> {
-    match target {
-        "tar.gz" => Some("gzip"),
-        "tar.xz" => Some("xz"),
-        "tar.zst" => Some("zstd"),
-        _ => None,
-    }
-}
-
 /// An archive in another format: its files out into a scratch folder,
-/// then packed again. bsdtar reads and writes them all; without it,
-/// unzip, tar and 7z read, and zip, tar and 7z write.
-fn repack(
-    file: &Dropped,
-    out: &Path,
-    target: &str,
-    directory: &Path,
-    installed: &impl Fn(&str) -> bool,
-) -> Result<Vec<Step>, String> {
-    let source = full_extension(&file.path);
+/// then packed again, what was in the old one and not the folder.
+fn repack(archive: &Path, out: &Path, directory: &Path) -> Vec<Step> {
+    // `out`'s name is free, and so is this one with it.
     let scratch = directory.join(format!(
         ".mochi-repack-{}-{}",
         std::process::id(),
-        full_stem(out)
+        name(out)
     ));
-    let (input, folder) = (os(&file.path), os(&scratch));
-    let unpack = if installed("bsdtar") {
-        Step::run(
-            "bsdtar",
-            vec!["-xf".into(), input, "-C".into(), folder],
-            directory,
-        )
-    } else if source == "zip" && installed("unzip") {
-        Step::run(
-            "unzip",
-            vec!["-q".into(), input, "-d".into(), folder],
-            directory,
-        )
-    } else if matches!(source.as_str(), "7z" | "rar" | "zip") && installed("7z") {
-        let mut into = OsString::from("-o");
-        into.push(&folder);
-        Step::run("7z", vec!["x".into(), "-y".into(), into, input], directory)
-    } else if source.starts_with("tar") && installed("tar") {
-        Step::run(
-            "tar",
-            vec!["-xf".into(), input, "-C".into(), folder],
-            directory,
-        )
-    } else {
-        return Err(format!("reading .{source} archives needs bsdtar"));
-    };
-    // Packed from inside the folder, so the archive holds what was in the
-    // old one, not the folder.
-    let pack = if installed("bsdtar") {
-        Step::run(
-            "bsdtar",
-            vec!["-a".into(), "-cf".into(), os(out), ".".into()],
-            &scratch,
-        )
-    } else if target == "zip" && installed("zip") {
-        Step::run(
-            "zip",
-            vec!["-r".into(), "-q".into(), os(out), ".".into()],
-            &scratch,
-        )
-    } else if target == "7z" && installed("7z") {
-        Step::run(
-            "7z",
-            vec!["a".into(), "-y".into(), os(out), ".".into()],
-            &scratch,
-        )
-    } else if target.starts_with("tar")
-        && installed("tar")
-        && compressor(target).is_none_or(installed)
-    {
-        Step::run("tar", vec!["-caf".into(), os(out), ".".into()], &scratch)
-    } else {
-        return Err(format!("writing .{target} archives needs bsdtar"));
-    };
-    Ok(vec![
-        Step::MakeDir(scratch.clone()),
-        unpack,
-        pack,
-        Step::Output(out.to_owned()),
+    vec![
+        Step::Extract {
+            archive: archive.to_owned(),
+            into: scratch.clone(),
+        },
+        Step::Pack {
+            inputs: vec![scratch.clone()],
+            inside: true,
+            output: out.to_owned(),
+        },
         Step::Remove(scratch),
-    ])
+    ]
 }
 
-fn name(path: &Path) -> String {
+pub fn name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -1015,7 +953,9 @@ mod tests {
         let found = ids(&offered(&webp, &all(), &nothing));
         assert_eq!(
             found,
-            ["to-png", "to-jpg", "to-gif", "to-bmp", "to-tiff", "to-ico"]
+            [
+                "zip", "to-png", "to-jpg", "to-gif", "to-bmp", "to-tiff", "to-ico"
+            ]
         );
         let converted = plan("to-png", &webp, &nothing).unwrap();
         assert_eq!(
@@ -1082,32 +1022,116 @@ mod tests {
 
     #[test]
     fn archives_convert_to_other_archives() {
-        let everything = |_: &str| true;
+        // In Mochi itself, so with nothing installed.
+        let nothing = |_: &str| false;
         let seven = [file("/nowhere/backup.7z", Kind::Archive)];
-        let found = ids(&offered(&seven, &all(), &everything));
-        for format in ["to-zip", "to-tar", "to-tar.gz", "to-tar.xz", "to-tar.zst"] {
-            assert!(found.contains(&format.to_owned()), "{format}");
-        }
-        assert!(!found.contains(&"to-7z".to_owned()));
-        // A compressed tar is that format, not "gz".
-        let tarball = [file("/nowhere/backup.tar.gz", Kind::Archive)];
-        assert!(!ids(&offered(&tarball, &all(), &everything)).contains(&"to-tar.gz".to_owned()));
-        let zip = plan("to-zip", &tarball, &|program: &str| {
-            program == "tar" || program == "zip"
-        })
-        .unwrap();
-        assert!(matches!(zip.steps[0], Step::MakeDir(_)));
-        assert_eq!(args(&zip.steps[1])[0], "-xf");
         assert_eq!(
-            args(&zip.steps[2]),
-            ["-r", "-q", "/nowhere/backup.zip", "."]
+            ids(&offered(&seven, &all(), &nothing)),
+            [
+                "zip",
+                "extract",
+                "to-zip",
+                "to-tar",
+                "to-tar.gz",
+                "to-tar.xz",
+                "to-tar.zst"
+            ]
         );
-        assert!(matches!(zip.steps[4], Step::Remove(_)));
-        // Stopping removes the new archive and the scratch folder.
-        assert!(zip.made().contains(&PathBuf::from("/nowhere/backup.zip")));
-        assert_eq!(zip.made().len(), 2);
-        // Without a program that reads it, a 7z stays.
-        assert!(plan("to-zip", &seven, &|program: &str| program == "zip").is_err());
+        assert!(missing(&seven, &all(), &nothing).is_empty());
+        // A compressed tar is that format, not "gz".
+        for name in ["backup.tar.gz", "backup.tgz"] {
+            let tarball = [file(&format!("/nowhere/{name}"), Kind::Archive)];
+            let found = ids(&offered(&tarball, &all(), &nothing));
+            assert!(!found.contains(&"to-tar.gz".to_owned()), "{name}");
+            assert!(found.contains(&"to-7z".to_owned()), "{name}");
+        }
+        let tarball = [file("/nowhere/backup.tar.gz", Kind::Archive)];
+        let zip = plan("to-zip", &tarball, &nothing).unwrap();
+        let Step::Extract { archive, into } = &zip.steps[0] else {
+            panic!("{:?}", zip.steps)
+        };
+        assert_eq!(archive, Path::new("/nowhere/backup.tar.gz"));
+        assert_eq!(
+            zip.steps[1..],
+            [
+                Step::Pack {
+                    inputs: vec![into.clone()],
+                    inside: true,
+                    output: "/nowhere/backup.zip".into(),
+                },
+                Step::Remove(into.clone()),
+            ]
+        );
+        assert_eq!(zip.scratch(), std::slice::from_ref(into));
+        assert_eq!(zip.done, "Saved backup.zip");
+    }
+
+    #[test]
+    fn a_rar_in_parts_is_one_archive() {
+        let nothing = |_: &str| false;
+        let archive = |name: &str| file(&format!("/nowhere/{name}"), Kind::Archive);
+        // Whichever were dropped, in any order, it begins with the first.
+        for dropped in [
+            vec!["film.part01.rar", "film.part02.rar", "film.part03.rar"],
+            vec!["film.part03.rar", "film.part01.rar"],
+            vec!["film.part02.rar"],
+        ] {
+            let files: Vec<Dropped> = dropped.into_iter().map(archive).collect();
+            let extract = plan("extract", &files, &nothing).unwrap();
+            assert_eq!(
+                extract.steps,
+                [Step::Extract {
+                    archive: "/nowhere/film.part01.rar".into(),
+                    into: "/nowhere/film".into()
+                }]
+            );
+            assert_eq!(extract.done, "Extracted to film");
+            let zip = plan("to-zip", &files, &nothing).unwrap();
+            assert_eq!(zip.done, "Saved film.zip");
+        }
+        assert_eq!(
+            archives(&[archive("A.Part2.RAR")]),
+            [PathBuf::from("/nowhere/A.Part1.RAR")]
+        );
+        // Names that only look like it.
+        for name in [
+            "my.party.rar",
+            "part2.rar",
+            "film.part2.zip",
+            "é.rar",
+            "rar",
+        ] {
+            assert_eq!(part(Path::new(name)), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn two_results_never_get_one_name() {
+        let nothing = |_: &str| false;
+        let archives = [
+            file("/nowhere/backup.zip", Kind::Archive),
+            file("/nowhere/backup.tar.gz", Kind::Archive),
+        ];
+        let into =
+            |plan: Plan| -> Vec<PathBuf> { plan.steps.iter().filter_map(Step::makes).collect() };
+        assert_eq!(
+            into(plan("extract", &archives, &nothing).unwrap()),
+            [
+                PathBuf::from("/nowhere/backup"),
+                PathBuf::from("/nowhere/backup 2")
+            ]
+        );
+        let images = [
+            file("/nowhere/cat.webp", Kind::Image),
+            file("/nowhere/cat.gif", Kind::Image),
+        ];
+        assert_eq!(
+            into(plan("to-png", &images, &nothing).unwrap()),
+            [
+                PathBuf::from("/nowhere/cat.png"),
+                PathBuf::from("/nowhere/cat 2.png")
+            ]
+        );
     }
 
     #[test]
@@ -1138,24 +1162,22 @@ mod tests {
             file("/nowhere/a.mp4", Kind::Video),
             file("/nowhere/b.mkv", Kind::Video),
         ];
-        let webm = plan("to-webm", &videos, &everything).unwrap();
+        let made =
+            |plan: Plan| -> Vec<PathBuf> { plan.steps.iter().filter_map(Step::makes).collect() };
         assert_eq!(
-            webm.made(),
+            made(plan("to-webm", &videos, &everything).unwrap()),
             [
                 PathBuf::from("/nowhere/a.webm"),
                 PathBuf::from("/nowhere/b.webm")
             ]
         );
         let archive = [file("/nowhere/backup.zip", Kind::Archive)];
-        let extract = plan("extract", &archive, &everything).unwrap();
-        assert_eq!(extract.made(), [PathBuf::from("/nowhere/backup")]);
-        // Copying makes nothing to undo.
-        assert!(
-            plan("copy", &videos, &everything)
-                .unwrap()
-                .made()
-                .is_empty()
+        assert_eq!(
+            made(plan("extract", &archive, &everything).unwrap()),
+            [PathBuf::from("/nowhere/backup")]
         );
+        // Copying makes nothing to undo.
+        assert!(made(plan("copy", &videos, &everything).unwrap()).is_empty());
     }
 
     #[test]
@@ -1213,19 +1235,29 @@ mod tests {
             args(&merge.steps[0]),
             ["/nowhere/a.pdf", "/nowhere/b.pdf", "/nowhere/Merged.pdf"]
         );
-        let zip = plan("zip", &pdfs, &only("zip")).unwrap();
+        let zip = plan("zip", &pdfs, &only("")).unwrap();
         assert_eq!(
-            args(&zip.steps[0]),
-            ["-r", "-q", "/nowhere/Archive.zip", "a.pdf", "b.pdf"]
+            zip.steps,
+            [Step::Pack {
+                inputs: vec!["/nowhere/a.pdf".into(), "/nowhere/b.pdf".into()],
+                inside: false,
+                output: "/nowhere/Archive.zip".into()
+            }]
         );
         assert_eq!(zip.done, "Saved Archive.zip");
+        // A folder's name has no extension to leave out.
+        let folder = [file("/nowhere/mochi-0.5", Kind::Folder)];
+        let zip = plan("zip", &folder, &only("")).unwrap();
+        assert_eq!(zip.done, "Saved mochi-0.5.zip");
 
         let archive = [file("/nowhere/backup.tar.gz", Kind::Archive)];
-        let extract = plan("extract", &archive, &only("tar")).unwrap();
-        assert_eq!(extract.steps[0], Step::MakeDir("/nowhere/backup".into()));
+        let extract = plan("extract", &archive, &only("")).unwrap();
         assert_eq!(
-            args(&extract.steps[1]),
-            ["-xf", "/nowhere/backup.tar.gz", "-C", "/nowhere/backup"]
+            extract.steps,
+            [Step::Extract {
+                archive: "/nowhere/backup.tar.gz".into(),
+                into: "/nowhere/backup".into()
+            }]
         );
         assert_eq!(extract.done, "Extracted to backup");
     }

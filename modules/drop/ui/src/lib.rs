@@ -8,12 +8,13 @@ mod actions;
 mod hint;
 mod notice;
 mod progress;
+mod unlock;
 
 /// The module id the views register under.
 pub const MODULE: &str = "drop";
 
 /// Files that are helper components, not views the daemon names.
-pub const COMPONENTS: &[&str] = &[];
+pub const COMPONENTS: &[&str] = &["Unlock"];
 
 pub fn register(reg: &mut Registry) {
     actions::register(reg);

@@ -1,7 +1,8 @@
 //! Drop: files dragged onto the island. While they hover, the island says
 //! to drop them; once dropped, it names what came and offers what fits:
 //! compress, extract, merge PDFs, convert images, copy the paths, open.
-//! New files go next to the first dropped one, never over an old one.
+//! New files go next to the first dropped one, never over an old one. An
+//! archive with a password has the panel ask for it.
 //!
 //! The island sends `hover on`, `hover off` and `files`; nothing else needs
 //! to call it. `mochi ipc drop files` takes paths too, one a line.
@@ -14,11 +15,14 @@
 //! ```
 
 mod actions;
+mod archive;
 mod files;
 mod tour;
+mod work;
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use mochi_core::{
@@ -30,8 +34,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::actions::{Plan, Step};
 use crate::files::Dropped;
+use crate::work::{Ended, Stop, Work};
 
 /// The views mochi-ui draws for this module.
 pub const VIEWS: &[&str] = &["Actions", "Hint", "Notice", "Progress"];
@@ -40,6 +44,9 @@ pub const VIEWS: &[&str] = &["Actions", "Hint", "Notice", "Progress"];
 const HINT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the panel stays after an action is done.
 const DONE_TIMEOUT: Duration = Duration::from_secs(4);
+/// How long the panel still asks for a password once it's given: a wrong one
+/// fails sooner, and the actions don't flash in between.
+const TRY: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Default)]
 pub struct DropModule;
@@ -134,8 +141,6 @@ impl Module for DropModule {
         let wants = |id: &str| settings.actions.iter().any(|action| action == id);
         let mut needs = Vec::new();
         for (id, program, purpose) in [
-            ("zip", "zip", "Compressing dropped files"),
-            ("extract", "bsdtar", "Extracting dropped archives"),
             ("merge", "pdfunite", "Merging dropped PDFs"),
             ("convert", "ffmpeg", "Converting dropped videos and sound"),
             (
@@ -182,6 +187,11 @@ impl Module for DropModule {
                 "zip, extract, merge, copy, open, or to- and a format, like to-png",
             )),
             ActionSpec::new("stop", "Stop the action running, and remove what it made"),
+            ActionSpec::new(
+                "password",
+                "Try again with the password of the archive the panel asks about",
+            )
+            .arg(ArgSpec::string("password", "Its password").rest()),
             ActionSpec::new("encoder", "Pick the video encoder for conversions").arg(
                 ArgSpec::string(
                     "encoder",
@@ -206,16 +216,17 @@ impl Module for DropModule {
                 panel: None,
                 files: Vec::new(),
                 running: None,
+                asking: None,
+                runs: 0,
                 message: None,
                 failed: false,
                 result: None,
                 finished,
                 closing: None,
+                trying: None,
                 progress,
                 bubble: None,
                 working: Value::Null,
-                task: None,
-                making: Vec::new(),
                 encoder: settings.video_encoder.clone(),
                 encoders: None,
             };
@@ -231,6 +242,7 @@ impl Module for DropModule {
                             if state.panel == Some(activity) {
                                 state.panel = None;
                                 state.closing = None;
+                                state.asking = None;
                             }
                         }
                         // The progress bubble opens the panel again.
@@ -239,12 +251,13 @@ impl Module for DropModule {
                         }
                         Some(_) => {}
                     },
-                    Some((action, outcome)) = results.recv() => state.finish(&ctx, action, outcome),
-                    Some(fraction) = progressed.recv() => state.progressed(&ctx, fraction),
+                    Some((id, work, ended)) = results.recv() => state.finish(&ctx, id, work, ended),
+                    Some((id, fraction)) = progressed.recv() => state.progressed(&ctx, id, fraction),
                     _ = sleep_until(state.closing), if state.closing.is_some() => {
                         state.closing = None;
                         state.close(&ctx);
                     }
+                    _ = sleep_until(state.trying), if state.trying.is_some() => state.show_running(&ctx),
                 }
             }
         })
@@ -258,7 +271,30 @@ async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     }
 }
 
-type Outcome = Result<Plan, String>;
+/// The action running now. Dropping it stops the action, so one never
+/// outlives the module.
+#[derive(Debug)]
+struct Running {
+    /// Which run it is: what a stopped one still sends isn't the next one's.
+    id: u64,
+    action: String,
+    stop: Arc<Stop>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.ask();
+    }
+}
+
+/// An action waiting for an archive's password.
+#[derive(Debug)]
+struct Asking {
+    work: Work,
+    archive: String,
+    /// The last one given didn't open it.
+    wrong: bool,
+}
 
 #[derive(Debug)]
 struct State {
@@ -266,17 +302,21 @@ struct State {
     hint: Option<ActivityId>,
     panel: Option<ActivityId>,
     files: Vec<Dropped>,
-    /// The action running now.
-    running: Option<String>,
+    running: Option<Running>,
+    asking: Option<Asking>,
+    /// How many ran so far, for their ids.
+    runs: u64,
     /// What the last action did, or why it failed.
     message: Option<String>,
     failed: bool,
     result: Option<PathBuf>,
-    finished: mpsc::UnboundedSender<(String, Outcome)>,
+    finished: mpsc::UnboundedSender<(u64, Work, Ended)>,
     /// When the panel closes, after an action is done.
     closing: Option<tokio::time::Instant>,
-    /// How far the running action is, from 0 to 1.
-    progress: mpsc::UnboundedSender<f64>,
+    /// When a password given isn't wrong, and what goes on with it shows.
+    trying: Option<tokio::time::Instant>,
+    /// How far a run is, from 0 to 1.
+    progress: mpsc::UnboundedSender<(u64, f64)>,
     /// The bubble while an action runs, and what it shows.
     bubble: Option<BubbleId>,
     working: Value,
@@ -284,9 +324,6 @@ struct State {
     /// has, asked once.
     encoder: String,
     encoders: Option<Vec<&'static actions::Encoder>>,
-    /// The running action's task, which stopping drops, and what it makes.
-    task: Option<tokio::task::JoinHandle<()>>,
-    making: Vec<PathBuf>,
 }
 
 impl State {
@@ -328,6 +365,7 @@ impl State {
                     self.failed = false;
                     self.result = None;
                     self.closing = None;
+                    self.asking = None;
                     self.open(ctx);
                     Ok(())
                 }
@@ -353,6 +391,7 @@ impl State {
                 Ok(())
             }
             "stop" => self.stop(ctx),
+            "password" => self.answer(command.args.str("password").unwrap_or_default()),
             "encoder" => {
                 let asked = command.args.str("encoder").unwrap_or_default();
                 if asked == "auto" || asked.is_empty() {
@@ -388,76 +427,93 @@ impl State {
         if !self.encoder.is_empty() {
             actions::use_encoder(&mut plan, &self.encoder);
         }
-        self.running = Some(action.to_owned());
+        self.asking = None;
+        self.begin(Work::new(action, plan));
+        self.show_running(ctx);
+        Ok(())
+    }
+
+    /// Runs `work` from where it is.
+    fn begin(&mut self, mut work: Work) {
+        self.runs += 1;
+        let (id, stop) = (self.runs, Arc::new(Stop::default()));
+        let action = work.action.clone();
+        self.running = Some(Running {
+            id,
+            action: action.clone(),
+            stop: Arc::clone(&stop),
+        });
         self.message = None;
+        self.failed = false;
         self.closing = None;
-        self.update(ctx);
-        // A bubble follows it, so the panel can close meanwhile.
         let label = actions::offered(&self.files, &self.enabled, &mochi_core::process::installed)
             .into_iter()
             .find(|offered| offered.id == action)
             .map(|offered| offered.label)
-            .unwrap_or_else(|| action.to_owned());
+            .unwrap_or_else(|| action.clone());
         self.working = json!({
-            "icon": actions::icon(action, &self.files),
+            "icon": actions::icon(&action, &self.files),
             "doing": if action.starts_with("to-") { format!("Converting to {label}") } else { label },
             "files": files::summary(&self.files),
             "progress": 0.0,
         });
-        self.bubble = Some(ctx.show_bubble(self.bubble_spec()));
-        self.making = plan.made();
         let finished = self.finished.clone();
         let progress = self.progress.clone();
-        let action = action.to_owned();
-        self.task = Some(tokio::spawn(async move {
-            let outcome = execute(&plan, &progress).await.map(|()| plan);
-            let _ = finished.send((action, outcome));
-        }));
-        Ok(())
+        tokio::spawn(async move {
+            let ended = work
+                .go(&stop, move |fraction| {
+                    let _ = progress.send((id, fraction));
+                })
+                .await;
+            let _ = finished.send((id, work, ended));
+        });
     }
 
-    /// Stops the running action: dropping its task kills the program it
-    /// runs, then what it made goes, half written or not.
+    /// Shows that an action runs, in the panel and in a bubble that follows
+    /// it, so the panel can close meanwhile.
+    fn show_running(&mut self, ctx: &ModuleCtx) {
+        self.trying = None;
+        self.update(ctx);
+        self.bubble = Some(ctx.show_bubble(self.bubble_spec()));
+    }
+
+    /// Stops the running action, which then removes what it made; or gives
+    /// up on an archive whose password isn't known, and keeps the ones
+    /// before it.
     fn stop(&mut self, ctx: &ModuleCtx) -> Result<(), String> {
-        let task = self.task.take().ok_or("nothing is running")?;
-        task.abort();
-        let action = self.running.take().unwrap_or_default();
-        for path in std::mem::take(&mut self.making) {
-            let removed = if path.is_dir() {
-                std::fs::remove_dir_all(&path)
-            } else {
-                std::fs::remove_file(&path)
-            };
-            match removed {
-                Ok(()) => {
-                    tracing::debug!(path = %path.display(), "removed what a stopped action made")
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    tracing::warn!(path = %path.display(), %error, "can't remove what a stopped action made")
-                }
-            }
+        if let Some(asking) = self.asking.take() {
+            self.message = asking.work.so_far();
+            self.failed = false;
+            self.result = asking.work.kept().pop();
+            self.update(ctx);
+            return Ok(());
         }
-        // The scratch folders.
-        if let Some(parent) = self.files.first().and_then(|file| file.path.parent())
-            && let Ok(entries) = std::fs::read_dir(parent)
-        {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                // LibreOffice's folder, and an archive's scratch folder.
-                if name.starts_with(".mochi-convert-") || name.starts_with(".mochi-repack-") {
-                    let _ = std::fs::remove_dir_all(entry.path());
-                }
-            }
-        }
+        let running = self.running.take().ok_or("nothing is running")?;
+        running.stop.ask();
+        self.trying = None;
         if let Some(bubble) = self.bubble.take() {
             ctx.hide_bubble(bubble);
         }
-        tracing::info!(action, "stopped");
+        tracing::info!(action = running.action, "stopped");
         self.message = Some("Stopped".to_owned());
         self.failed = false;
         self.result = None;
         self.update(ctx);
+        Ok(())
+    }
+
+    /// Goes on with the password of the archive asked about.
+    fn answer(&mut self, password: &str) -> Result<(), String> {
+        if password.is_empty() {
+            return Err("type the archive's password".to_owned());
+        }
+        let mut asking = self
+            .asking
+            .take()
+            .ok_or("no archive asked for a password")?;
+        asking.work.unlock(password);
+        self.begin(asking.work);
+        self.trying = Some(tokio::time::Instant::now() + TRY);
         Ok(())
     }
 
@@ -469,20 +525,47 @@ impl State {
     }
 
     /// The running action moved on.
-    fn progressed(&mut self, ctx: &ModuleCtx, fraction: f64) {
+    fn progressed(&mut self, ctx: &ModuleCtx, id: u64, fraction: f64) {
+        if self.running.as_ref().is_none_or(|run| run.id != id) {
+            return;
+        }
+        self.working["progress"] = json!(fraction.clamp(0.0, 1.0));
         if let Some(bubble) = self.bubble {
-            self.working["progress"] = json!(fraction.clamp(0.0, 1.0));
             ctx.update_bubble(bubble, self.working.clone());
         }
     }
 
-    fn finish(&mut self, ctx: &ModuleCtx, action: String, outcome: Outcome) {
+    fn finish(&mut self, ctx: &ModuleCtx, id: u64, work: Work, ended: Ended) {
+        if self.running.as_ref().is_none_or(|run| run.id != id) {
+            // Stopped as it was done: it goes all the same.
+            tokio::spawn(work.undo());
+            return;
+        }
         self.running = None;
-        self.task = None;
-        self.making.clear();
+        self.trying = None;
         if let Some(bubble) = self.bubble.take() {
             ctx.hide_bubble(bubble);
         }
+        let action = work.action.clone();
+        let outcome = match ended {
+            Ended::Done => Ok(work.plan),
+            Ended::Failed(error) => Err(error),
+            // Stopping made it no longer the current one.
+            Ended::Stopped => return self.update(ctx),
+            Ended::Locked => {
+                let archive = work.archive().map(actions::name).unwrap_or_default();
+                let wrong = work.answered();
+                tracing::info!(action, wrong, "an archive has a password");
+                self.asking = Some(Asking {
+                    work,
+                    archive,
+                    wrong,
+                });
+                // To ask, even closed meanwhile.
+                self.open(ctx);
+                return;
+            }
+        };
         // Closed meanwhile: say how it went on the island.
         if self.panel.is_none() {
             let (icon, text) = match &outcome {
@@ -541,7 +624,14 @@ impl State {
                 Vec::new()
             },
             "encoder": self.encoder,
-            "running": self.running,
+            "running": self.running.as_ref().map(|running| &running.action),
+            // An archive to ask the password of, before anything else.
+            "password": self.asking.as_ref().map(|asking| json!({
+                "archive": asking.archive,
+                "wrong": asking.wrong,
+                "converting": asking.work.action != "extract",
+                "tries": self.runs,
+            })),
             "message": self.message,
             "failed": self.failed,
             "result": self.result.is_some(),
@@ -570,138 +660,11 @@ impl State {
     }
 
     fn close(&mut self, ctx: &ModuleCtx) {
+        // With the passwords given so far.
+        self.asking = None;
         if let Some(panel) = self.panel.take() {
             ctx.withdraw(panel);
         }
-    }
-}
-
-/// Runs a plan's steps in turn; the first to fail stops it, with what it
-/// printed.
-async fn execute(plan: &Plan, progress: &mpsc::UnboundedSender<f64>) -> Result<(), String> {
-    let total = plan.steps.len().max(1) as f64;
-    for (index, step) in plan.steps.iter().enumerate() {
-        let done = index as f64;
-        let _ = progress.send(done / total);
-        match step {
-            Step::MakeDir(folder) => tokio::fs::create_dir_all(folder)
-                .await
-                .map_err(|error| format!("can't make {}: {error}", folder.display()))?,
-            Step::Output(_) => {}
-            Step::Remove(folder) => {
-                let _ = tokio::fs::remove_dir_all(folder).await;
-            }
-            Step::Move { from, to } => {
-                tokio::fs::rename(from, to)
-                    .await
-                    .map_err(|error| format!("can't move {}: {error}", from.display()))?;
-                // The folder the program wrote in, now empty.
-                if let Some(folder) = from.parent() {
-                    let _ = tokio::fs::remove_dir(folder).await;
-                }
-            }
-            Step::Image { input, output } => {
-                let (input, output) = (input.clone(), output.clone());
-                tokio::task::spawn_blocking(move || actions::convert_image(&input, &output))
-                    .await
-                    .map_err(|error| error.to_string())??;
-            }
-            // Apps outlive Mochi, in their own scope.
-            Step::Run { program, args, .. } if program == "xdg-open" => {
-                let argv: Vec<String> = std::iter::once(program.clone())
-                    .chain(args.iter().map(|arg| arg.to_string_lossy().into_owned()))
-                    .collect();
-                mochi_core::process::spawn_detached(
-                    &mochi_core::process::in_app_scope(&argv),
-                    None,
-                )?;
-            }
-            Step::Run { program, args, cwd } if program == "ffmpeg" => {
-                ffmpeg(args, cwd, |fraction| {
-                    let _ = progress.send((done + fraction) / total);
-                })
-                .await?;
-            }
-            Step::Run { program, args, cwd } => {
-                let output = tokio::process::Command::new(program)
-                    .args(args)
-                    .current_dir(cwd)
-                    .stdin(Stdio::null())
-                    .kill_on_drop(true)
-                    .output()
-                    .await
-                    .map_err(|error| format!("can't run {program}: {error}"))?;
-                if !output.status.success() {
-                    let said = String::from_utf8_lossy(&output.stderr);
-                    let last = said
-                        .lines()
-                        .rev()
-                        .find(|line| !line.trim().is_empty())
-                        .unwrap_or("");
-                    return Err(format!("{program} failed: {}", last.trim()));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Runs ffmpeg, reporting how far into the input it is, from its
-/// `-progress` lines against the length ffprobe reads.
-async fn ffmpeg(
-    args: &[std::ffi::OsString],
-    cwd: &std::path::Path,
-    report: impl Fn(f64),
-) -> Result<(), String> {
-    use tokio::io::{AsyncBufReadExt, BufReader};
-
-    let input = args
-        .iter()
-        .position(|arg| arg == "-i")
-        .and_then(|index| args.get(index + 1));
-    let length = match input {
-        Some(input) => duration(input).await,
-        None => None,
-    };
-    let mut child = tokio::process::Command::new("ffmpeg")
-        .args(["-progress", "pipe:1", "-nostats"])
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| format!("can't run ffmpeg: {error}"))?;
-    let mut said = String::new();
-    let mut errors = child.stderr.take().map(BufReader::new);
-    if let Some(stdout) = child.stdout.take() {
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            // Microseconds, whatever the name says.
-            if let (Some(length), Some(time)) = (length, line.strip_prefix("out_time_us="))
-                && let Ok(micros) = time.trim().parse::<f64>()
-            {
-                report((micros / 1_000_000.0 / length).clamp(0.0, 1.0));
-            }
-        }
-    }
-    if let Some(errors) = &mut errors {
-        let _ = tokio::io::AsyncReadExt::read_to_string(errors, &mut said).await;
-    }
-    let status = child
-        .wait()
-        .await
-        .map_err(|error| format!("ffmpeg stopped: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        let last = said
-            .lines()
-            .rev()
-            .find(|line| !line.trim().is_empty())
-            .unwrap_or("");
-        Err(format!("ffmpeg failed: {}", last.trim()))
     }
 }
 
@@ -739,29 +702,6 @@ fn ffmpeg_encoders() -> Vec<&'static actions::Encoder> {
         .collect()
 }
 
-/// How long a video or a sound lasts, in seconds, from ffprobe.
-async fn duration(input: &std::ffi::OsStr) -> Option<f64> {
-    let output = tokio::process::Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "csv=p=0",
-        ])
-        .arg(input)
-        .stdin(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|length| *length > 0.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -779,42 +719,5 @@ mod tests {
         // The old names of the conversions still turn them on.
         let old = Settings::load(&table("actions = [\"zip\", \"png\", \"webp\"]")).unwrap();
         assert_eq!(old.actions, ["zip", "convert"]);
-    }
-
-    #[tokio::test]
-    async fn plans_run_their_programs() {
-        let dir = std::env::temp_dir().join(format!("mochi-drop-run-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let plan = Plan {
-            steps: vec![
-                Step::MakeDir(dir.join("made")),
-                Step::Run {
-                    program: "sh".into(),
-                    args: vec!["-c".into(), "echo hi > made/out.txt".into()],
-                    cwd: dir.clone(),
-                },
-            ],
-            done: "Done".into(),
-            result: None,
-        };
-        execute(&plan, &mpsc::unbounded_channel().0).await.unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.join("made/out.txt")).unwrap(),
-            "hi\n"
-        );
-        let failing = Plan {
-            steps: vec![Step::Run {
-                program: "sh".into(),
-                args: vec!["-c".into(), "echo broken >&2; exit 1".into()],
-                cwd: dir.clone(),
-            }],
-            ..plan
-        };
-        assert_eq!(
-            execute(&failing, &mpsc::unbounded_channel().0).await,
-            Err("sh failed: broken".into())
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -51,7 +51,7 @@ impl Kind {
                 Self::Document
             }
             "md" | "markdown" | "html" | "htm" | "rst" => Self::Text,
-            "zip" | "tar" | "tgz" | "txz" | "tbz2" | "7z" | "rar" => Self::Archive,
+            "zip" | "tar" | "tgz" | "txz" | "tbz" | "tbz2" | "tzst" | "7z" | "rar" => Self::Archive,
             "gz" | "xz" | "zst" | "bz2" if name.contains(".tar.") => Self::Archive,
             _ => Self::Other,
         }
@@ -165,18 +165,23 @@ pub fn summary(files: &[Dropped]) -> String {
 /// A path for something new next to `beside`: `name`, or `name 2`,
 /// `name 3` before the extension while one exists.
 pub fn unique(directory: &Path, stem: &str, extension: &str) -> PathBuf {
+    free(directory, stem, extension, &[])
+}
+
+/// [`unique`], and none of `taken` either: what else is about to be made.
+pub fn free(directory: &Path, stem: &str, extension: &str, taken: &[PathBuf]) -> PathBuf {
     let dotted = if extension.is_empty() {
         String::new()
     } else {
         format!(".{extension}")
     };
-    let first = directory.join(format!("{stem}{dotted}"));
-    if !first.exists() {
-        return first;
-    }
-    (2..)
-        .map(|number| directory.join(format!("{stem} {number}{dotted}")))
-        .find(|path| !path.exists())
+    (1..)
+        .map(|number| match number {
+            1 => directory.join(format!("{stem}{dotted}")),
+            _ => directory.join(format!("{stem} {number}{dotted}")),
+        })
+        // A link that leads nowhere has the name too.
+        .find(|path| !taken.contains(path) && path.symlink_metadata().is_err())
         .expect("some number is free")
 }
 
@@ -239,6 +244,8 @@ mod tests {
         std::fs::write(dir.join("Archive 2.zip"), "").unwrap();
         assert_eq!(unique(&dir, "Archive", "zip"), dir.join("Archive 3.zip"));
         assert_eq!(unique(&dir, "photos", ""), dir.join("photos"));
+        let taken = [dir.join("photos"), dir.join("photos 2")];
+        assert_eq!(free(&dir, "photos", "", &taken), dir.join("photos 3"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -2,6 +2,21 @@
 
 Mochi follows [semantic versioning](https://semver.org). Before 1.0, any minor release may change the config format, the protocol or the module interface; the changelog says when.
 
+## Unreleased
+
+### Added
+
+- Dropping an archive with a password on the island asks for it in the panel, then extracts or converts it. A wrong password asks again.
+
+### Changed
+
+- Mochi reads ZIP, 7z, RAR and tar archives by itself, and writes all of them but RAR. Compressing, extracting and converting archives no longer need `zip`, `unzip`, `tar`, `7z`, `bsdtar` or any other program.
+
+### Fixed
+
+- Two dropped archives or files with the same name, from two folders, no longer write over each other's result.
+- Compressing a folder with a dot in its name, like `mochi-0.5`, keeps the whole name.
+
 ## 0.5.5 - 2026-12-31
 
 ### Added

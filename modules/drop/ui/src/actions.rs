@@ -1,13 +1,14 @@
 //! `Actions.qml`: what was dropped and what to do with it, a button for
 //! each action that fits. While one runs, its button says so and Stop ends
 //! it, removing what it made; after, the result shows, with a way to its
-//! folder. Escape closes it.
+//! folder. An archive with a password asks for it first. Escape closes it.
 
 use gpui::{
-    AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Window, div, px,
 };
 use mochi_ui_kit::button::{Tone, button};
+use mochi_ui_kit::contrast::readable;
 use mochi_ui_kit::small::section_label;
 use mochi_ui_kit::symbol::symbol;
 use mochi_ui_kit::{
@@ -16,6 +17,7 @@ use mochi_ui_kit::{
 use serde::Deserialize;
 
 use crate::MODULE;
+use crate::unlock::{Ask, Unlock};
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -43,6 +45,8 @@ struct Payload {
     encoders: Vec<Encoder>,
     encoder: Option<String>,
     running: Option<String>,
+    /// An archive whose password it needs to go on.
+    password: Option<Ask>,
     message: Option<String>,
     failed: bool,
     result: bool,
@@ -96,9 +100,21 @@ impl Payload {
 // it never asks for more unless one button is wider than the column
 const WIDTH: f32 = 360.;
 
+/// The column inside the padding.
+pub(crate) fn column(t: &mochi_ui_kit::Theme) -> Pixels {
+    px(WIDTH) - t.padding * 2.
+}
+
 pub(crate) struct Actions {
     payload: Payload,
+    /// The form for an archive's password. It's kept while the password is
+    /// tried, so a wrong one is there to correct.
+    unlock: Option<Entity<Unlock>>,
     focus: FocusHandle,
+}
+
+pub(crate) fn close(cx: &mut App) {
+    cx.daemon().command("drop", "close", [] as [&str; 0]);
 }
 
 fn run(id: &str, cx: &mut App) {
@@ -115,7 +131,7 @@ fn flow(t: &mochi_ui_kit::Theme, buttons: Vec<AnyElement>) -> gpui::Div {
 }
 
 /// A line of caption text after a small symbol.
-fn note(
+pub(crate) fn note(
     icon: impl Into<SharedString>,
     color: gpui::Hsla,
     text: impl Into<SharedString>,
@@ -135,8 +151,30 @@ fn note(
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_size(t.text_caption)
-                .text_color(ink),
+                // `muted` and `danger` can be too light for small text.
+                .text_color(readable(ink, t.background, t.foreground)),
         )
+}
+
+impl Actions {
+    /// Brings the password's form in line with the payload.
+    fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match (self.payload.password.clone(), &self.unlock) {
+            (Some(ask), Some(unlock)) => {
+                unlock.update(cx, |unlock, cx| unlock.ask(ask, window, cx));
+            }
+            (Some(ask), None) => {
+                self.unlock = Some(cx.new(|cx| Unlock::new(ask, window, cx)));
+            }
+            (None, None) => {}
+            (None, Some(_)) => {
+                window.focus(&self.focus, cx);
+                if !self.payload.busy() {
+                    self.unlock = None;
+                }
+            }
+        }
+    }
 }
 
 impl MochiView for Actions {
@@ -144,20 +182,52 @@ impl MochiView for Actions {
         let focus = cx.focus_handle();
         // `focus: true`: Escape comes here first.
         window.focus(&focus, cx);
-        Self {
+        let mut view = Self {
             payload: payload(value),
+            unlock: None,
             focus,
-        }
+        };
+        view.ask(window, cx);
+        view
     }
 
-    fn set_payload(&mut self, value: &Value, _window: &mut Window, cx: &mut Context<Self>) {
+    fn set_payload(&mut self, value: &Value, window: &mut Window, cx: &mut Context<Self>) {
         self.payload = payload(value);
+        self.ask(window, cx);
         cx.notify();
     }
 }
 
 impl Render for Actions {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let content = match &self.unlock {
+            Some(unlock) if self.payload.password.is_some() => {
+                vec![unlock.clone().into_any_element()]
+            }
+            _ => self.content(cx),
+        };
+        div()
+            .key_context("DropActions")
+            .track_focus(&self.focus)
+            .on_key_down(|event, _, cx| {
+                if event.keystroke.key == "escape" {
+                    close(cx);
+                    cx.stop_propagation();
+                }
+            })
+            .w(px(WIDTH))
+            .p(t.padding)
+            .flex()
+            .flex_col()
+            .gap(t.space_medium)
+            .children(content)
+    }
+}
+
+impl Actions {
+    /// What came and what to do with it, from top to bottom.
+    fn content(&self, cx: &App) -> Vec<AnyElement> {
         let t = cx.theme();
         let p = &self.payload;
         let busy = p.busy();
@@ -215,8 +285,7 @@ impl Render for Actions {
         } else {
             Vec::new()
         };
-        // The column inside the padding.
-        let inner = px(WIDTH) - t.padding * 2.;
+        let inner = column(t);
         let mut column: Vec<AnyElement> = Vec::new();
         column.push(
             div()
@@ -240,7 +309,7 @@ impl Render for Actions {
             column.push(
                 t.text("Nothing to do with these")
                     .text_size(t.text_caption)
-                    .text_color(t.muted)
+                    .text_color(readable(t.muted, t.background, t.foreground))
                     .into_any_element(),
             );
         }
@@ -265,7 +334,7 @@ impl Render for Actions {
                     .child(
                         t.text("Working…")
                             .text_size(t.text_caption)
-                            .text_color(t.muted),
+                            .text_color(readable(t.muted, t.background, t.foreground)),
                     )
                     .child(
                         button("stop")
@@ -316,21 +385,7 @@ impl Render for Actions {
                     .into_any_element(),
             );
         }
-        div()
-            .key_context("DropActions")
-            .track_focus(&self.focus)
-            .on_key_down(|event, _, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.daemon().command("drop", "close", [] as [&str; 0]);
-                    cx.stop_propagation();
-                }
-            })
-            .w(px(WIDTH))
-            .p(t.padding)
-            .flex()
-            .flex_col()
-            .gap(t.space_medium)
-            .children(column)
+        column
     }
 }
 
@@ -394,6 +449,11 @@ mod tests {
         );
         assert!(picked.encoders()[1].1);
         let empty: Payload = payload(&json!({"actions": [], "missing": []}));
-        assert!(empty.nothing());
+        assert!(empty.nothing() && empty.password.is_none());
+        let asks: Payload = payload(&json!({
+            "running": null,
+            "password": {"archive": "a.zip", "wrong": false, "converting": false, "tries": 1}
+        }));
+        assert!(asks.password.is_some() && !asks.busy());
     }
 }
